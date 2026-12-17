@@ -1,0 +1,409 @@
+{
+  "fcpxml_fassung": "1.10",
+  "name": "D13 2026-12-09",
+  "bildrate": 25,
+  "breite": 1920,
+  "hoehe": 1080,
+  "dauer_bilder": 1575,
+  "fehlende_medien": 0,
+  "clips": [
+    {
+      "dateiname": "D13_L02_D_001.mov",
+      "name": "D13_L02_D_001",
+      "dauer_bilder": 750,
+      "geraet": "D"
+    },
+    {
+      "dateiname": "D13_L02_D_002.mov",
+      "name": "D13_L02_D_002",
+      "dauer_bilder": 600,
+      "geraet": "D"
+    },
+    {
+      "dateiname": "D13_L02_D_003.mov",
+      "name": "D13_L02_D_003",
+      "dauer_bilder": 900,
+      "geraet": "D"
+    }
+  ],
+  "geraete": [
+    {
+      "buchstabe": "D",
+      "dateien": [
+        "D13_L02_D_001.mov",
+        "D13_L02_D_002.mov",
+        "D13_L02_D_003.mov"
+      ]
+    }
+  ],
+  "stuecke": [
+    {
+      "nummer": 1,
+      "name": "1.1 Hook",
+      "clip": "D13_L02_D_001.mov",
+      "quelle_von": 218,
+      "quelle_bis": 433,
+      "laenge": 215,
+      "platz": 0,
+      "spur": 1,
+      "stumm": false
+    },
+    {
+      "nummer": 2,
+      "name": "1.2 Stand nach Tag 12",
+      "clip": "D13_L02_D_001.mov",
+      "quelle_von": 418,
+      "quelle_bis": 683,
+      "laenge": 265,
+      "platz": 215,
+      "spur": 1,
+      "stumm": false
+    },
+    {
+      "nummer": 3,
+      "name": "2.1 Drei Fehler",
+      "clip": "D13_L02_D_002.mov",
+      "quelle_von": 18,
+      "quelle_bis": 258,
+      "laenge": 240,
+      "platz": 480,
+      "spur": 1,
+      "stumm": false
+    },
+    {
+      "nummer": 4,
+      "name": "2.2 Der Riss",
+      "clip": "D13_L02_D_002.mov",
+      "quelle_von": 243,
+      "quelle_bis": 600,
+      "laenge": 357,
+      "platz": 720,
+      "spur": 1,
+      "stumm": false
+    },
+    {
+      "nummer": 5,
+      "name": "2.3 Eigentlich ein Fehler",
+      "clip": "D13_L02_D_003.mov",
+      "quelle_von": 0,
+      "quelle_bis": 258,
+      "laenge": 258,
+      "platz": 1077,
+      "spur": 1,
+      "stumm": false
+    },
+    {
+      "nummer": 6,
+      "name": "3.1 Form und Ofen",
+      "clip": "D13_L02_D_003.mov",
+      "quelle_von": 393,
+      "quelle_bis": 633,
+      "laenge": 240,
+      "platz": 1335,
+      "spur": 1,
+      "stumm": false
+    }
+  ],
+  "marker": [
+    {
+      "name": "1.1 Hook",
+      "art": "teil",
+      "ort": "timeline",
+      "bild": 0,
+      "clip": "D13_L02_D_001.mov",
+      "bild_im_clip": 218,
+      "timeline": [
+        {
+          "stueck": 1,
+          "bild": 0
+        }
+      ]
+    },
+    {
+      "name": "1.2 Stand nach Tag 12",
+      "art": "teil",
+      "ort": "timeline",
+      "bild": 215,
+      "clip": "D13_L02_D_001.mov",
+      "bild_im_clip": 418,
+      "timeline": [
+        {
+          "stueck": 2,
+          "bild": 215
+        }
+      ]
+    },
+    {
+      "name": "B-ROLL: Werkstatt am Morgen",
+      "art": "plan_marker",
+      "ort": "timeline",
+      "bild": 479,
+      "clip": "D13_L02_D_001.mov",
+      "bild_im_clip": 682,
+      "timeline": [
+        {
+          "stueck": 2,
+          "bild": 479
+        }
+      ]
+    },
+    {
+      "name": "2.1 Drei Fehler",
+      "art": "teil",
+      "ort": "timeline",
+      "bild": 480,
+      "clip": "D13_L02_D_002.mov",
+      "bild_im_clip": 18,
+      "timeline": [
+        {
+          "stueck": 3,
+          "bild": 480
+        }
+      ]
+    },
+    {
+      "name": "2.2 Der Riss",
+      "art": "teil",
+      "ort": "timeline",
+      "bild": 720,
+      "clip": "D13_L02_D_002.mov",
+      "bild_im_clip": 243,
+      "timeline": [
+        {
+          "stueck": 4,
+          "bild": 720
+        }
+      ]
+    },
+    {
+      "name": "Riss nah zeigen",
+      "art": "plan_marker",
+      "ort": "timeline",
+      "bild": 777,
+      "clip": "D13_L02_D_002.mov",
+      "bild_im_clip": 300,
+      "timeline": [
+        {
+          "stueck": 4,
+          "bild": 777
+        }
+      ]
+    },
+    {
+      "name": "2.3 Eigentlich ein Fehler",
+      "art": "teil",
+      "ort": "timeline",
+      "bild": 1077,
+      "clip": "D13_L02_D_003.mov",
+      "bild_im_clip": 0,
+      "timeline": [
+        {
+          "stueck": 5,
+          "bild": 1077
+        }
+      ]
+    },
+    {
+      "name": "3.1 Form und Ofen",
+      "art": "teil",
+      "ort": "timeline",
+      "bild": 1335,
+      "clip": "D13_L02_D_003.mov",
+      "bild_im_clip": 393,
+      "timeline": [
+        {
+          "stueck": 6,
+          "bild": 1335
+        }
+      ]
+    },
+    {
+      "name": "FEHLT: Gießen",
+      "art": "fehlt",
+      "ort": "timeline",
+      "bild": 1567,
+      "clip": "D13_L02_D_003.mov",
+      "bild_im_clip": 625,
+      "timeline": [
+        {
+          "stueck": 6,
+          "bild": 1567
+        }
+      ]
+    },
+    {
+      "name": "Ton-Marke vor dem Guss",
+      "art": "plan_marker",
+      "ort": "timeline",
+      "bild": 1568,
+      "clip": "D13_L02_D_003.mov",
+      "bild_im_clip": 626,
+      "timeline": [
+        {
+          "stueck": 6,
+          "bild": 1568
+        }
+      ]
+    },
+    {
+      "name": "FEHLT: Warten",
+      "art": "fehlt",
+      "ort": "timeline",
+      "bild": 1569,
+      "clip": "D13_L02_D_003.mov",
+      "bild_im_clip": 627,
+      "timeline": [
+        {
+          "stueck": 6,
+          "bild": 1569
+        }
+      ]
+    },
+    {
+      "name": "FEHLT: Form öffnen",
+      "art": "fehlt",
+      "ort": "timeline",
+      "bild": 1570,
+      "clip": "D13_L02_D_003.mov",
+      "bild_im_clip": 628,
+      "timeline": [
+        {
+          "stueck": 6,
+          "bild": 1570
+        }
+      ]
+    },
+    {
+      "name": "FEHLT: Klingt sie?",
+      "art": "fehlt",
+      "ort": "timeline",
+      "bild": 1571,
+      "clip": "D13_L02_D_003.mov",
+      "bild_im_clip": 629,
+      "timeline": [
+        {
+          "stueck": 6,
+          "bild": 1571
+        }
+      ]
+    },
+    {
+      "name": "Klang der ersten Glocke einschneiden",
+      "art": "plan_marker",
+      "ort": "timeline",
+      "bild": 1572,
+      "clip": "D13_L02_D_003.mov",
+      "bild_im_clip": 630,
+      "timeline": [
+        {
+          "stueck": 6,
+          "bild": 1572
+        }
+      ]
+    },
+    {
+      "name": "FEHLT: Morgen",
+      "art": "fehlt",
+      "ort": "timeline",
+      "bild": 1573,
+      "clip": "D13_L02_D_003.mov",
+      "bild_im_clip": 631,
+      "timeline": [
+        {
+          "stueck": 6,
+          "bild": 1573
+        }
+      ]
+    },
+    {
+      "name": "Abspann",
+      "art": "plan_marker",
+      "ort": "timeline",
+      "bild": 1574,
+      "clip": "D13_L02_D_003.mov",
+      "bild_im_clip": 632,
+      "timeline": [
+        {
+          "stueck": 6,
+          "bild": 1574
+        }
+      ]
+    },
+    {
+      "name": "Merken",
+      "art": "merken",
+      "ort": "clip",
+      "clip": "D13_L02_D_001.mov",
+      "bild_im_clip": 300,
+      "timeline": [
+        {
+          "stueck": 1,
+          "bild": 82
+        }
+      ]
+    },
+    {
+      "name": "Ton-Marke",
+      "art": "ton_marke",
+      "ort": "clip",
+      "clip": "D13_L02_D_001.mov",
+      "bild_im_clip": 50,
+      "timeline": []
+    },
+    {
+      "name": "Ton-Marke",
+      "art": "ton_marke",
+      "ort": "clip",
+      "clip": "D13_L02_D_001.mov",
+      "bild_im_clip": 700,
+      "timeline": []
+    },
+    {
+      "name": "Ton-Marke",
+      "art": "ton_marke",
+      "ort": "clip",
+      "clip": "D13_L02_D_002.mov",
+      "bild_im_clip": 50,
+      "timeline": [
+        {
+          "stueck": 3,
+          "bild": 512
+        }
+      ]
+    },
+    {
+      "name": "Ton-Marke",
+      "art": "ton_marke",
+      "ort": "clip",
+      "clip": "D13_L02_D_002.mov",
+      "bild_im_clip": 550,
+      "timeline": [
+        {
+          "stueck": 4,
+          "bild": 1027
+        }
+      ]
+    },
+    {
+      "name": "Ton-Marke",
+      "art": "ton_marke",
+      "ort": "clip",
+      "clip": "D13_L02_D_003.mov",
+      "bild_im_clip": 50,
+      "timeline": [
+        {
+          "stueck": 5,
+          "bild": 1127
+        }
+      ]
+    },
+    {
+      "name": "Ton-Marke",
+      "art": "ton_marke",
+      "ort": "clip",
+      "clip": "D13_L02_D_003.mov",
+      "bild_im_clip": 850,
+      "timeline": []
+    }
+  ]
+}

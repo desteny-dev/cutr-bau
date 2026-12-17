@@ -1,0 +1,17 @@
+{
+  "id": "c4843850-7cab-4f28-ad26-f01ced063851",
+  "schema_version": 1,
+  "version": 4,
+  "kanal_id": "dc6c5a96-6953-49fa-af3e-eef09a3913ed",
+  "titel": "Questions about the furnace",
+  "art": "langvideo",
+  "folge_nummer": 2,
+  "posts": [
+    {
+      "plattform": "youtube",
+      "zeit": "2026-12-06T22:30:00.000Z"
+    }
+  ],
+  "zum_schnitt_uebergeben_am": "2026-12-05T18:00:00.000Z",
+  "angelegt_am": "2026-11-28T12:00:00.000Z"
+}

@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "geraet": "iPhone (erfunden)",
+  "system": "iOS 26 (erfunden)",
+  "breite": 3840,
+  "hoehe": 2160,
+  "bildrate": 25,
+  "codec": "hevc",
+  "ist_ziel": true,
+  "weg": "A",
+  "sprache": "en",
+  "dateiname": "clip.mov",
+  "dauer_ms": 8000,
+  "dateigroesse_bytes": 315052,
+  "akku_vorher": 80,
+  "akku_nachher": 79,
+  "hitze": [
+    {
+      "zeit_ms": 0,
+      "stufe": "normal"
+    }
+  ],
+  "verlorene_bilder": 0
+}

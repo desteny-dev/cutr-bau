@@ -1,0 +1,314 @@
+{
+  "id": "b1ffe31e-8ecb-4c20-a4a6-794904a5925e",
+  "schema_version": 1,
+  "version": 7,
+  "video_id": "8aee9223-bc79-4a5c-8574-6d0b21cf75b8",
+  "abschnitte": [
+    {
+      "id": "5eded4cf-851f-441b-93a8-c8c5344f06bc",
+      "titel": "Hook & Stand",
+      "farbe": 1,
+      "ziel_dauer_ms": 40000,
+      "teile": [
+        {
+          "id": "609f06e9-6380-48d1-a74d-7c91865caa08",
+          "titel": "Hook",
+          "art": "sprechen",
+          "text": [
+            "Yesterday my first cast cracked right down the middle.",
+            "Today I am doing it again, and this time I know exactly why it failed.",
+            "If this one works, I will finally have the bell I have been chasing for thirteen days.",
+            "Let's find out together.",
+            ""
+          ],
+          "stichworte": [],
+          "dazu": [
+            {
+              "art": "overlay",
+              "text": "DAY 13 / 60"
+            }
+          ],
+          "marker": [],
+          "im_dreh_zeigen": "text",
+          "kamera_wunsch": "D"
+        },
+        {
+          "id": "61de3677-892f-4e01-b00d-33064bdc0e80",
+          "titel": "Stand nach Tag 12",
+          "art": "sprechen",
+          "text": [
+            "Here is where we stand on day thirteen of sixty.",
+            "The furnace works, the sand mould holds its shape, and I have about four kilos of clean aluminium left.",
+            "What I do not have is a single good casting.",
+            "That changes today, or I lose another two days of the challenge.",
+            "No pressure at all."
+          ],
+          "stichworte": [
+            "day 13 of 60",
+            "furnace works",
+            "4 kg aluminium left",
+            "no good casting yet",
+            "lose two more days"
+          ],
+          "dazu": [],
+          "marker": [],
+          "im_dreh_zeigen": "stichworte",
+          "kamera_wunsch": "D"
+        },
+        {
+          "id": "4a84f239-d701-4016-9f22-392084df887c",
+          "titel": "Werkstatt am Morgen",
+          "art": "b_roll",
+          "text": [],
+          "stichworte": [],
+          "dazu": [
+            {
+              "art": "b_roll",
+              "text": "Werkstatt, Ofen kalt, Morgenlicht"
+            }
+          ],
+          "marker": [],
+          "im_dreh_zeigen": "text",
+          "feste_dauer_ms": 4000
+        }
+      ]
+    },
+    {
+      "id": "abf966c4-6125-4d16-be68-47fc7ad458fd",
+      "titel": "Was schiefging",
+      "farbe": 2,
+      "ziel_dauer_ms": 90000,
+      "teile": [
+        {
+          "id": "2ad089a0-61f0-45d3-bcd5-085a51552fc7",
+          "titel": "Drei Fehler",
+          "art": "sprechen",
+          "text": [
+            "So what went wrong with the first pour?",
+            "I went back through the footage frame by frame, and three things stand out.",
+            "First, the mould was still damp.",
+            "When hot metal hits wet sand, the water turns to steam, and that steam has to go somewhere.",
+            "It went straight into the casting and left a row of tiny holes along the rim.",
+            "Second, I poured too slowly.",
+            "The metal started to freeze in the thin parts before the thick parts were full, so the bell cooled unevenly.",
+            "Third, and this one hurts, I pulled it out of the sand far too early because I was impatient.",
+            "The outside was solid, but the inside was still soft and hot."
+          ],
+          "stichworte": [],
+          "dazu": [
+            {
+              "art": "tafel",
+              "text": "1 feucht · 2 langsam · 3 zu früh"
+            }
+          ],
+          "marker": [],
+          "im_dreh_zeigen": "text",
+          "kamera_wunsch": "D"
+        },
+        {
+          "id": "538c86ee-4728-49aa-a381-e3304b214178",
+          "titel": "Der Riss",
+          "art": "handlung",
+          "text": [],
+          "stichworte": [],
+          "dazu": [],
+          "marker": [
+            {
+              "text": "Riss nah zeigen",
+              "stelle_ms": 2000
+            }
+          ],
+          "im_dreh_zeigen": "text",
+          "feste_dauer_ms": 8000,
+          "kamera_wunsch": "B"
+        },
+        {
+          "id": "c2127dba-b722-426a-b8a1-7c37e8ae48cd",
+          "titel": "Eigentlich ein Fehler",
+          "art": "sprechen",
+          "text": [
+            "Looking at all three together, they are really one mistake.",
+            "I rushed every single step because I wanted a result for the video.",
+            "The sand needed another day to dry, the metal needed to be hotter, and the bell needed at least an hour to cool.",
+            "None of that is complicated.",
+            "It just takes patience, which is exactly the thing a sixty day challenge makes hard.",
+            "So for the second cast I wrote a short list and taped it to the furnace.",
+            "Dry mould, hot metal, one fast pour, and no touching for an hour.",
+            "If I break one of these rules, I stop and start again tomorrow."
+          ],
+          "stichworte": [],
+          "dazu": [
+            {
+              "art": "overlay",
+              "text": "Liste am Ofen"
+            }
+          ],
+          "marker": [],
+          "im_dreh_zeigen": "text",
+          "kamera_wunsch": "D"
+        }
+      ]
+    },
+    {
+      "id": "60a24cb7-de55-42b1-85ee-ea4f5f8a4295",
+      "titel": "Der zweite Guss",
+      "farbe": 3,
+      "ziel_dauer_ms": 140000,
+      "teile": [
+        {
+          "id": "2056225b-d24b-4a73-9214-0e4712661689",
+          "titel": "Form und Ofen",
+          "art": "sprechen",
+          "text": [
+            "Before anything else, the mould.",
+            "I rammed the sand again from scratch, packing it in thin layers so there are no soft spots.",
+            "Then I left it next to the heater for a full day and night.",
+            "To check that it is really dry, I hold a cold piece of glass over it for a minute.",
+            "If the glass fogs up, there is still water in the sand.",
+            "This time it stayed perfectly clear.",
+            "I also cut two extra vents on the top, so any gas that does form has an easy way out instead of pushing into the metal.",
+            "The sprue is wider than last time too, which lets me pour faster without splashing.",
+            "Small changes, but every one of them answers one of yesterday's failures.",
+            "Now the furnace.",
+            "I am running it hotter and longer than before, and I am preheating the crucible so the metal does not lose heat the second it goes in."
+          ],
+          "stichworte": [],
+          "dazu": [],
+          "marker": [],
+          "im_dreh_zeigen": "text",
+          "kamera_wunsch": "D"
+        },
+        {
+          "id": "837e59d6-9ed3-4026-ba27-d2cfb057cfe4",
+          "titel": "Gießen",
+          "art": "handlung",
+          "text": [],
+          "stichworte": [],
+          "dazu": [
+            {
+              "art": "b_roll",
+              "text": "Guss von oben (C)"
+            }
+          ],
+          "marker": [
+            {
+              "text": "Ton-Marke vor dem Guss"
+            }
+          ],
+          "im_dreh_zeigen": "text",
+          "feste_dauer_ms": 20000,
+          "kamera_wunsch": "A"
+        },
+        {
+          "id": "a72dff3f-b8f3-4263-8e06-0ea9240f56a0",
+          "titel": "Warten",
+          "art": "sprechen",
+          "text": [
+            "That pour took about eight seconds, compared to almost twenty last time.",
+            "You could hear the difference.",
+            "Instead of a slow gurgle there was one steady stream, and the metal came up in the vents right when I expected it to.",
+            "That is the sign that the mould is full.",
+            "Now comes the hardest part of the whole day, which is doing nothing.",
+            "The rule says one hour, so I set a timer and walked away.",
+            "While it cools, let me explain why the wait matters so much.",
+            "Aluminium shrinks as it cools, and it does not shrink evenly.",
+            "The thin rim hardens first and the thick crown hardens last.",
+            "If you disturb it in between, the crown pulls on the rim and you get exactly the crack I had yesterday.",
+            "Leaving it alone lets the whole bell settle at its own pace.",
+            "I used the time to sweep the floor, refill the sand bin, and write down every temperature from today, so that the next cast does not depend on my memory."
+          ],
+          "stichworte": [],
+          "dazu": [],
+          "marker": [],
+          "im_dreh_zeigen": "text",
+          "kamera_wunsch": "D"
+        },
+        {
+          "id": "761d880d-c325-49fa-be77-7f55df7adda4",
+          "titel": "Form öffnen",
+          "art": "sprechen",
+          "text": [
+            "The hour is up.",
+            "Breaking open a mould is always the most nervous moment, because there is no way to peek inside first.",
+            "I knock away the top half, brush off the loose sand, and there it is.",
+            "The surface is rough, which is normal for sand casting, but there are no holes along the rim this time.",
+            "I turn it over to check the crown, where the crack started on the first one.",
+            "Nothing.",
+            "It is solid all the way through.",
+            "I cut off the sprue and the vents with a hacksaw, which takes longer than you might think, and then file the edges until they stop catching on my glove.",
+            "It is not pretty yet, but it is whole, and that is what today was about."
+          ],
+          "stichworte": [
+            "hour is up",
+            "knock away top half",
+            "no holes on the rim",
+            "crown is solid",
+            "cut sprue, file edges"
+          ],
+          "dazu": [],
+          "marker": [],
+          "im_dreh_zeigen": "stichworte",
+          "kamera_wunsch": "B"
+        }
+      ]
+    },
+    {
+      "id": "0f10331d-9c97-4785-81d9-d813773c19dd",
+      "titel": "Ergebnis",
+      "farbe": 4,
+      "ziel_dauer_ms": 90000,
+      "teile": [
+        {
+          "id": "d2fdc450-0883-48ed-bb60-e6cb3fd24915",
+          "titel": "Klingt sie?",
+          "art": "sprechen",
+          "text": [
+            "So, does it ring?",
+            "This is the real test, because a bell with a hidden flaw sounds dead even when it looks fine.",
+            "I hang it from a loop of wire and tap it with a small wooden mallet.",
+            "Listen to that.",
+            "It rings for almost five seconds, clear and even, with no rattle.",
+            "For comparison, here is the first bell from yesterday.",
+            "One dull knock and it is gone.",
+            "That is the difference that patience made.",
+            "Same metal, same furnace, same sand, same person, just slower and more careful.",
+            "I am honestly a little surprised at how big the difference is, and a little annoyed that I did not listen to my own advice on day twelve."
+          ],
+          "stichworte": [],
+          "dazu": [],
+          "marker": [
+            {
+              "text": "Klang der ersten Glocke einschneiden"
+            }
+          ],
+          "im_dreh_zeigen": "text",
+          "kamera_wunsch": "D"
+        },
+        {
+          "id": "d02db7bb-00c3-4b98-87b1-62cc834c6b13",
+          "titel": "Morgen",
+          "art": "sprechen",
+          "text": [
+            "Here is the plan for tomorrow.",
+            "The bell still needs a lot of finishing work.",
+            "I want to sand the outside smooth, drill a clean hole for the hanger, and try polishing one half to see how far the surface can go.",
+            "That will be day fourteen.",
+            "If you have done sand casting before, tell me in the comments what you use to finish aluminium, because I am open to every trick.",
+            "And if you are new here, this is day thirteen of sixty days of learning one craft at a time.",
+            "See you tomorrow, and remember the list on the furnace.",
+            "Dry mould, hot metal, one fast pour, and do not touch it."
+          ],
+          "stichworte": [],
+          "dazu": [],
+          "marker": [
+            {
+              "text": "Abspann"
+            }
+          ],
+          "im_dreh_zeigen": "text",
+          "kamera_wunsch": "D"
+        }
+      ]
+    }
+  ]
+}

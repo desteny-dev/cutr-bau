@@ -1,0 +1,119 @@
+# Cutr · Xcode-Projekt aus dieser Datei erzeugen (XcodeGen): xcodegen generate --spec app/project.yml
+# Die Datei Cutr.xcodeproj entsteht daraus und wird nie eingecheckt (.gitignore).
+name: Cutr
+options:
+  bundleIdPrefix: at.desteny
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  # Kern-Paket (Auftrag 02): alle Regeln und Rechnungen
+  DrehKern:
+    path: ../kern
+  # nur im Bilder-Test
+  SnapshotTesting:
+    url: https://github.com/pointfreeco/swift-snapshot-testing
+    from: "1.19.0"
+targets:
+  Cutr:
+    type: application
+    platform: iOS
+    sources:
+      - Cutr
+      # erfundene Beispiel-Daten (Day 13) als Ordner „day13“ im App-Paket: für Bilder und Tests (AppZustand.beispiel)
+      - path: ../beispiele/day13
+        type: folder
+        buildPhase: resources
+      # Schalter „Probe-Seite zeigen“ in den iOS-Einstellungen unter „Cutr“ (Auftrag VG1)
+      - path: Einstellungen/Settings.bundle
+        type: folder
+        buildPhase: resources
+      # Test-Video für die Probe-Seite im Simulator (Auftrag VG1)
+      - path: ../beispiele/testkamera/testvideo.mp4
+        buildPhase: resources
+    dependencies:
+      - package: DrehKern
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: at.desteny.cutr
+        PRODUCT_NAME: Cutr
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Cutr
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        # Zusätze, die es nicht als INFOPLIST_KEY gibt (URL-Schema „cutr“), werden mit dem erzeugten Plist verbunden
+        INFOPLIST_FILE: Info-Zusatz.plist
+        # Auftrag VG1: Berechtigungen (je ein Satz) und Dateien im Ordner „Dokumente“ am PC abholen (Kabel)
+        INFOPLIST_KEY_NSCameraUsageDescription: Cutr nimmt mit der Frontkamera dein Video auf.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Cutr nimmt beim Drehen deine Stimme auf.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Cutr hört beim Drehen mit, damit der Text mit deiner Stimme weiterläuft.
+        # Auftrag VG2: zwei iPhones finden sich im lokalen Netz (Dienst „_cutr-regie._tcp“ steht in Info-Zusatz.plist)
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Cutr verbindet dein Regie-iPhone mit deinem Kamera-iPhone im selben Raum.
+        INFOPLIST_KEY_UIFileSharingEnabled: YES
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  # Prüfungen der App (Auftrag 14): Kontrast, Schriftgrößen, Beispiel-Daten
+  CutrTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - CutrTests
+    dependencies:
+      - target: Cutr
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+  CutrBilderTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - CutrBilderTests
+    dependencies:
+      - target: Cutr
+      - package: SnapshotTesting
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+  # Vorführung (Auftrag D1): bedient die App, während app/ci.sh video den Bildschirm aufnimmt. Kein Prüf-Test.
+  CutrVorfuehrung:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - CutrVorfuehrung
+      # die Kennungen der Knöpfe stehen nur hier; App und Vorführung benutzen dieselbe Datei
+      - Cutr/Oberflaeche/Baukasten/Bedienkennung.swift
+    dependencies:
+      - target: Cutr
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        TEST_TARGET_NAME: Cutr
+schemes:
+  Cutr:
+    build:
+      targets:
+        Cutr: all
+        CutrTests: [test]
+        CutrBilderTests: [test]
+        CutrVorfuehrung: [test]
+    test:
+      config: Debug
+      targets:
+        - CutrTests
+        - CutrBilderTests
+        # läuft nur in app/ci.sh video (app/ci.sh bilder überspringt sie)
+        - CutrVorfuehrung

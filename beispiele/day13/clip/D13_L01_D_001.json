@@ -1,0 +1,11 @@
+{
+  "id": "03c4f011-c1cf-4362-856f-31295c5079b3",
+  "schema_version": 1,
+  "dreh_id": "858cd09e-9d89-4eb2-add4-5d54949f569b",
+  "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+  "dateiname": "D13_L01_D_001.mov",
+  "start": "2026-12-09T15:00:00.000Z",
+  "dauer_ms": 400000,
+  "bildrate": 25,
+  "ziel": "video"
+}

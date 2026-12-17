@@ -1,0 +1,23 @@
+{
+  "id": "dc6c5a96-6953-49fa-af3e-eef09a3913ed",
+  "schema_version": 1,
+  "version": 4,
+  "name": "Nathan",
+  "takt_einzeln": {
+    "anzahl": 1,
+    "zeitraum": "woche"
+  },
+  "sprache_videos": "en",
+  "tempo_woerter_pro_minute": 0,
+  "verbindungen": [
+    {
+      "plattform": "youtube",
+      "status": "offen",
+      "link": "https://www.youtube.com/@nathan-beispiel"
+    },
+    {
+      "plattform": "instagram",
+      "status": "offen"
+    }
+  ]
+}

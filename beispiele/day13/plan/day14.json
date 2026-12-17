@@ -1,0 +1,36 @@
+{
+  "id": "6d198225-16f9-4ee6-98a3-84a545fb3348",
+  "schema_version": 1,
+  "version": 1,
+  "video_id": "34cfb97b-aadc-40b7-a213-eb89e2ebbaad",
+  "abschnitte": [
+    {
+      "id": "41dcdb78-36f9-41c5-a630-6387e2ff7f94",
+      "titel": "Hook",
+      "farbe": 1,
+      "ziel_dauer_ms": 30000,
+      "teile": []
+    },
+    {
+      "id": "6c54c030-350c-40c8-91ed-5c7dcf32b976",
+      "titel": "Schleifen",
+      "farbe": 2,
+      "ziel_dauer_ms": 150000,
+      "teile": []
+    },
+    {
+      "id": "c8ea2d17-0fa0-4737-8222-5e50f61341dc",
+      "titel": "Polieren",
+      "farbe": 3,
+      "ziel_dauer_ms": 120000,
+      "teile": []
+    },
+    {
+      "id": "e098de55-31ee-4c6f-aedb-5ce00472a489",
+      "titel": "Ergebnis",
+      "farbe": 4,
+      "ziel_dauer_ms": 60000,
+      "teile": []
+    }
+  ]
+}

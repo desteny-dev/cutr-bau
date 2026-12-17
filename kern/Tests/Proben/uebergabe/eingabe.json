@@ -1,0 +1,780 @@
+{
+  "breite": 1920,
+  "clips": [
+    {
+      "bildrate": 25,
+      "dateiname": "D13_L02_D_001.mov",
+      "dauer_ms": 30000,
+      "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+      "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+      "id": "bfe5fd6e-8dac-4a08-8f65-32bdbe155aa4",
+      "schema_version": 1,
+      "start": "2026-12-09T17:00:00.000Z",
+      "ziel": "video"
+    },
+    {
+      "bildrate": 25,
+      "dateiname": "D13_L02_D_002.mov",
+      "dauer_ms": 24000,
+      "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+      "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+      "id": "dc9dcb21-5953-472c-8316-2d6a9ff0a7e8",
+      "schema_version": 1,
+      "start": "2026-12-09T17:00:40.000Z",
+      "ziel": "video"
+    },
+    {
+      "bildrate": 25,
+      "dateiname": "D13_L02_D_003.mov",
+      "dauer_ms": 36000,
+      "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+      "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+      "id": "0dd0952e-e6ea-4966-b4c6-518cb64903dc",
+      "schema_version": 1,
+      "start": "2026-12-09T17:01:10.000Z",
+      "ziel": "video"
+    }
+  ],
+  "drehs": [
+    {
+      "dreh": {
+        "art": "teil_fuer_teil",
+        "ende": "2026-12-09T17:01:46.000Z",
+        "id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+        "nummer": 2,
+        "schema_version": 1,
+        "start": "2026-12-09T17:00:00.000Z",
+        "teil_ids": [
+          "609f06e9-6380-48d1-a74d-7c91865caa08",
+          "61de3677-892f-4e01-b00d-33064bdc0e80",
+          "4a84f239-d701-4016-9f22-392084df887c",
+          "2ad089a0-61f0-45d3-bcd5-085a51552fc7",
+          "538c86ee-4728-49aa-a381-e3304b214178",
+          "c2127dba-b722-426a-b8a1-7c37e8ae48cd",
+          "2056225b-d24b-4a73-9214-0e4712661689",
+          "837e59d6-9ed3-4026-ba27-d2cfb057cfe4"
+        ],
+        "video_id": "8aee9223-bc79-4a5c-8574-6d0b21cf75b8"
+      },
+      "ereignisse": [
+        {
+          "art": "aufnahme_start",
+          "daten": {},
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "5bac01ff-bcc8-4c9e-ade7-23c90497d507",
+          "schema_version": 1,
+          "zeit_ms": 0
+        },
+        {
+          "art": "ton_marke",
+          "daten": {
+            "geraet": "D"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "fd93e5b6-a23b-4ced-9f4c-c371e462af6f",
+          "schema_version": 1,
+          "zeit_ms": 2000
+        },
+        {
+          "art": "take_start",
+          "daten": {
+            "teil_id": "609f06e9-6380-48d1-a74d-7c91865caa08"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "a0696552-caf3-469e-b2cc-e2aa1fdb06bf",
+          "schema_version": 1,
+          "zeit_ms": 3000
+        },
+        {
+          "art": "merken",
+          "daten": {
+            "teil_id": "609f06e9-6380-48d1-a74d-7c91865caa08"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "e9676d8e-2f3e-438f-9d08-e7f8beee846b",
+          "schema_version": 1,
+          "zeit_ms": 5000
+        },
+        {
+          "art": "take_ende",
+          "daten": {
+            "teil_id": "609f06e9-6380-48d1-a74d-7c91865caa08",
+            "urteil": "nochmal"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "0d5da439-669c-45c6-96f1-c31e15e8d955",
+          "schema_version": 1,
+          "zeit_ms": 9000
+        },
+        {
+          "art": "take_start",
+          "daten": {
+            "teil_id": "609f06e9-6380-48d1-a74d-7c91865caa08"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "4b2fd5bb-59ca-4ce8-b8e2-907a23e11547",
+          "schema_version": 1,
+          "zeit_ms": 9000
+        },
+        {
+          "art": "merken",
+          "daten": {
+            "teil_id": "609f06e9-6380-48d1-a74d-7c91865caa08"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "c6ec4d6b-4d0a-4ae4-8fb3-c116d907c220",
+          "schema_version": 1,
+          "zeit_ms": 12000
+        },
+        {
+          "art": "take_ende",
+          "daten": {
+            "teil_id": "609f06e9-6380-48d1-a74d-7c91865caa08",
+            "urteil": "gut"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "a3bccbbe-701e-4471-814f-9970b13228b5",
+          "schema_version": 1,
+          "zeit_ms": 17000
+        },
+        {
+          "art": "take_start",
+          "daten": {
+            "teil_id": "61de3677-892f-4e01-b00d-33064bdc0e80"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "4c5fe27d-a352-4af1-8f20-c729a2b305c2",
+          "schema_version": 1,
+          "zeit_ms": 17000
+        },
+        {
+          "art": "take_ende",
+          "daten": {
+            "teil_id": "61de3677-892f-4e01-b00d-33064bdc0e80",
+            "urteil": "gut"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "ee5ffda1-eb92-42c0-b657-1d294ae7adea",
+          "schema_version": 1,
+          "zeit_ms": 27000
+        },
+        {
+          "art": "ton_marke",
+          "daten": {
+            "geraet": "D"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "e53789da-7c77-4fb3-8b85-c8e8e625107e",
+          "schema_version": 1,
+          "zeit_ms": 28000
+        },
+        {
+          "art": "pause",
+          "daten": {},
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "a6bc17ed-38e8-4a36-80c0-86ea31520a4d",
+          "schema_version": 1,
+          "zeit_ms": 30000
+        },
+        {
+          "art": "aufnahme_ende",
+          "daten": {},
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "eaee7f31-47d0-488d-acfb-6dfc5664ebf3",
+          "schema_version": 1,
+          "zeit_ms": 30000
+        },
+        {
+          "art": "aufnahme_start",
+          "daten": {},
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "ba6d06d5-e02c-4b78-aab3-9e6650807a22",
+          "schema_version": 1,
+          "zeit_ms": 40000
+        },
+        {
+          "art": "take_start",
+          "daten": {
+            "teil_id": "2ad089a0-61f0-45d3-bcd5-085a51552fc7"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "16cc7af2-28b8-479e-af95-c3dea551ece9",
+          "schema_version": 1,
+          "zeit_ms": 41000
+        },
+        {
+          "art": "ton_marke",
+          "daten": {
+            "geraet": "D"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "2628515a-57d3-4304-8cda-dfd9e43f244c",
+          "schema_version": 1,
+          "zeit_ms": 42000
+        },
+        {
+          "art": "take_ende",
+          "daten": {
+            "teil_id": "2ad089a0-61f0-45d3-bcd5-085a51552fc7",
+            "urteil": "gut"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "5155f5eb-f7a0-42ff-b29f-aaf7cbaa9079",
+          "schema_version": 1,
+          "zeit_ms": 50000
+        },
+        {
+          "art": "take_start",
+          "daten": {
+            "teil_id": "538c86ee-4728-49aa-a381-e3304b214178"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "c25d7531-e6fd-4aca-8109-3ea5d8cbbe21",
+          "schema_version": 1,
+          "zeit_ms": 50000
+        },
+        {
+          "art": "ton_marke",
+          "daten": {
+            "geraet": "D"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "1c864cb2-0101-4b3c-87fb-aac2e2a40ab1",
+          "schema_version": 1,
+          "zeit_ms": 62000
+        },
+        {
+          "art": "take_ende",
+          "daten": {
+            "teil_id": "538c86ee-4728-49aa-a381-e3304b214178",
+            "urteil": "gut"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "b2fa5f52-7075-475f-854f-c33139a4cb3a",
+          "schema_version": 1,
+          "zeit_ms": 63900
+        },
+        {
+          "art": "pause",
+          "daten": {},
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "591d6364-d255-4bbf-97c1-944ae7f5b6c4",
+          "schema_version": 1,
+          "zeit_ms": 64000
+        },
+        {
+          "art": "aufnahme_ende",
+          "daten": {},
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "af3065f3-a8e9-4cb9-a6c2-9b1c102f82b1",
+          "schema_version": 1,
+          "zeit_ms": 64000
+        },
+        {
+          "art": "aufnahme_start",
+          "daten": {},
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "070b68b1-4498-48f9-9e65-de1822521a9f",
+          "schema_version": 1,
+          "zeit_ms": 70000
+        },
+        {
+          "art": "take_start",
+          "daten": {
+            "teil_id": "c2127dba-b722-426a-b8a1-7c37e8ae48cd"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "f1df7c55-c6e2-40a4-b2ce-2cbd6192f2f8",
+          "schema_version": 1,
+          "zeit_ms": 70000
+        },
+        {
+          "art": "ton_marke",
+          "daten": {
+            "geraet": "D"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "5bb72b44-ceff-41d6-82f7-699f8d944ef4",
+          "schema_version": 1,
+          "zeit_ms": 72000
+        },
+        {
+          "art": "take_ende",
+          "daten": {
+            "teil_id": "c2127dba-b722-426a-b8a1-7c37e8ae48cd",
+            "urteil": "gut"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "458950a3-f227-47d4-9383-2ef490b604fc",
+          "schema_version": 1,
+          "zeit_ms": 80000
+        },
+        {
+          "art": "take_start",
+          "daten": {
+            "teil_id": "2056225b-d24b-4a73-9214-0e4712661689"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "7d891abc-ef0f-4f98-8b4c-946cf43c6cda",
+          "schema_version": 1,
+          "zeit_ms": 80000
+        },
+        {
+          "art": "take_ende",
+          "daten": {
+            "teil_id": "2056225b-d24b-4a73-9214-0e4712661689",
+            "urteil": "nochmal"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "665187ef-84f5-4061-a010-557646bd4c7f",
+          "schema_version": 1,
+          "zeit_ms": 86000
+        },
+        {
+          "art": "take_start",
+          "daten": {
+            "teil_id": "2056225b-d24b-4a73-9214-0e4712661689"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "29f8a746-e312-44a9-b4ef-602351a35a1c",
+          "schema_version": 1,
+          "zeit_ms": 86000
+        },
+        {
+          "art": "take_ende",
+          "daten": {
+            "teil_id": "2056225b-d24b-4a73-9214-0e4712661689",
+            "urteil": "gut"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "3ca1a122-efdc-4b44-bb77-3762ee77e8d4",
+          "schema_version": 1,
+          "zeit_ms": 95000
+        },
+        {
+          "art": "take_start",
+          "daten": {
+            "teil_id": "837e59d6-9ed3-4026-ba27-d2cfb057cfe4"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "d82914df-2097-47fe-8287-83eea3ba9145",
+          "schema_version": 1,
+          "zeit_ms": 95000
+        },
+        {
+          "art": "take_ende",
+          "daten": {
+            "teil_id": "837e59d6-9ed3-4026-ba27-d2cfb057cfe4",
+            "urteil": "nochmal"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "9d7ae922-b6c2-426f-b1c8-1a3cf1a9244b",
+          "schema_version": 1,
+          "zeit_ms": 104000
+        },
+        {
+          "art": "ton_marke",
+          "daten": {
+            "geraet": "D"
+          },
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "ae990b65-88ad-482f-9ba0-d5a452fbc0c8",
+          "schema_version": 1,
+          "zeit_ms": 104000
+        },
+        {
+          "art": "aufnahme_ende",
+          "daten": {},
+          "dreh_id": "da1559ad-2e91-45eb-bec2-b9fcf058c12b",
+          "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+          "id": "cbad532e-eb18-48b9-b67c-1fb6aa1a88ba",
+          "schema_version": 1,
+          "zeit_ms": 106000
+        }
+      ]
+    }
+  ],
+  "hoehe": 1080,
+  "plan": {
+    "abschnitte": [
+      {
+        "farbe": 1,
+        "id": "5eded4cf-851f-441b-93a8-c8c5344f06bc",
+        "teile": [
+          {
+            "art": "sprechen",
+            "dazu": [
+              {
+                "art": "overlay",
+                "text": "DAY 13 / 60"
+              }
+            ],
+            "id": "609f06e9-6380-48d1-a74d-7c91865caa08",
+            "im_dreh_zeigen": "text",
+            "kamera_wunsch": "D",
+            "marker": [],
+            "stichworte": [],
+            "text": [
+              "Yesterday my first cast cracked right down the middle.",
+              "Today I am doing it again, and this time I know exactly why it failed.",
+              "If this one works, I will finally have the bell I have been chasing for thirteen days.",
+              "Let's find out together."
+            ],
+            "titel": "Hook"
+          },
+          {
+            "art": "sprechen",
+            "dazu": [],
+            "id": "61de3677-892f-4e01-b00d-33064bdc0e80",
+            "im_dreh_zeigen": "stichworte",
+            "kamera_wunsch": "D",
+            "marker": [],
+            "stichworte": [
+              "day 13 of 60",
+              "furnace works",
+              "4 kg aluminium left",
+              "no good casting yet",
+              "lose two more days"
+            ],
+            "text": [
+              "Here is where we stand on day thirteen of sixty.",
+              "The furnace works, the sand mould holds its shape, and I have about four kilos of clean aluminium left.",
+              "What I do not have is a single good casting.",
+              "That changes today, or I lose another two days of the challenge.",
+              "No pressure at all."
+            ],
+            "titel": "Stand nach Tag 12"
+          },
+          {
+            "art": "b_roll",
+            "dazu": [
+              {
+                "art": "b_roll",
+                "text": "Werkstatt, Ofen kalt, Morgenlicht"
+              }
+            ],
+            "feste_dauer_ms": 4000,
+            "id": "4a84f239-d701-4016-9f22-392084df887c",
+            "im_dreh_zeigen": "text",
+            "marker": [],
+            "stichworte": [],
+            "text": [],
+            "titel": "Werkstatt am Morgen"
+          }
+        ],
+        "titel": "Hook & Stand",
+        "ziel_dauer_ms": 40000
+      },
+      {
+        "farbe": 2,
+        "id": "abf966c4-6125-4d16-be68-47fc7ad458fd",
+        "teile": [
+          {
+            "art": "sprechen",
+            "dazu": [
+              {
+                "art": "tafel",
+                "text": "1 feucht · 2 langsam · 3 zu früh"
+              }
+            ],
+            "id": "2ad089a0-61f0-45d3-bcd5-085a51552fc7",
+            "im_dreh_zeigen": "text",
+            "kamera_wunsch": "D",
+            "marker": [],
+            "stichworte": [],
+            "text": [
+              "So what went wrong with the first pour?",
+              "I went back through the footage frame by frame, and three things stand out.",
+              "First, the mould was still damp.",
+              "When hot metal hits wet sand, the water turns to steam, and that steam has to go somewhere.",
+              "It went straight into the casting and left a row of tiny holes along the rim.",
+              "Second, I poured too slowly.",
+              "The metal started to freeze in the thin parts before the thick parts were full, so the bell cooled unevenly.",
+              "Third, and this one hurts, I pulled it out of the sand far too early because I was impatient.",
+              "The outside was solid, but the inside was still soft and hot."
+            ],
+            "titel": "Drei Fehler"
+          },
+          {
+            "art": "handlung",
+            "dazu": [],
+            "feste_dauer_ms": 8000,
+            "id": "538c86ee-4728-49aa-a381-e3304b214178",
+            "im_dreh_zeigen": "text",
+            "kamera_wunsch": "B",
+            "marker": [
+              {
+                "stelle_ms": 2000,
+                "text": "Riss nah zeigen"
+              }
+            ],
+            "stichworte": [],
+            "text": [],
+            "titel": "Der Riss"
+          },
+          {
+            "art": "sprechen",
+            "dazu": [
+              {
+                "art": "overlay",
+                "text": "Liste am Ofen"
+              }
+            ],
+            "id": "c2127dba-b722-426a-b8a1-7c37e8ae48cd",
+            "im_dreh_zeigen": "text",
+            "kamera_wunsch": "D",
+            "marker": [],
+            "stichworte": [],
+            "text": [
+              "Looking at all three together, they are really one mistake.",
+              "I rushed every single step because I wanted a result for the video.",
+              "The sand needed another day to dry, the metal needed to be hotter, and the bell needed at least an hour to cool.",
+              "None of that is complicated.",
+              "It just takes patience, which is exactly the thing a sixty day challenge makes hard.",
+              "So for the second cast I wrote a short list and taped it to the furnace.",
+              "Dry mould, hot metal, one fast pour, and no touching for an hour.",
+              "If I break one of these rules, I stop and start again tomorrow."
+            ],
+            "titel": "Eigentlich ein Fehler"
+          }
+        ],
+        "titel": "Was schiefging",
+        "ziel_dauer_ms": 90000
+      },
+      {
+        "farbe": 3,
+        "id": "60a24cb7-de55-42b1-85ee-ea4f5f8a4295",
+        "teile": [
+          {
+            "art": "sprechen",
+            "dazu": [],
+            "id": "2056225b-d24b-4a73-9214-0e4712661689",
+            "im_dreh_zeigen": "text",
+            "kamera_wunsch": "D",
+            "marker": [],
+            "stichworte": [],
+            "text": [
+              "Before anything else, the mould.",
+              "I rammed the sand again from scratch, packing it in thin layers so there are no soft spots.",
+              "Then I left it next to the heater for a full day and night.",
+              "To check that it is really dry, I hold a cold piece of glass over it for a minute.",
+              "If the glass fogs up, there is still water in the sand.",
+              "This time it stayed perfectly clear.",
+              "I also cut two extra vents on the top, so any gas that does form has an easy way out instead of pushing into the metal.",
+              "The sprue is wider than last time too, which lets me pour faster without splashing.",
+              "Small changes, but every one of them answers one of yesterday's failures.",
+              "Now the furnace.",
+              "I am running it hotter and longer than before, and I am preheating the crucible so the metal does not lose heat the second it goes in."
+            ],
+            "titel": "Form und Ofen"
+          },
+          {
+            "art": "handlung",
+            "dazu": [
+              {
+                "art": "b_roll",
+                "text": "Guss von oben (C)"
+              }
+            ],
+            "feste_dauer_ms": 20000,
+            "id": "837e59d6-9ed3-4026-ba27-d2cfb057cfe4",
+            "im_dreh_zeigen": "text",
+            "kamera_wunsch": "A",
+            "marker": [
+              {
+                "text": "Ton-Marke vor dem Guss"
+              }
+            ],
+            "stichworte": [],
+            "text": [],
+            "titel": "Gießen"
+          },
+          {
+            "art": "sprechen",
+            "dazu": [],
+            "id": "a72dff3f-b8f3-4263-8e06-0ea9240f56a0",
+            "im_dreh_zeigen": "text",
+            "kamera_wunsch": "D",
+            "marker": [],
+            "stichworte": [],
+            "text": [
+              "That pour took about eight seconds, compared to almost twenty last time.",
+              "You could hear the difference.",
+              "Instead of a slow gurgle there was one steady stream, and the metal came up in the vents right when I expected it to.",
+              "That is the sign that the mould is full.",
+              "Now comes the hardest part of the whole day, which is doing nothing.",
+              "The rule says one hour, so I set a timer and walked away.",
+              "While it cools, let me explain why the wait matters so much.",
+              "Aluminium shrinks as it cools, and it does not shrink evenly.",
+              "The thin rim hardens first and the thick crown hardens last.",
+              "If you disturb it in between, the crown pulls on the rim and you get exactly the crack I had yesterday.",
+              "Leaving it alone lets the whole bell settle at its own pace.",
+              "I used the time to sweep the floor, refill the sand bin, and write down every temperature from today, so that the next cast does not depend on my memory."
+            ],
+            "titel": "Warten"
+          },
+          {
+            "art": "sprechen",
+            "dazu": [],
+            "id": "761d880d-c325-49fa-be77-7f55df7adda4",
+            "im_dreh_zeigen": "stichworte",
+            "kamera_wunsch": "B",
+            "marker": [],
+            "stichworte": [
+              "hour is up",
+              "knock away top half",
+              "no holes on the rim",
+              "crown is solid",
+              "cut sprue, file edges"
+            ],
+            "text": [
+              "The hour is up.",
+              "Breaking open a mould is always the most nervous moment, because there is no way to peek inside first.",
+              "I knock away the top half, brush off the loose sand, and there it is.",
+              "The surface is rough, which is normal for sand casting, but there are no holes along the rim this time.",
+              "I turn it over to check the crown, where the crack started on the first one.",
+              "Nothing.",
+              "It is solid all the way through.",
+              "I cut off the sprue and the vents with a hacksaw, which takes longer than you might think, and then file the edges until they stop catching on my glove.",
+              "It is not pretty yet, but it is whole, and that is what today was about."
+            ],
+            "titel": "Form öffnen"
+          }
+        ],
+        "titel": "Der zweite Guss",
+        "ziel_dauer_ms": 140000
+      },
+      {
+        "farbe": 4,
+        "id": "0f10331d-9c97-4785-81d9-d813773c19dd",
+        "teile": [
+          {
+            "art": "sprechen",
+            "dazu": [],
+            "id": "d2fdc450-0883-48ed-bb60-e6cb3fd24915",
+            "im_dreh_zeigen": "text",
+            "kamera_wunsch": "D",
+            "marker": [
+              {
+                "text": "Klang der ersten Glocke einschneiden"
+              }
+            ],
+            "stichworte": [],
+            "text": [
+              "So, does it ring?",
+              "This is the real test, because a bell with a hidden flaw sounds dead even when it looks fine.",
+              "I hang it from a loop of wire and tap it with a small wooden mallet.",
+              "Listen to that.",
+              "It rings for almost five seconds, clear and even, with no rattle.",
+              "For comparison, here is the first bell from yesterday.",
+              "One dull knock and it is gone.",
+              "That is the difference that patience made.",
+              "Same metal, same furnace, same sand, same person, just slower and more careful.",
+              "I am honestly a little surprised at how big the difference is, and a little annoyed that I did not listen to my own advice on day twelve."
+            ],
+            "titel": "Klingt sie?"
+          },
+          {
+            "art": "sprechen",
+            "dazu": [],
+            "id": "d02db7bb-00c3-4b98-87b1-62cc834c6b13",
+            "im_dreh_zeigen": "text",
+            "kamera_wunsch": "D",
+            "marker": [
+              {
+                "text": "Abspann"
+              }
+            ],
+            "stichworte": [],
+            "text": [
+              "Here is the plan for tomorrow.",
+              "The bell still needs a lot of finishing work.",
+              "I want to sand the outside smooth, drill a clean hole for the hanger, and try polishing one half to see how far the surface can go.",
+              "That will be day fourteen.",
+              "If you have done sand casting before, tell me in the comments what you use to finish aluminium, because I am open to every trick.",
+              "And if you are new here, this is day thirteen of sixty days of learning one craft at a time.",
+              "See you tomorrow, and remember the list on the furnace.",
+              "Dry mould, hot metal, one fast pour, and do not touch it."
+            ],
+            "titel": "Morgen"
+          }
+        ],
+        "titel": "Ergebnis",
+        "ziel_dauer_ms": 90000
+      }
+    ],
+    "id": "b1ffe31e-8ecb-4c20-a4a6-794904a5925e",
+    "schema_version": 1,
+    "version": 7,
+    "video_id": "8aee9223-bc79-4a5c-8574-6d0b21cf75b8"
+  },
+  "transkripte": [
+    {
+      "clip_id": "bfe5fd6e-8dac-4a08-8f65-32bdbe155aa4",
+      "id": "1c8f968a-cc31-4418-93f6-58bb92e50bf9",
+      "schema_version": 1,
+      "sprache": "en",
+      "woerter": [
+        {
+          "bis_ms": 9700,
+          "von_ms": 9400,
+          "wort": "Day"
+        },
+        {
+          "bis_ms": 10300,
+          "von_ms": 9750,
+          "wort": "thirteen."
+        },
+        {
+          "bis_ms": 11050,
+          "von_ms": 10900,
+          "wort": "The"
+        },
+        {
+          "bis_ms": 11500,
+          "von_ms": 11100,
+          "wort": "second"
+        },
+        {
+          "bis_ms": 12000,
+          "von_ms": 11550,
+          "wort": "cast."
+        }
+      ]
+    }
+  ],
+  "video_kuerzel": "D13"
+}

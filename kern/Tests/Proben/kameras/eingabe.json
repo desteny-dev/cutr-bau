@@ -1,0 +1,268 @@
+{
+  "breite": 1920,
+  "clips": [
+    {
+      "bildrate": 25,
+      "dateiname": "D13_L02_D_001.mov",
+      "dauer_ms": 30000,
+      "dreh_id": "e6dffcad-6b76-48b4-94f3-38e64a666c4d",
+      "geraet_id": "6f1c7b2f-bfd9-4f56-ba00-ce5a9e9e108a",
+      "id": "a63bd968-f799-4a9b-9f1f-f68c9d8ab6b5",
+      "schema_version": 1,
+      "start": "2026-12-09T17:00:00.000Z",
+      "start_dreh_ms": 0,
+      "uhr_genauigkeit_ms": 0,
+      "ziel": "video"
+    },
+    {
+      "bildrate": 25,
+      "dateiname": "D13_L02_B_001.mov",
+      "dauer_ms": 32000,
+      "dreh_id": "e6dffcad-6b76-48b4-94f3-38e64a666c4d",
+      "geraet_id": "f0672579-01bb-4681-b858-174df5dd823d",
+      "id": "bb384fd3-9cc6-42d9-971b-10843d9a4b3e",
+      "schema_version": 1,
+      "start": "2026-12-09T16:59:58.640Z",
+      "start_dreh_ms": -1360,
+      "uhr_genauigkeit_ms": 8,
+      "ziel": "video"
+    },
+    {
+      "bildrate": 25,
+      "dateiname": "D13_L02_C_001.mov",
+      "dauer_ms": 26000,
+      "dreh_id": "e6dffcad-6b76-48b4-94f3-38e64a666c4d",
+      "geraet_id": "954a0ff8-39af-41ce-88f2-a32dc733b32d",
+      "id": "52441c41-e1f2-490a-a1b1-63ca51418fb0",
+      "schema_version": 1,
+      "start": "2026-12-09T17:00:04.000Z",
+      "start_dreh_ms": 4000,
+      "uhr_genauigkeit_ms": 12,
+      "ziel": "video"
+    }
+  ],
+  "drehs": [
+    {
+      "dreh": {
+        "art": "teil_fuer_teil",
+        "ende": "2026-12-09T17:00:30.000Z",
+        "id": "e6dffcad-6b76-48b4-94f3-38e64a666c4d",
+        "nummer": 2,
+        "schema_version": 1,
+        "start": "2026-12-09T17:00:00.000Z",
+        "teil_ids": [
+          "609f06e9-6380-48d1-a74d-7c91865caa08",
+          "61de3677-892f-4e01-b00d-33064bdc0e80",
+          "4a84f239-d701-4016-9f22-392084df887c"
+        ],
+        "video_id": "8aee9223-bc79-4a5c-8574-6d0b21cf75b8"
+      },
+      "ereignisse": [
+        {
+          "art": "aufnahme_start",
+          "daten": {},
+          "dreh_id": "e6dffcad-6b76-48b4-94f3-38e64a666c4d",
+          "geraet_id": "6f1c7b2f-bfd9-4f56-ba00-ce5a9e9e108a",
+          "id": "d72fa21c-fa6f-4a84-bef9-f7f07159d33c",
+          "schema_version": 1,
+          "zeit_ms": 0
+        },
+        {
+          "art": "take_start",
+          "daten": {
+            "teil_id": "609f06e9-6380-48d1-a74d-7c91865caa08"
+          },
+          "dreh_id": "e6dffcad-6b76-48b4-94f3-38e64a666c4d",
+          "geraet_id": "6f1c7b2f-bfd9-4f56-ba00-ce5a9e9e108a",
+          "id": "9c7e46bc-30f5-4afd-9215-690cce3fe390",
+          "schema_version": 1,
+          "zeit_ms": 6000
+        },
+        {
+          "art": "merken",
+          "daten": {
+            "teil_id": "609f06e9-6380-48d1-a74d-7c91865caa08"
+          },
+          "dreh_id": "e6dffcad-6b76-48b4-94f3-38e64a666c4d",
+          "geraet_id": "6f1c7b2f-bfd9-4f56-ba00-ce5a9e9e108a",
+          "id": "f382904c-7fa7-4de4-a074-3856db5624c6",
+          "schema_version": 1,
+          "zeit_ms": 8000
+        },
+        {
+          "art": "ton_marke",
+          "daten": {
+            "geraet": "D"
+          },
+          "dreh_id": "e6dffcad-6b76-48b4-94f3-38e64a666c4d",
+          "geraet_id": "6f1c7b2f-bfd9-4f56-ba00-ce5a9e9e108a",
+          "id": "4f111ad4-91f6-4648-a541-82c86281d2e6",
+          "schema_version": 1,
+          "zeit_ms": 10000
+        },
+        {
+          "art": "take_ende",
+          "daten": {
+            "teil_id": "609f06e9-6380-48d1-a74d-7c91865caa08",
+            "urteil": "gut"
+          },
+          "dreh_id": "e6dffcad-6b76-48b4-94f3-38e64a666c4d",
+          "geraet_id": "6f1c7b2f-bfd9-4f56-ba00-ce5a9e9e108a",
+          "id": "03f9d891-c274-496e-a238-9e86e99eb1ef",
+          "schema_version": 1,
+          "zeit_ms": 14000
+        },
+        {
+          "art": "take_start",
+          "daten": {
+            "teil_id": "61de3677-892f-4e01-b00d-33064bdc0e80"
+          },
+          "dreh_id": "e6dffcad-6b76-48b4-94f3-38e64a666c4d",
+          "geraet_id": "6f1c7b2f-bfd9-4f56-ba00-ce5a9e9e108a",
+          "id": "d4c76552-3efb-4052-aad0-26f22445ec53",
+          "schema_version": 1,
+          "zeit_ms": 14000
+        },
+        {
+          "art": "ton_marke",
+          "daten": {
+            "geraet": "D"
+          },
+          "dreh_id": "e6dffcad-6b76-48b4-94f3-38e64a666c4d",
+          "geraet_id": "6f1c7b2f-bfd9-4f56-ba00-ce5a9e9e108a",
+          "id": "48b12360-0123-4bdc-b2cb-44688edf6bb1",
+          "schema_version": 1,
+          "zeit_ms": 20000
+        },
+        {
+          "art": "take_ende",
+          "daten": {
+            "teil_id": "61de3677-892f-4e01-b00d-33064bdc0e80",
+            "urteil": "gut"
+          },
+          "dreh_id": "e6dffcad-6b76-48b4-94f3-38e64a666c4d",
+          "geraet_id": "6f1c7b2f-bfd9-4f56-ba00-ce5a9e9e108a",
+          "id": "e675e2fe-95ec-43b4-ab93-19505c9af870",
+          "schema_version": 1,
+          "zeit_ms": 24000
+        },
+        {
+          "art": "aufnahme_ende",
+          "daten": {},
+          "dreh_id": "e6dffcad-6b76-48b4-94f3-38e64a666c4d",
+          "geraet_id": "6f1c7b2f-bfd9-4f56-ba00-ce5a9e9e108a",
+          "id": "adef0f83-9633-4a96-8a78-d4dfd29f3457",
+          "schema_version": 1,
+          "zeit_ms": 30000
+        }
+      ]
+    }
+  ],
+  "hoehe": 1080,
+  "plan": {
+    "abschnitte": [
+      {
+        "farbe": 1,
+        "id": "5eded4cf-851f-441b-93a8-c8c5344f06bc",
+        "teile": [
+          {
+            "art": "sprechen",
+            "dazu": [
+              {
+                "art": "overlay",
+                "text": "DAY 13 / 60"
+              }
+            ],
+            "id": "609f06e9-6380-48d1-a74d-7c91865caa08",
+            "im_dreh_zeigen": "text",
+            "kamera_wunsch": "B",
+            "marker": [],
+            "stichworte": [],
+            "text": [
+              "Yesterday my first cast cracked right down the middle.",
+              "Today I am doing it again, and this time I know exactly why it failed.",
+              "If this one works, I will finally have the bell I have been chasing for thirteen days.",
+              "Let's find out together."
+            ],
+            "titel": "Hook"
+          },
+          {
+            "art": "sprechen",
+            "dazu": [],
+            "id": "61de3677-892f-4e01-b00d-33064bdc0e80",
+            "im_dreh_zeigen": "stichworte",
+            "marker": [],
+            "stichworte": [
+              "day 13 of 60",
+              "furnace works",
+              "4 kg aluminium left",
+              "no good casting yet",
+              "lose two more days"
+            ],
+            "text": [
+              "Here is where we stand on day thirteen of sixty.",
+              "The furnace works, the sand mould holds its shape, and I have about four kilos of clean aluminium left.",
+              "What I do not have is a single good casting.",
+              "That changes today, or I lose another two days of the challenge.",
+              "No pressure at all."
+            ],
+            "titel": "Stand nach Tag 12"
+          },
+          {
+            "art": "b_roll",
+            "dazu": [
+              {
+                "art": "b_roll",
+                "text": "Werkstatt, Ofen kalt, Morgenlicht"
+              }
+            ],
+            "feste_dauer_ms": 4000,
+            "id": "4a84f239-d701-4016-9f22-392084df887c",
+            "im_dreh_zeigen": "text",
+            "marker": [],
+            "stichworte": [],
+            "text": [],
+            "titel": "Werkstatt am Morgen"
+          }
+        ],
+        "titel": "Hook & Stand",
+        "ziel_dauer_ms": 40000
+      }
+    ],
+    "id": "b1ffe31e-8ecb-4c20-a4a6-794904a5925e",
+    "schema_version": 1,
+    "version": 7,
+    "video_id": "8aee9223-bc79-4a5c-8574-6d0b21cf75b8"
+  },
+  "transkripte": [
+    {
+      "clip_id": "a63bd968-f799-4a9b-9f1f-f68c9d8ab6b5",
+      "id": "abdc7358-2e36-45d9-82d8-96c221c0fcd6",
+      "schema_version": 1,
+      "sprache": "en",
+      "woerter": [
+        {
+          "bis_ms": 6700,
+          "von_ms": 6400,
+          "wort": "Day"
+        },
+        {
+          "bis_ms": 7300,
+          "von_ms": 6750,
+          "wort": "thirteen."
+        },
+        {
+          "bis_ms": 8200,
+          "von_ms": 7900,
+          "wort": "Three"
+        },
+        {
+          "bis_ms": 8900,
+          "von_ms": 8250,
+          "wort": "cameras."
+        }
+      ]
+    }
+  ],
+  "video_kuerzel": "D13"
+}

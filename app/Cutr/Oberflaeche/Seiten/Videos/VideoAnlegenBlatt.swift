@@ -1,0 +1,51 @@
+import SwiftUI
+import DrehKern
+
+/// Blatt „Neues Video“ (Auftrag VA2): der Titel. Folge-Nummer, Art und Ziel-Länge bestimmt der Kern (`NeuesVideo`) aus dem Format.
+/// Unter dem Titel steht, in welchem Format das Video entsteht. Gilt die Eingabe nicht, stehen die Sätze des Kerns da und der
+/// Titel bleibt. Nach dem Anlegen öffnet das Gerüst die Seite des Videos.
+struct VideoAnlegenBlatt: View {
+    @Environment(AppZustand.self) private var zustand
+    let formatId: Kennung?
+    @State private var titel = ""
+    @State private var saetze: [String] = []
+    @State private var laeuft = false
+
+    /// `anfangSaetze`: Sätze, die schon beim Erscheinen dastehen (für den Katalog: der Zustand „Eingabe gilt nicht“).
+    init(formatId: Kennung?, anfangSaetze: [String] = []) {
+        self.formatId = formatId
+        _saetze = State(initialValue: anfangSaetze)
+    }
+
+    private var formatName: String {
+        zustand.formate.first { $0.id == formatId }?.name ?? Formate.nameEinzeln
+    }
+
+    var body: some View {
+        AnlegeRumpf(
+            saetze: saetze, knopfTitel: "Video anlegen", knopfKennung: Bedienkennung.videoAnlegen,
+            laeuft: laeuft, aktion: anlegen
+        ) {
+            Karte("Titel") {
+                Eingabefeld(
+                    "Folge 1", text: $titel, art: .name, vorlesen: "Titel des Videos",
+                    kennung: Bedienkennung.videoTitel, fokussieren: true, abschicken: anlegen)
+            }
+            Nebentext("Format: \(formatName)")
+                .padding(.horizontal, Abstand.rand)
+        }
+    }
+
+    private func anlegen() {
+        guard !laeuft else { return }
+        laeuft = true
+        Task {
+            let ergebnis = await zustand.legeVideoAn(titel: titel, formatId: formatId)
+            laeuft = false
+            switch ergebnis {
+            case .angelegt: zustand.anlegeBlatt = nil
+            case .saetze(let neu): saetze = neu
+            }
+        }
+    }
+}

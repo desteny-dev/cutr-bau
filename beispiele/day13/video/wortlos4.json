@@ -1,0 +1,21 @@
+{
+  "id": "9f0d9523-daa9-45c0-99b0-eea1deaa2bed",
+  "schema_version": 1,
+  "version": 3,
+  "kanal_id": "dc6c5a96-6953-49fa-af3e-eef09a3913ed",
+  "format_id": "598428c1-ca59-4a05-ad19-6fb57904ae3a",
+  "titel": "Wortlos 4 · Embers",
+  "art": "langvideo",
+  "ziel_laenge_ms": 180000,
+  "folge_nummer": 4,
+  "termin": "2026-12-08",
+  "posts": [
+    {
+      "plattform": "youtube",
+      "zeit": "2026-12-08T18:00:00.000Z",
+      "link": "https://youtu.be/beispiel-w4"
+    }
+  ],
+  "zum_schnitt_uebergeben_am": "2026-12-07T20:00:00.000Z",
+  "angelegt_am": "2026-12-02T10:00:00.000Z"
+}

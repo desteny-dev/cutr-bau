@@ -1,0 +1,21 @@
+{
+  "id": "beb6b9d2-22ef-4faf-9d35-339a9c028187",
+  "schema_version": 1,
+  "version": 5,
+  "kanal_id": "dc6c5a96-6953-49fa-af3e-eef09a3913ed",
+  "format_id": "1cac052d-59f1-4376-a784-78f9ee771359",
+  "titel": "Day 12 · First Pour",
+  "art": "langvideo",
+  "ziel_laenge_ms": 360000,
+  "folge_nummer": 12,
+  "termin": "2026-12-09",
+  "posts": [
+    {
+      "plattform": "youtube",
+      "zeit": "2026-12-09T07:30:00.000Z",
+      "link": "https://youtu.be/beispiel-d12"
+    }
+  ],
+  "zum_schnitt_uebergeben_am": "2026-12-08T21:10:00.000Z",
+  "angelegt_am": "2026-12-01T09:00:00.000Z"
+}

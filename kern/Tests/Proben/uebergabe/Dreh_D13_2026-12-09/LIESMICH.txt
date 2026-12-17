@@ -1,0 +1,3 @@
+Kopiere den Ordner Dreh_D13_2026-12-09 ganz auf den PC.
+Importiere in DaVinci Resolve D13.fcpxml über Datei › Importieren › Timeline (File › Import › Timeline); die Clips liegen daneben.
+Lege die Sony-Datei so an, dass ihr Piep genau auf dem Marker „Ton-Marke“ im iPhone-Clip liegt.

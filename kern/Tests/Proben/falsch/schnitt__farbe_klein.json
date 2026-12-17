@@ -1,0 +1,84 @@
+{
+  "entfernt": [],
+  "id": "5c1d7e2a-24a0-4e6b-9f3d-1a2b3c4d5e01",
+  "korrekturen": [
+    {
+      "angelegt_am": "2026-12-10T09:11:20.000Z",
+      "art": "kritzelei",
+      "dauer_ms": 3000,
+      "id": "5c1d7e2a-24a0-4e6b-9f3d-1a2b3c4d5e13",
+      "stelle_ms": 4000,
+      "striche": [
+        {
+          "art": "kreis",
+          "breite": 8,
+          "farbe": "#ff3b30",
+          "punkte": [
+            [
+              420,
+              380
+            ],
+            [
+              520,
+              360
+            ],
+            [
+              580,
+              440
+            ],
+            [
+              540,
+              540
+            ],
+            [
+              440,
+              560
+            ],
+            [
+              380,
+              480
+            ],
+            [
+              420,
+              380
+            ]
+          ]
+        },
+        {
+          "art": "pfeil",
+          "breite": 8,
+          "farbe": "#ff3b30",
+          "punkte": [
+            [
+              200,
+              700
+            ],
+            [
+              380,
+              520
+            ]
+          ]
+        }
+      ],
+      "teil_id": "feb8033c-dd62-45a9-97f0-b662fd8c5e8f"
+    },
+    {
+      "angelegt_am": "2026-12-10T09:12:04.000Z",
+      "art": "kamera",
+      "id": "5c1d7e2a-24a0-4e6b-9f3d-1a2b3c4d5e11",
+      "kamera": "B",
+      "teil_id": "3b678b0a-9214-4ed8-9a76-44e09fdf283c"
+    },
+    {
+      "anfang_ms": 0,
+      "angelegt_am": "2026-12-10T09:14:31.000Z",
+      "art": "schnitt",
+      "ende_ms": -500,
+      "id": "5c1d7e2a-24a0-4e6b-9f3d-1a2b3c4d5e12",
+      "teil_id": "f2837e88-05c9-4cba-ad6f-c6a5874d4e74"
+    }
+  ],
+  "schema_version": 1,
+  "version": 3,
+  "video_id": "8aee9223-bc79-4a5c-8574-6d0b21cf75b8"
+}

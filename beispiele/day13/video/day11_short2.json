@@ -1,0 +1,21 @@
+{
+  "id": "d7b1c8ee-feaf-4fa4-8532-17ea84214700",
+  "schema_version": 1,
+  "version": 1,
+  "kanal_id": "dc6c5a96-6953-49fa-af3e-eef09a3913ed",
+  "format_id": "1cac052d-59f1-4376-a784-78f9ee771359",
+  "titel": "Why sand holds metal",
+  "art": "short",
+  "original_id": "cc9dad00-74de-45c0-bffa-f87a97ca3ce4",
+  "posts": [
+    {
+      "plattform": "tiktok",
+      "zeit": "2026-12-08T16:30:00.000Z"
+    },
+    {
+      "plattform": "youtube",
+      "zeit": "2026-12-08T16:45:00.000Z"
+    }
+  ],
+  "angelegt_am": "2026-12-07T18:05:00.000Z"
+}

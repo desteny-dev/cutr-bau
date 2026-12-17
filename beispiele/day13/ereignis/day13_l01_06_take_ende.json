@@ -1,0 +1,12 @@
+{
+  "id": "bc686139-9394-4b65-8e1d-0da28f0b4f29",
+  "schema_version": 1,
+  "dreh_id": "858cd09e-9d89-4eb2-add4-5d54949f569b",
+  "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+  "zeit_ms": 40100,
+  "art": "take_ende",
+  "daten": {
+    "teil_id": "609f06e9-6380-48d1-a74d-7c91865caa08",
+    "urteil": "gut"
+  }
+}

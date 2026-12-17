@@ -1,0 +1,21 @@
+{
+  "id": "cc9dad00-74de-45c0-bffa-f87a97ca3ce4",
+  "schema_version": 1,
+  "version": 6,
+  "kanal_id": "dc6c5a96-6953-49fa-af3e-eef09a3913ed",
+  "format_id": "1cac052d-59f1-4376-a784-78f9ee771359",
+  "titel": "Day 11 · Sand Mould",
+  "art": "langvideo",
+  "ziel_laenge_ms": 360000,
+  "folge_nummer": 11,
+  "termin": "2026-12-07",
+  "posts": [
+    {
+      "plattform": "youtube",
+      "zeit": "2026-12-07T17:00:00.000Z",
+      "link": "https://youtu.be/beispiel-d11"
+    }
+  ],
+  "zum_schnitt_uebergeben_am": "2026-12-06T19:40:00.000Z",
+  "angelegt_am": "2026-11-30T09:00:00.000Z"
+}

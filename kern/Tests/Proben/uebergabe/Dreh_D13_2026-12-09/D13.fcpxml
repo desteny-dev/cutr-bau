@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.10">
+    <resources>
+        <format id="r1" name="FFVideoFormat1080p25" frameDuration="1/25s" width="1920" height="1080"/>
+        <asset id="r2" name="D13_L02_D_001" start="0s" duration="750/25s" hasVideo="1" format="r1" hasAudio="1" videoSources="1" audioSources="1" audioChannels="2" audioRate="48000">
+            <media-rep kind="original-media" src="D13_L02_D_001.mov"/>
+        </asset>
+        <asset id="r3" name="D13_L02_D_002" start="0s" duration="600/25s" hasVideo="1" format="r1" hasAudio="1" videoSources="1" audioSources="1" audioChannels="2" audioRate="48000">
+            <media-rep kind="original-media" src="D13_L02_D_002.mov"/>
+        </asset>
+        <asset id="r4" name="D13_L02_D_003" start="0s" duration="900/25s" hasVideo="1" format="r1" hasAudio="1" videoSources="1" audioSources="1" audioChannels="2" audioRate="48000">
+            <media-rep kind="original-media" src="D13_L02_D_003.mov"/>
+        </asset>
+    </resources>
+    <library>
+        <event name="D13 2026-12-09">
+            <asset-clip ref="r2" name="D13_L02_D_001" start="0s" duration="750/25s" format="r1" tcFormat="NDF">
+                <marker start="50/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+                <marker start="300/25s" duration="1/25s" value="Merken" note="Merken"/>
+                <marker start="700/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+            </asset-clip>
+            <asset-clip ref="r3" name="D13_L02_D_002" start="0s" duration="600/25s" format="r1" tcFormat="NDF">
+                <marker start="50/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+                <marker start="550/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+            </asset-clip>
+            <asset-clip ref="r4" name="D13_L02_D_003" start="0s" duration="900/25s" format="r1" tcFormat="NDF">
+                <marker start="50/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+                <marker start="850/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+            </asset-clip>
+            <project name="D13 2026-12-09">
+                <sequence format="r1" duration="1575/25s" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">
+                    <spine>
+                        <asset-clip ref="r2" offset="0s" name="1.1 Hook" start="218/25s" duration="215/25s" format="r1" tcFormat="NDF">
+                            <marker start="218/25s" duration="1/25s" value="1.1 Hook" note="Teil"/>
+                            <marker start="300/25s" duration="1/25s" value="Merken" note="Merken"/>
+                        </asset-clip>
+                        <asset-clip ref="r2" offset="215/25s" name="1.2 Stand nach Tag 12" start="418/25s" duration="265/25s" format="r1" tcFormat="NDF">
+                            <marker start="418/25s" duration="1/25s" value="1.2 Stand nach Tag 12" note="Teil"/>
+                            <marker start="682/25s" duration="1/25s" value="B-ROLL: Werkstatt am Morgen" note="Plan-Marker"/>
+                        </asset-clip>
+                        <asset-clip ref="r3" offset="480/25s" name="2.1 Drei Fehler" start="18/25s" duration="240/25s" format="r1" tcFormat="NDF">
+                            <marker start="18/25s" duration="1/25s" value="2.1 Drei Fehler" note="Teil"/>
+                            <marker start="50/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+                        </asset-clip>
+                        <asset-clip ref="r3" offset="720/25s" name="2.2 Der Riss" start="243/25s" duration="357/25s" format="r1" tcFormat="NDF">
+                            <marker start="243/25s" duration="1/25s" value="2.2 Der Riss" note="Teil"/>
+                            <marker start="300/25s" duration="1/25s" value="Riss nah zeigen" note="Plan-Marker"/>
+                            <marker start="550/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+                        </asset-clip>
+                        <asset-clip ref="r4" offset="1077/25s" name="2.3 Eigentlich ein Fehler" start="0s" duration="258/25s" format="r1" tcFormat="NDF">
+                            <marker start="0s" duration="1/25s" value="2.3 Eigentlich ein Fehler" note="Teil"/>
+                            <marker start="50/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+                        </asset-clip>
+                        <asset-clip ref="r4" offset="1335/25s" name="3.1 Form und Ofen" start="393/25s" duration="240/25s" format="r1" tcFormat="NDF">
+                            <marker start="393/25s" duration="1/25s" value="3.1 Form und Ofen" note="Teil"/>
+                            <marker start="625/25s" duration="1/25s" value="FEHLT: Gießen" completed="0" note="Fehlt"/>
+                            <marker start="626/25s" duration="1/25s" value="Ton-Marke vor dem Guss" note="Plan-Marker"/>
+                            <marker start="627/25s" duration="1/25s" value="FEHLT: Warten" completed="0" note="Fehlt"/>
+                            <marker start="628/25s" duration="1/25s" value="FEHLT: Form öffnen" completed="0" note="Fehlt"/>
+                            <marker start="629/25s" duration="1/25s" value="FEHLT: Klingt sie?" completed="0" note="Fehlt"/>
+                            <marker start="630/25s" duration="1/25s" value="Klang der ersten Glocke einschneiden" note="Plan-Marker"/>
+                            <marker start="631/25s" duration="1/25s" value="FEHLT: Morgen" completed="0" note="Fehlt"/>
+                            <marker start="632/25s" duration="1/25s" value="Abspann" note="Plan-Marker"/>
+                        </asset-clip>
+                    </spine>
+                </sequence>
+            </project>
+        </event>
+    </library>
+</fcpxml>

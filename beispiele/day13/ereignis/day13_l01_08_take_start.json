@@ -1,0 +1,11 @@
+{
+  "id": "707b3639-c91b-4de2-8a40-b4fb2df621f8",
+  "schema_version": 1,
+  "dreh_id": "858cd09e-9d89-4eb2-add4-5d54949f569b",
+  "geraet_id": "f9fe8674-97ad-494c-8e22-dd98d59742d2",
+  "zeit_ms": 45000,
+  "art": "take_start",
+  "daten": {
+    "teil_id": "61de3677-892f-4e01-b00d-33064bdc0e80"
+  }
+}

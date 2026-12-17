@@ -1,0 +1,394 @@
+@preconcurrency import AVFoundation
+@preconcurrency import CoreMedia
+import Foundation
+import DrehKern
+
+/// Die echte Frontkamera (Auftrag VG1): fortlaufend aufnehmen, Ziel 4K · 25 Bilder/s · HEVC.
+/// Was das Gerät wirklich kann, wird bei `bereitmachen()` bestimmt (`format()`, `moeglichkeiten`).
+/// Der Ton der Aufnahme wird, solange aufgenommen wird, an `tonEmpfaenger` weitergegeben (Weg A der Probe).
+/// Läuft nur auf einem echten iPhone; im Simulator gibt es `SimulatorKamera`.
+final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate, AVCaptureAudioDataOutputSampleBufferDelegate,
+    @unchecked Sendable {
+
+    /// Wie eine Aufnahme endete.
+    struct Ende: Sendable {
+        var datei: URL
+        var fehler: (any Error)?
+    }
+
+    /// Eine laufende Aufnahme.
+    private final class Lauf: @unchecked Sendable {
+        let ziel: URL
+        let beginn = Einmalig<Int?>()
+        let ende = Einmalig<Ende>()
+        var erstesBildMs = 0
+        var startZeit = Zeitpunkt(millisekunden: 0)
+        /// Der Abbruch dieser Aufnahme ist schon gemeldet (unter `sperre`).
+        var gemeldet = false
+        init(ziel: URL) { self.ziel = ziel }
+    }
+
+    /// Die Sitzung (für die Vorschau).
+    let sitzung = AVCaptureSession()
+    private var ordnerWert: URL
+    private let warteschlange = DispatchQueue(label: "cutr.kamera.sitzung")
+    private let tonWarteschlange = DispatchQueue(label: "cutr.kamera.ton")
+    private let filmAusgabe = AVCaptureMovieFileOutput()
+    private let tonAusgabe = AVCaptureAudioDataOutput()
+    private let uhrMs: @Sendable () -> Int
+    private let sperre = NSLock()
+
+    // Alles unter `sperre`:
+    private var lauf: Lauf?
+    private var gewaehlt: KameraFormat?
+    private var moeglichkeitenText = ""
+    private var verloren = 0
+    private var empfaengerListe: [AsyncStream<KameraAbbruch>.Continuation] = []
+    private var letzteUnterbrechung: KameraAbbruch?
+    private var tonWeiter: (@Sendable (CMSampleBuffer) -> Void)?
+    private var tonLeitetWeiter = false
+    private var beobachter: [any NSObjectProtocol] = []
+
+    /// - Parameter ordner: wohin die Aufnahme geschrieben wird (muss es geben).
+    init(ordner: URL, uhrMs: @escaping @Sendable () -> Int = GeraetWerte.uhrMs) {
+        self.ordnerWert = ordner
+        self.uhrMs = uhrMs
+        super.init()
+        beobachten()
+    }
+
+    deinit {
+        for b in beobachter { NotificationCenter.default.removeObserver(b) }
+    }
+
+    /// Wohin die nächste Aufnahme geschrieben wird.
+    func ordnerSetzen(_ neu: URL) {
+        sperre.withLock { ordnerWert = neu }
+    }
+
+    /// Was das Gerät vorn kann (mehrere Zeilen), nach `bereitmachen()`.
+    var moeglichkeiten: String {
+        sperre.withLock { moeglichkeitenText }
+    }
+
+    /// Wer den Ton der Aufnahme bekommt (Weg A). Wird nur während einer Aufnahme gerufen, auf der Ton-Warteschlange.
+    func tonEmpfaengerSetzen(_ empfaenger: (@Sendable (CMSampleBuffer) -> Void)?) {
+        sperre.withLock { tonWeiter = empfaenger }
+    }
+
+    // MARK: Bereitmachen
+
+    /// Fragt die Erlaubnis, wählt das Format und startet die Sitzung (damit die Vorschau läuft). Wirft, wenn etwas fehlt.
+    func bereitmachen() async throws {
+        let kameraErlaubt = await AVCaptureDevice.requestAccess(for: .video)
+        guard kameraErlaubt else { throw KameraFehlerMeldung.keineKamera }
+        let mikroErlaubt = await AVAudioApplication.requestRecordPermission()
+        guard mikroErlaubt else { throw KameraFehlerMeldung.sonstiges("Das Mikrofon ist nicht erlaubt.") }
+        do {
+            try AudioSitzung.vorbereiten()
+        } catch {
+            throw KameraFehlerMeldung.sonstiges("Der Ton ließ sich nicht vorbereiten: \(error.localizedDescription)")
+        }
+        let wahl = try await aufWarteschlange { [self] in try konfigurieren() }
+        sperre.withLock {
+            gewaehlt = wahl.format
+            moeglichkeitenText = wahl.moeglichkeiten
+        }
+    }
+
+    private struct Gewaehlt: Sendable {
+        var format: KameraFormat
+        var moeglichkeiten: String
+    }
+
+    private func aufWarteschlange<T: Sendable>(_ arbeit: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { (fortsetzung: CheckedContinuation<T, any Error>) in
+            warteschlange.async {
+                do {
+                    fortsetzung.resume(returning: try arbeit())
+                } catch {
+                    fortsetzung.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    /// Läuft auf der Warteschlange der Sitzung.
+    private func konfigurieren() throws -> Gewaehlt {
+        guard let geraet = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) else {
+            throw KameraFehlerMeldung.keineKamera
+        }
+        guard let mikrofon = AVCaptureDevice.default(for: .audio) else {
+            throw KameraFehlerMeldung.sonstiges("Es gibt kein Mikrofon.")
+        }
+        let bildEingang: AVCaptureDeviceInput
+        let tonEingang: AVCaptureDeviceInput
+        do {
+            bildEingang = try AVCaptureDeviceInput(device: geraet)
+            tonEingang = try AVCaptureDeviceInput(device: mikrofon)
+        } catch {
+            throw KameraFehlerMeldung.sonstiges("Die Kamera ließ sich nicht öffnen: \(error.localizedDescription)")
+        }
+
+        sitzung.beginConfiguration()
+        sitzung.automaticallyConfiguresApplicationAudioSession = false
+        guard sitzung.canAddInput(bildEingang), sitzung.canAddInput(tonEingang),
+              sitzung.canAddOutput(filmAusgabe), sitzung.canAddOutput(tonAusgabe) else {
+            sitzung.commitConfiguration()
+            throw KameraFehlerMeldung.sonstiges("Die Kamera-Sitzung ließ sich nicht aufbauen.")
+        }
+        sitzung.addInput(bildEingang)
+        sitzung.addInput(tonEingang)
+        sitzung.addOutput(filmAusgabe)
+        sitzung.addOutput(tonAusgabe)
+        tonAusgabe.setSampleBufferDelegate(self, queue: tonWarteschlange)
+        sitzung.commitConfiguration()
+
+        // Format wählen: das größte, das 25 Bilder/s kann.
+        let formate = geraet.formats
+        let kandidaten: [FormatKandidat] = formate.map { f in
+            let groesse = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+            let raten = f.videoSupportedFrameRateRanges.map {
+                BildrateBereich(von: $0.minFrameRate, bis: $0.maxFrameRate)
+            }
+            return FormatKandidat(breite: Int(groesse.width), hoehe: Int(groesse.height), raten: raten)
+        }
+        guard let wahl = FormatWahl.beste(kandidaten) else {
+            throw KameraFehlerMeldung.sonstiges("Die Kamera meldet keine Formate.")
+        }
+        let format = formate[wahl.index]
+        do {
+            try geraet.lockForConfiguration()
+            geraet.activeFormat = format
+            let dauer = CMTime(value: 1, timescale: CMTimeScale(wahl.bildrate))
+            geraet.activeVideoMinFrameDuration = dauer
+            geraet.activeVideoMaxFrameDuration = dauer
+            if geraet.isLowLightBoostSupported {
+                geraet.automaticallyEnablesLowLightBoostWhenAvailable = false
+            }
+            geraet.unlockForConfiguration()
+        } catch {
+            throw KameraFehlerMeldung.sonstiges("Das Format ließ sich nicht einstellen: \(error.localizedDescription)")
+        }
+
+        // Codec: HEVC, wenn das Gerät es kann.
+        var codec = KameraFormat.zielCodec
+        if let verbindung = filmAusgabe.connection(with: .video) {
+            if filmAusgabe.availableVideoCodecTypes.contains(.hevc) {
+                filmAusgabe.setOutputSettings([AVVideoCodecKey: AVVideoCodecType.hevc], for: verbindung)
+            } else {
+                codec = "h264"
+            }
+            if verbindung.isVideoRotationAngleSupported(90) {
+                verbindung.videoRotationAngle = 90
+            }
+        }
+
+        let breite = kandidaten[wahl.index].breite
+        let hoehe = kandidaten[wahl.index].hoehe
+        let kamFormat = KameraFormat(
+            breite: breite, hoehe: hoehe, bildrate: wahl.bildrate, codec: codec,
+            istZiel: FormatWahl.istZiel(breite: breite, hoehe: hoehe, bildrate: wahl.bildrate, codec: codec))
+        if !sitzung.isRunning { sitzung.startRunning() }
+        return Gewaehlt(format: kamFormat, moeglichkeiten: FormatWahl.beschreibung(kandidaten))
+    }
+
+    // MARK: Kamera
+
+    func format() async -> KameraFormat {
+        sperre.withLock {
+            gewaehlt ?? KameraFormat(breite: 0, hoehe: 0, bildrate: 0, codec: "unbekannt", istZiel: false)
+        }
+    }
+
+    func starten(dateiname: String) async throws {
+        guard KameraDateiname.gueltig(dateiname) else { throw KameraFehlerMeldung.dateinameUngueltig }
+        guard sperre.withLock({ gewaehlt != nil }) else { throw KameraFehlerMeldung.keineKamera }
+        let ziel = sperre.withLock { ordnerWert }.appendingPathComponent(dateiname)
+        guard !FileManager.default.fileExists(atPath: ziel.path) else {
+            throw KameraFehlerMeldung.sonstiges("Die Datei \(dateiname) gibt es schon.")
+        }
+        let neu = Lauf(ziel: ziel)
+        let belegt: Bool = sperre.withLock {
+            if lauf != nil { return true }
+            lauf = neu
+            verloren = 0
+            letzteUnterbrechung = nil
+            return false
+        }
+        if belegt { throw KameraFehlerMeldung.laeuftSchon }
+        warteschlange.async { [self] in
+            filmAusgabe.startRecording(to: ziel, recordingDelegate: self)
+        }
+        let beginn = await neu.beginn.warten()
+        guard beginn != nil else {
+            let ende = await neu.ende.warten()
+            sperre.withLock { lauf = nil }
+            let grund = ende.fehler?.localizedDescription ?? "unbekannt"
+            throw KameraFehlerMeldung.sonstiges("Die Aufnahme ließ sich nicht starten: \(grund)")
+        }
+    }
+
+    func stoppen() async throws -> KameraClip {
+        let aktuell: Lauf? = sperre.withLock { lauf }
+        guard let aktuell else { throw KameraFehlerMeldung.laeuftNicht }
+        warteschlange.async { [self] in
+            if filmAusgabe.isRecording { filmAusgabe.stopRecording() }
+        }
+        let ende = await aktuell.ende.warten()
+        sperre.withLock {
+            lauf = nil
+            tonLeitetWeiter = false
+        }
+        if let fehler = ende.fehler, !Self.trotzdemFertig(fehler) {
+            throw KameraFehlerMeldung.sonstiges("Die Aufnahme endete mit einem Fehler: \(fehler.localizedDescription)")
+        }
+        let gemessen = await Self.bilderZaehlen(datei: ende.datei)
+        let bildrate = (await format()).bildrate
+        let dauerS = gemessen?.dauerS ?? 0
+        let fehlend = gemessen.map { BilderRechnung.verloren(gezaehlt: $0.anzahl, dauerS: $0.dauerS, bildrate: bildrate) } ?? 0
+        sperre.withLock { verloren = fehlend }
+        return KameraClip(
+            datei: ende.datei, start: aktuell.startZeit, dauerMs: Int((dauerS * 1000).rounded()),
+            bildrate: bildrate, erstesBildMs: aktuell.erstesBildMs)
+    }
+
+    func zustand() async -> KameraZustand {
+        let akku = await MainActor.run { GeraetWerte.akku() }
+        let (fehlend, laeuft) = sperre.withLock { (verloren, lauf != nil) }
+        return KameraZustand(
+            akkuProzent: akku.prozent, laedt: akku.laedt, speicherFreiBytes: GeraetWerte.speicherFreiBytes(),
+            hitze: GeraetWerte.hitzeJetzt(), verloreneBilder: fehlend, nimmtAuf: laeuft)
+    }
+
+    func abbrueche() async -> AsyncStream<KameraAbbruch> {
+        let paar = AsyncStream.makeStream(of: KameraAbbruch.self)
+        sperre.withLock { empfaengerListe.append(paar.continuation) }
+        return paar.stream
+    }
+
+    // MARK: Abbrüche
+
+    private func beobachten() {
+        let zentrale = NotificationCenter.default
+        let unterbrochen = zentrale.addObserver(
+            forName: AVCaptureSession.wasInterruptedNotification, object: sitzung, queue: nil
+        ) { [weak self] meldung in
+            let roh = meldung.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int
+            self?.unterbrochen(grundRoh: roh)
+        }
+        beobachter = [unterbrochen]
+    }
+
+    /// Apple-Grund → Abbruch-Grund (Kern).
+    static func abbruch(grundRoh: Int?) -> KameraAbbruch {
+        guard let roh = grundRoh, let grund = AVCaptureSession.InterruptionReason(rawValue: roh) else { return .anruf }
+        switch grund {
+        case .videoDeviceNotAvailableInBackground, .videoDeviceNotAvailableWithMultipleForegroundApps:
+            return .hintergrund
+        case .videoDeviceNotAvailableDueToSystemPressure:
+            return .hitze
+        case .videoDeviceInUseByAnotherClient, .audioDeviceInUseByAnotherClient:
+            return .anruf
+        @unknown default:
+            return .anruf
+        }
+    }
+
+    private func unterbrochen(grundRoh: Int?) {
+        let grund = Self.abbruch(grundRoh: grundRoh)
+        melden(grund)
+    }
+
+    private func melden(_ grund: KameraAbbruch) {
+        let empfaenger: [AsyncStream<KameraAbbruch>.Continuation] = sperre.withLock {
+            letzteUnterbrechung = grund
+            guard let aktuell = lauf, !aktuell.gemeldet else { return [] }
+            aktuell.gemeldet = true
+            return empfaengerListe
+        }
+        for e in empfaenger { e.yield(grund) }
+    }
+
+    /// Ein Fehler beim Beenden, bei dem die Datei trotzdem fertig ist (Speicher voll, Unterbrechung).
+    static func trotzdemFertig(_ fehler: any Error) -> Bool {
+        let info = (fehler as NSError).userInfo
+        return (info[AVErrorRecordingSuccessfullyFinishedKey] as? Bool) == true
+    }
+
+    // MARK: Delegates
+
+    func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo fileURL: URL, from connections: [AVCaptureConnection]) {
+        let aktuell: Lauf? = sperre.withLock {
+            tonLeitetWeiter = true
+            return lauf
+        }
+        guard let aktuell else { return }
+        aktuell.erstesBildMs = uhrMs()
+        aktuell.startZeit = Zeitpunkt(Date())
+        aktuell.beginn.setzen(aktuell.erstesBildMs)
+    }
+
+    func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL,
+                    from connections: [AVCaptureConnection], error: (any Error)?) {
+        let aktuell: Lauf? = sperre.withLock {
+            tonLeitetWeiter = false
+            return lauf
+        }
+        guard let aktuell else { return }
+        aktuell.beginn.setzen(nil)
+        aktuell.ende.setzen(Ende(datei: outputFileURL, fehler: error))
+        // Endete die Aufnahme von selbst (nicht durch `stoppen`) und ist das noch nicht gemeldet, melden wir den Abbruch.
+        if let error, Self.trotzdemFertig(error) {
+            let nsFehler = error as NSError
+            let empfaenger: [AsyncStream<KameraAbbruch>.Continuation]
+            let grund: KameraAbbruch
+            if nsFehler.code == AVError.Code.diskFull.rawValue {
+                grund = .speicherVoll
+            } else {
+                grund = sperre.withLock { letzteUnterbrechung } ?? .anruf
+            }
+            empfaenger = sperre.withLock {
+                if aktuell.gemeldet { return [] }
+                aktuell.gemeldet = true
+                return empfaengerListe
+            }
+            for e in empfaenger { e.yield(grund) }
+        }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        let (weiter, leitet): ((@Sendable (CMSampleBuffer) -> Void)?, Bool) = sperre.withLock { (tonWeiter, tonLeitetWeiter) }
+        guard leitet, let weiter else { return }
+        weiter(sampleBuffer)
+    }
+
+    // MARK: Bilder zählen
+
+    /// Zählt die Bilder der fertigen Datei (ohne zu entschlüsseln) und liest die Dauer.
+    static func bilderZaehlen(datei: URL) async -> (anzahl: Int, dauerS: Double)? {
+        let film = AVURLAsset(url: datei)
+        guard let spuren = try? await film.loadTracks(withMediaType: .video), let spur = spuren.first,
+              let dauer = try? await film.load(.duration) else { return nil }
+        let dauerS = dauer.seconds
+        return await withCheckedContinuation { (fortsetzung: CheckedContinuation<(anzahl: Int, dauerS: Double)?, Never>) in
+            DispatchQueue.global(qos: .utility).async {
+                let anzahl = zaehlenSync(film: film, spur: spur)
+                fortsetzung.resume(returning: anzahl.map { (anzahl: $0, dauerS: dauerS) })
+            }
+        }
+    }
+
+    private static func zaehlenSync(film: AVURLAsset, spur: AVAssetTrack) -> Int? {
+        guard let leser = try? AVAssetReader(asset: film) else { return nil }
+        let ausgabe = AVAssetReaderTrackOutput(track: spur, outputSettings: nil)
+        guard leser.canAdd(ausgabe) else { return nil }
+        leser.add(ausgabe)
+        guard leser.startReading() else { return nil }
+        var anzahl = 0
+        while let puffer = ausgabe.copyNextSampleBuffer() {
+            anzahl += CMSampleBufferGetNumSamples(puffer)
+        }
+        return anzahl
+    }
+}

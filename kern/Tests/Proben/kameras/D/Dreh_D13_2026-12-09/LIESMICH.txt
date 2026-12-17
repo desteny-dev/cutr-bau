@@ -1,0 +1,4 @@
+Kopiere den Ordner Dreh_D13_2026-12-09 ganz auf den PC.
+Importiere in DaVinci Resolve D13.fcpxml über Datei › Importieren › Timeline (File › Import › Timeline); die Clips liegen daneben.
+Lege die Sony-Datei so an, dass ihr Piep genau auf dem Marker „Ton-Marke“ im iPhone-Clip liegt.
+Hole vorher die Clips der Kameras B, C aus ihren gleichnamigen Ordnern mit node pc/uebergabe_sammeln.mjs in diesen Ordner; oben liegt die gewählte Kamera, nur der Ton von D ist an (ist in Resolve doch aller Ton an, schalte die anderen Spuren stumm).

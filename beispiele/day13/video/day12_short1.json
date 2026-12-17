@@ -1,0 +1,17 @@
+{
+  "id": "36e944e6-9740-48a2-8788-7f195b4d1aa9",
+  "schema_version": 1,
+  "version": 1,
+  "kanal_id": "dc6c5a96-6953-49fa-af3e-eef09a3913ed",
+  "format_id": "1cac052d-59f1-4376-a784-78f9ee771359",
+  "titel": "The crack",
+  "art": "short",
+  "original_id": "beb6b9d2-22ef-4faf-9d35-339a9c028187",
+  "posts": [
+    {
+      "plattform": "instagram",
+      "zeit": "2026-12-09T10:00:00.000Z"
+    }
+  ],
+  "angelegt_am": "2026-12-09T08:00:00.000Z"
+}

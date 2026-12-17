@@ -1,0 +1,252 @@
+{
+  "bildrate": 25,
+  "breite": 1920,
+  "clips": [
+    {
+      "dateiname": "D13_L02_B_001.mov",
+      "dauer_bilder": 800,
+      "geraet": "B",
+      "name": "D13_L02_B_001"
+    },
+    {
+      "dateiname": "D13_L02_C_001.mov",
+      "dauer_bilder": 650,
+      "geraet": "C",
+      "name": "D13_L02_C_001"
+    },
+    {
+      "dateiname": "D13_L02_D_001.mov",
+      "dauer_bilder": 750,
+      "geraet": "D",
+      "name": "D13_L02_D_001"
+    }
+  ],
+  "dauer_bilder": 480,
+  "fcpxml_fassung": "1.10",
+  "fehlende_medien": 0,
+  "geraete": [
+    {
+      "buchstabe": "B",
+      "dateien": [
+        "D13_L02_B_001.mov"
+      ]
+    },
+    {
+      "buchstabe": "C",
+      "dateien": [
+        "D13_L02_C_001.mov"
+      ]
+    },
+    {
+      "buchstabe": "D",
+      "dateien": [
+        "D13_L02_D_001.mov"
+      ]
+    }
+  ],
+  "hoehe": 1080,
+  "marker": [
+    {
+      "art": "teil",
+      "bild": 0,
+      "bild_im_clip": 43,
+      "clip": "D13_L02_C_001.mov",
+      "name": "1.1 Hook",
+      "ort": "timeline",
+      "timeline": [
+        {
+          "bild": 0,
+          "stueck": 1
+        }
+      ]
+    },
+    {
+      "art": "teil",
+      "bild": 215,
+      "bild_im_clip": 243,
+      "clip": "D13_L02_C_001.mov",
+      "name": "1.2 Stand nach Tag 12",
+      "ort": "timeline",
+      "timeline": [
+        {
+          "bild": 215,
+          "stueck": 4
+        }
+      ]
+    },
+    {
+      "art": "plan_marker",
+      "bild": 479,
+      "bild_im_clip": 507,
+      "clip": "D13_L02_C_001.mov",
+      "name": "B-ROLL: Werkstatt am Morgen",
+      "ort": "timeline",
+      "timeline": [
+        {
+          "bild": 479,
+          "stueck": 4
+        }
+      ]
+    },
+    {
+      "art": "merken",
+      "bild_im_clip": 200,
+      "clip": "D13_L02_D_001.mov",
+      "name": "Merken",
+      "ort": "clip",
+      "timeline": [
+        {
+          "bild": 57,
+          "stueck": 2
+        }
+      ]
+    },
+    {
+      "art": "ton_marke",
+      "bild_im_clip": 250,
+      "clip": "D13_L02_D_001.mov",
+      "name": "Ton-Marke",
+      "ort": "clip",
+      "timeline": [
+        {
+          "bild": 107,
+          "stueck": 2
+        }
+      ]
+    },
+    {
+      "art": "ton_marke",
+      "bild_im_clip": 284,
+      "clip": "D13_L02_B_001.mov",
+      "name": "Ton-Marke",
+      "ort": "clip",
+      "timeline": [
+        {
+          "bild": 107,
+          "stueck": 3
+        }
+      ]
+    },
+    {
+      "art": "ton_marke",
+      "bild_im_clip": 150,
+      "clip": "D13_L02_C_001.mov",
+      "name": "Ton-Marke",
+      "ort": "clip",
+      "timeline": [
+        {
+          "bild": 107,
+          "stueck": 1
+        }
+      ]
+    },
+    {
+      "art": "ton_marke",
+      "bild_im_clip": 500,
+      "clip": "D13_L02_D_001.mov",
+      "name": "Ton-Marke",
+      "ort": "clip",
+      "timeline": [
+        {
+          "bild": 372,
+          "stueck": 6
+        }
+      ]
+    },
+    {
+      "art": "ton_marke",
+      "bild_im_clip": 534,
+      "clip": "D13_L02_B_001.mov",
+      "name": "Ton-Marke",
+      "ort": "clip",
+      "timeline": [
+        {
+          "bild": 372,
+          "stueck": 5
+        }
+      ]
+    },
+    {
+      "art": "ton_marke",
+      "bild_im_clip": 400,
+      "clip": "D13_L02_C_001.mov",
+      "name": "Ton-Marke",
+      "ort": "clip",
+      "timeline": [
+        {
+          "bild": 372,
+          "stueck": 4
+        }
+      ]
+    }
+  ],
+  "name": "D13 2026-12-09",
+  "stuecke": [
+    {
+      "clip": "D13_L02_C_001.mov",
+      "laenge": 215,
+      "name": "1.1 Hook",
+      "nummer": 1,
+      "platz": 0,
+      "quelle_bis": 258,
+      "quelle_von": 43,
+      "spur": 1,
+      "stumm": true
+    },
+    {
+      "clip": "D13_L02_D_001.mov",
+      "laenge": 215,
+      "name": "1.1 Hook",
+      "nummer": 2,
+      "platz": 0,
+      "quelle_bis": 358,
+      "quelle_von": 143,
+      "spur": 2,
+      "stumm": false
+    },
+    {
+      "clip": "D13_L02_B_001.mov",
+      "laenge": 215,
+      "name": "1.1 Hook",
+      "nummer": 3,
+      "platz": 0,
+      "quelle_bis": 392,
+      "quelle_von": 177,
+      "spur": 3,
+      "stumm": true
+    },
+    {
+      "clip": "D13_L02_C_001.mov",
+      "laenge": 265,
+      "name": "1.2 Stand nach Tag 12",
+      "nummer": 4,
+      "platz": 215,
+      "quelle_bis": 508,
+      "quelle_von": 243,
+      "spur": 1,
+      "stumm": true
+    },
+    {
+      "clip": "D13_L02_B_001.mov",
+      "laenge": 265,
+      "name": "1.2 Stand nach Tag 12",
+      "nummer": 5,
+      "platz": 215,
+      "quelle_bis": 642,
+      "quelle_von": 377,
+      "spur": 2,
+      "stumm": true
+    },
+    {
+      "clip": "D13_L02_D_001.mov",
+      "laenge": 265,
+      "name": "1.2 Stand nach Tag 12",
+      "nummer": 6,
+      "platz": 215,
+      "quelle_bis": 608,
+      "quelle_von": 343,
+      "spur": 3,
+      "stumm": false
+    }
+  ]
+}

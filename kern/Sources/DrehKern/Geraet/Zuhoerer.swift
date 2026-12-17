@@ -1,0 +1,27 @@
+import Foundation
+
+// Auftrag VG1: die Schnittstelle zur Spracherkennung des Geräts. Die echte Fassung (`EchterZuhoerer`, Spracherkennung
+// auf dem Gerät) steht in der App, die Test-Fassung (`TestZuhoerer`) hier im Kern.
+// Das gehörte Wort ist `Wort` (Modell/Transkript.swift): Text und Zeit ms ab Clip-Start.
+
+/// Fehler beim Starten des Zuhörens.
+public enum ZuhoererFehler: Error, Hashable, Sendable {
+    /// Es hört schon jemand zu.
+    case hoertSchon
+    /// Die Sprache gibt es auf dem Gerät nicht (oder ihr Sprachpaket fehlt).
+    case spracheFehlt(String)
+    /// Keine Erlaubnis (Mikrofon oder Spracherkennung).
+    case keineErlaubnis
+    /// Sonstiges, mit einem Satz.
+    case sonstiges(String)
+}
+
+/// Hört der Stimme zu und liefert die Wörter.
+/// - `starten(sprache:)`: beginnt das Zuhören (Sprache wie `en`) und gibt den Strom der Wörter zurück. Zeit 0 ist der Anfang
+///   des Tons, den der Zuhörer bekommt (bei der Aufnahme: der Anfang des Clips). Ein Wort kommt, sobald es sicher erkannt ist,
+///   in der Reihenfolge seiner Zeit; jedes Wort kommt genau einmal.
+/// - `stoppen()`: beendet das Zuhören. Der Strom endet, nachdem das Letzte, was schon gehört wurde, geliefert ist.
+public protocol Zuhoerer: Sendable {
+    func starten(sprache: String) async throws -> AsyncStream<Wort>
+    func stoppen() async
+}

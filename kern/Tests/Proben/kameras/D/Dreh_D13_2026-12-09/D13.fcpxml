@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.10">
+    <resources>
+        <format id="r1" name="FFVideoFormat1080p25" frameDuration="1/25s" width="1920" height="1080"/>
+        <asset id="r2" name="D13_L02_B_001" start="0s" duration="800/25s" hasVideo="1" format="r1" hasAudio="1" videoSources="1" audioSources="1" audioChannels="2" audioRate="48000">
+            <media-rep kind="original-media" src="D13_L02_B_001.mov"/>
+        </asset>
+        <asset id="r3" name="D13_L02_C_001" start="0s" duration="650/25s" hasVideo="1" format="r1" hasAudio="1" videoSources="1" audioSources="1" audioChannels="2" audioRate="48000">
+            <media-rep kind="original-media" src="D13_L02_C_001.mov"/>
+        </asset>
+        <asset id="r4" name="D13_L02_D_001" start="0s" duration="750/25s" hasVideo="1" format="r1" hasAudio="1" videoSources="1" audioSources="1" audioChannels="2" audioRate="48000">
+            <media-rep kind="original-media" src="D13_L02_D_001.mov"/>
+        </asset>
+    </resources>
+    <library>
+        <event name="D13 2026-12-09">
+            <asset-clip ref="r2" name="D13_L02_B_001" start="0s" duration="800/25s" format="r1" tcFormat="NDF">
+                <marker start="284/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+                <marker start="534/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+            </asset-clip>
+            <asset-clip ref="r3" name="D13_L02_C_001" start="0s" duration="650/25s" format="r1" tcFormat="NDF">
+                <marker start="150/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+                <marker start="400/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+            </asset-clip>
+            <asset-clip ref="r4" name="D13_L02_D_001" start="0s" duration="750/25s" format="r1" tcFormat="NDF">
+                <marker start="200/25s" duration="1/25s" value="Merken" note="Merken"/>
+                <marker start="250/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+                <marker start="500/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+            </asset-clip>
+            <project name="D13 2026-12-09">
+                <sequence format="r1" duration="480/25s" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">
+                    <spine>
+                        <asset-clip ref="r3" offset="0s" name="1.1 Hook" start="43/25s" duration="215/25s" format="r1" tcFormat="NDF">
+                            <adjust-volume amount="-96dB"/>
+                            <asset-clip ref="r4" lane="1" offset="43/25s" name="1.1 Hook" start="143/25s" duration="215/25s" format="r1" tcFormat="NDF">
+                                <marker start="200/25s" duration="1/25s" value="Merken" note="Merken"/>
+                                <marker start="250/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+                            </asset-clip>
+                            <asset-clip ref="r2" lane="2" offset="43/25s" name="1.1 Hook" start="177/25s" duration="215/25s" format="r1" tcFormat="NDF">
+                                <adjust-volume amount="-96dB"/>
+                                <marker start="284/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+                            </asset-clip>
+                            <marker start="43/25s" duration="1/25s" value="1.1 Hook" note="Teil"/>
+                            <marker start="150/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+                        </asset-clip>
+                        <asset-clip ref="r3" offset="215/25s" name="1.2 Stand nach Tag 12" start="243/25s" duration="265/25s" format="r1" tcFormat="NDF">
+                            <adjust-volume amount="-96dB"/>
+                            <asset-clip ref="r2" lane="1" offset="243/25s" name="1.2 Stand nach Tag 12" start="377/25s" duration="265/25s" format="r1" tcFormat="NDF">
+                                <adjust-volume amount="-96dB"/>
+                                <marker start="534/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+                            </asset-clip>
+                            <asset-clip ref="r4" lane="2" offset="243/25s" name="1.2 Stand nach Tag 12" start="343/25s" duration="265/25s" format="r1" tcFormat="NDF">
+                                <marker start="500/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+                            </asset-clip>
+                            <marker start="243/25s" duration="1/25s" value="1.2 Stand nach Tag 12" note="Teil"/>
+                            <marker start="400/25s" duration="1/25s" value="Ton-Marke" note="Ton-Marke"/>
+                            <marker start="507/25s" duration="1/25s" value="B-ROLL: Werkstatt am Morgen" note="Plan-Marker"/>
+                        </asset-clip>
+                    </spine>
+                </sequence>
+            </project>
+        </event>
+    </library>
+</fcpxml>

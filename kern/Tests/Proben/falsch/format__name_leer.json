@@ -1,0 +1,17 @@
+{
+  "id": "1cac052d-59f1-4376-a784-78f9ee771359",
+  "schema_version": 1,
+  "version": 2,
+  "kanal_id": "dc6c5a96-6953-49fa-af3e-eef09a3913ed",
+  "name": "",
+  "farbe": "violett",
+  "kuerzel": "D",
+  "takt_ziel": {
+    "anzahl": 3,
+    "zeitraum": "woche"
+  },
+  "vorlage": {
+    "bildformat": "quer",
+    "ziel_laenge_ms": 360000
+  }
+}

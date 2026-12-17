@@ -1,0 +1,17 @@
+{
+  "id": "598428c1-ca59-4a05-ad19-6fb57904ae3a",
+  "schema_version": 1,
+  "version": 1,
+  "kanal_id": "dc6c5a96-6953-49fa-af3e-eef09a3913ed",
+  "name": "Wortlos",
+  "farbe": "pink",
+  "kuerzel": "W",
+  "takt_ziel": {
+    "anzahl": 1,
+    "zeitraum": "woche"
+  },
+  "vorlage": {
+    "bildformat": "quer",
+    "ziel_laenge_ms": 180000
+  }
+}

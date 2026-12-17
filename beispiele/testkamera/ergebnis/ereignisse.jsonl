@@ -1,0 +1,7 @@
+{"art":"aufnahme_start","daten":{},"dreh_id":"168307d8-e82e-48d1-ac49-5c6127a24905","geraet_id":"033554ee-f48a-4846-ab1c-a28d6a57caaa","id":"1c5f858b-f4ba-40ce-8ae4-133b3853fddf","schema_version":1,"zeit_ms":0}
+{"art":"ton_marke","daten":{"stelle":"start"},"dreh_id":"168307d8-e82e-48d1-ac49-5c6127a24905","geraet_id":"033554ee-f48a-4846-ab1c-a28d6a57caaa","id":"ffffeaf2-4a75-4a1f-b32b-b48a92e72947","schema_version":1,"zeit_ms":1000}
+{"art":"stelle_im_text","daten":{"satz":1},"dreh_id":"168307d8-e82e-48d1-ac49-5c6127a24905","geraet_id":"033554ee-f48a-4846-ab1c-a28d6a57caaa","id":"8592660b-6871-473b-9c1c-68317d2ce779","schema_version":1,"zeit_ms":2500}
+{"art":"stelle_im_text","daten":{"satz":2},"dreh_id":"168307d8-e82e-48d1-ac49-5c6127a24905","geraet_id":"033554ee-f48a-4846-ab1c-a28d6a57caaa","id":"c73aff0b-38a7-4b8c-a4a3-46b02162c574","schema_version":1,"zeit_ms":6000}
+{"art":"merken","daten":{},"dreh_id":"168307d8-e82e-48d1-ac49-5c6127a24905","geraet_id":"033554ee-f48a-4846-ab1c-a28d6a57caaa","id":"5f5f071f-e57a-4358-bf3b-c96532967d2f","schema_version":1,"zeit_ms":6500}
+{"art":"ton_marke","daten":{"stelle":"stopp"},"dreh_id":"168307d8-e82e-48d1-ac49-5c6127a24905","geraet_id":"033554ee-f48a-4846-ab1c-a28d6a57caaa","id":"b549579c-1204-4ae8-ba25-b4afc54e98cd","schema_version":1,"zeit_ms":7000}
+{"art":"aufnahme_ende","daten":{},"dreh_id":"168307d8-e82e-48d1-ac49-5c6127a24905","geraet_id":"033554ee-f48a-4846-ab1c-a28d6a57caaa","id":"6ff9b672-3086-4484-858b-3b8de18ed044","schema_version":1,"zeit_ms":7800}

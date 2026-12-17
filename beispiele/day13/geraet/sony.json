@@ -1,0 +1,9 @@
+{
+  "id": "ec4b8e32-92fc-44ca-ac75-498f00c46f5f",
+  "schema_version": 1,
+  "name": "Sony A7 IV",
+  "rolle": "fremd",
+  "buchstabe": "A",
+  "uhr_versatz_ms": -120,
+  "ein": true
+}

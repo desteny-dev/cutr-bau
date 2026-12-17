@@ -1,0 +1,189 @@
+{
+  "schema_version": 1,
+  "name": "D13 2026-12-09",
+  "bildrate": 25,
+  "breite": 1920,
+  "hoehe": 1080,
+  "clips": [
+    {
+      "dateiname": "D13_L02_D_001.mov",
+      "dauer_ms": 30000,
+      "start": "2026-12-09T17:00:00.000Z",
+      "geraet": "D"
+    },
+    {
+      "dateiname": "D13_L02_D_002.mov",
+      "dauer_ms": 24000,
+      "start": "2026-12-09T17:00:40.000Z",
+      "geraet": "D"
+    },
+    {
+      "dateiname": "D13_L02_D_003.mov",
+      "dauer_ms": 36000,
+      "start": "2026-12-09T17:01:10.000Z",
+      "geraet": "D"
+    }
+  ],
+  "stuecke": [
+    {
+      "clip": "D13_L02_D_001.mov",
+      "von_ms": 8700,
+      "bis_ms": 17300,
+      "name": "1.1 Hook"
+    },
+    {
+      "clip": "D13_L02_D_001.mov",
+      "von_ms": 16700,
+      "bis_ms": 27300,
+      "name": "1.2 Stand nach Tag 12"
+    },
+    {
+      "clip": "D13_L02_D_002.mov",
+      "von_ms": 700,
+      "bis_ms": 10300,
+      "name": "2.1 Drei Fehler"
+    },
+    {
+      "clip": "D13_L02_D_002.mov",
+      "von_ms": 9700,
+      "bis_ms": 24000,
+      "name": "2.2 Der Riss"
+    },
+    {
+      "clip": "D13_L02_D_003.mov",
+      "von_ms": 0,
+      "bis_ms": 10300,
+      "name": "2.3 Eigentlich ein Fehler"
+    },
+    {
+      "clip": "D13_L02_D_003.mov",
+      "von_ms": 15700,
+      "bis_ms": 25300,
+      "name": "3.1 Form und Ofen"
+    }
+  ],
+  "marker": [
+    {
+      "stelle_ms": 0,
+      "name": "1.1 Hook",
+      "art": "teil"
+    },
+    {
+      "stelle_ms": 8600,
+      "name": "1.2 Stand nach Tag 12",
+      "art": "teil"
+    },
+    {
+      "stelle_ms": 19160,
+      "name": "B-ROLL: Werkstatt am Morgen",
+      "art": "plan_marker"
+    },
+    {
+      "stelle_ms": 19200,
+      "name": "2.1 Drei Fehler",
+      "art": "teil"
+    },
+    {
+      "stelle_ms": 28800,
+      "name": "2.2 Der Riss",
+      "art": "teil"
+    },
+    {
+      "stelle_ms": 31080,
+      "name": "Riss nah zeigen",
+      "art": "plan_marker"
+    },
+    {
+      "stelle_ms": 43080,
+      "name": "2.3 Eigentlich ein Fehler",
+      "art": "teil"
+    },
+    {
+      "stelle_ms": 53400,
+      "name": "3.1 Form und Ofen",
+      "art": "teil"
+    },
+    {
+      "stelle_ms": 62680,
+      "name": "FEHLT: Gießen",
+      "art": "fehlt"
+    },
+    {
+      "stelle_ms": 62720,
+      "name": "Ton-Marke vor dem Guss",
+      "art": "plan_marker"
+    },
+    {
+      "stelle_ms": 62760,
+      "name": "FEHLT: Warten",
+      "art": "fehlt"
+    },
+    {
+      "stelle_ms": 62800,
+      "name": "FEHLT: Form öffnen",
+      "art": "fehlt"
+    },
+    {
+      "stelle_ms": 62840,
+      "name": "FEHLT: Klingt sie?",
+      "art": "fehlt"
+    },
+    {
+      "stelle_ms": 62880,
+      "name": "Klang der ersten Glocke einschneiden",
+      "art": "plan_marker"
+    },
+    {
+      "stelle_ms": 62920,
+      "name": "FEHLT: Morgen",
+      "art": "fehlt"
+    },
+    {
+      "stelle_ms": 62960,
+      "name": "Abspann",
+      "art": "plan_marker"
+    },
+    {
+      "stelle_ms": 12000,
+      "name": "Merken",
+      "art": "merken",
+      "clip": "D13_L02_D_001.mov"
+    },
+    {
+      "stelle_ms": 2000,
+      "name": "Ton-Marke",
+      "art": "ton_marke",
+      "clip": "D13_L02_D_001.mov"
+    },
+    {
+      "stelle_ms": 28000,
+      "name": "Ton-Marke",
+      "art": "ton_marke",
+      "clip": "D13_L02_D_001.mov"
+    },
+    {
+      "stelle_ms": 2000,
+      "name": "Ton-Marke",
+      "art": "ton_marke",
+      "clip": "D13_L02_D_002.mov"
+    },
+    {
+      "stelle_ms": 22000,
+      "name": "Ton-Marke",
+      "art": "ton_marke",
+      "clip": "D13_L02_D_002.mov"
+    },
+    {
+      "stelle_ms": 2000,
+      "name": "Ton-Marke",
+      "art": "ton_marke",
+      "clip": "D13_L02_D_003.mov"
+    },
+    {
+      "stelle_ms": 34000,
+      "name": "Ton-Marke",
+      "art": "ton_marke",
+      "clip": "D13_L02_D_003.mov"
+    }
+  ]
+}

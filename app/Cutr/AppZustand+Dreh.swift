@@ -1,0 +1,66 @@
+import Foundation
+import DrehKern
+
+// Auftrag D5: Zugriffe für den Tab Dreh (Arbeits-Dashboard) und den Rhythmus mit Umschalter.
+// Alle Regeln stehen im Kern (`DrehUebersicht`, `RhythmusAnsicht`, `AlsNaechstes`); hier wird nur zusammengesteckt.
+
+extension AppZustand {
+    /// Alle Videos des Kanals, die an einem Tag stehen, mit Zeichen, Verzug und ursprünglichem Tag.
+    var drehEintraege: [DrehEintrag] {
+        var staende: [Kennung: Stand] = [:]
+        var bildStaende: [Kennung: BildStand] = [:]
+        for video in videos {
+            staende[video.id] = stand(von: video)
+            bildStaende[video.id] = bildStand(von: video)
+        }
+        return DrehUebersicht.eintraege(
+            videos: videos, staende: staende, bildStaende: bildStaende, formate: formate, heute: heute)
+    }
+
+    /// Die Format-Übersicht (Name, Kürzel, große Zahl, zuletzt dran).
+    var formatAktivitaeten: [FormatAktivitaet] {
+        DrehUebersicht.aktivitaeten(
+            formate: formate, videos: videos, drehs: daten.drehs.map(\.dreh), heute: heute, takt: taktZeilen(plattform: nil))
+    }
+
+    /// Der Tag, den der Tab Dreh gerade zeigt: der gewählte oder heute.
+    var drehBezug: Kalendertag { drehTag ?? heute }
+
+    /// Der Wochenstreifen um den gewählten Tag.
+    var drehWoche: DrehUebersicht.Woche {
+        DrehUebersicht.woche(mit: drehBezug, eintraege: drehEintraege, heute: heute)
+    }
+
+    /// Der Monat um den gewählten Tag.
+    var drehMonat: DrehUebersicht.Monat {
+        DrehUebersicht.monat(mit: drehBezug, eintraege: drehEintraege, heute: heute)
+    }
+
+    /// Die Videos des gewählten Tags.
+    var drehTagesEintraege: [DrehEintrag] {
+        DrehUebersicht.eintraege(am: drehBezug, in: drehEintraege)
+    }
+
+    /// Die Videos, die als Nächstes dran sind, das dringendste zuerst, jedes mit Schritt und Grund (der Kern wählt und begründet).
+    /// Wie bisher ohne die Takes (die Seite hat sie nie übergeben); leer, wenn nichts offen ist.
+    var naechstesMitGrund: [NaechstesVideo] {
+        AlsNaechstes.eintraege(videos: videos, plaene: plaene, heute: heute)
+    }
+
+    // MARK: Rhythmus mit Umschalter
+
+    /// Der Zeitraum der Kalender-Ansicht: der gewählte, sonst der, den der Kern aus allen Zielen wählt.
+    var rhythmusZeitraum: KalenderAnsicht {
+        rhythmusZeitraumWahl ?? RhythmusAnsicht.passend(zeilen: taktZeilen(plattform: nil))
+    }
+
+    /// Die Videos im Zeitraum der Kalender-Ansicht (rund um heute).
+    var rhythmusEintraege: [DrehEintrag] {
+        RhythmusAnsicht.eintraege(ansicht: rhythmusZeitraum, bezug: heute, liste: drehEintraege)
+    }
+
+    /// Die Zeilen der Jahres-Liste.
+    var rhythmusMonatsZeilen: [RhythmusAnsicht.MonatsZeile] {
+        RhythmusAnsicht.monatsZeilen(bezug: heute, liste: drehEintraege)
+    }
+}

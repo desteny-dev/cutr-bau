@@ -1,0 +1,682 @@
+import SwiftUI
+import DrehKern
+
+// Die Aufnahme-Seite „wie DaVinci mitten im Dreh“ (Auftrag D6, Punkt 8; D8, Punkt 7): drei Bereiche, die immer zu sehen sind – oben
+// die Kameras, in der Mitte die Timeline, unten der Text. Einer ist groß (Antippen oder Hochwischen macht einen Bereich groß, die
+// anderen werden klein, bleiben aber lesbar). Darunter die Pille mit der Wahl, was gedreht wird (ein Tipp springt in den Bereich unter
+// der großen Timeline), und die großen Glas-Knöpfe. Kamera-Menü und Pop-up zum Take liegen als Glas-Karten über der Seite.
+// Die Seite rechnet nichts: Höhen (`AufnahmeBereich.anteile`), Stellen (`AufnahmeStellenBau`), Takes und Zeiten (`AufnahmeTimelineBau`),
+// Auswahl (`AufnahmeAuswahl`), Wiedergabe (`AufnahmeWiedergabe`), Stufen des Texts (`AufnahmeTextStil`), Durchlauf
+// (`AufnahmeDurchlauf`), Kamera-Wahl (`AufnahmeKameraAnzeige`) und alle Texte kommen aus dem Kern.
+// Ohne Plan (die Probe) gibt es keine Timeline: Kameras und Text teilen sich die Höhe.
+
+struct AufnahmeSeite: View {
+    let daten: AufnahmeSeiteDaten
+
+    @State private var gross: AufnahmeBereich
+    /// Die Stelle im Video mit „mehr Zeit“ (wie die Timeline sie zeigt).
+    @State private var zeigerMs: Int
+    @State private var auswahl: AufnahmeAuswahl
+    @State private var kameraWahl: [KameraBuchstabe]
+    @State private var zoom: Int
+    @State private var takes: [Kennung: [AufnahmeTakeEingabe]]
+    @State private var gewaehlteTakes: [Kennung: Int]
+    @State private var zugaben: [Kennung: Int]
+    @State private var kameraMenueOffen: Bool
+    @State private var takesOffen: Bool
+    @State private var bildHilfen: Set<AufnahmeBildHilfe>
+    @State private var zurueckgescrollt: Bool
+    /// Ein Tipp auf die Pille: Die große Timeline springt zum Bereich mit den Takes und der Wahl.
+    @State private var zumDetail = false
+    @Environment(\.ohneBewegung) private var ohneBewegung
+
+    init(daten: AufnahmeSeiteDaten) {
+        self.daten = daten
+        let start = daten.start
+        let verfuegbar = daten.ansicht.kameras.map(\.buchstabe)
+        var wahl = verfuegbar
+        if let gewaehlt = daten.ansicht.gewaehlteKamera {
+            wahl = [gewaehlt.buchstabe]
+        }
+        if let gesetzt = start.kameras {
+            wahl = gesetzt
+        }
+        self._gross = State(initialValue: start.gross)
+        self._zeigerMs = State(initialValue: start.zeigerMs)
+        self._auswahl = State(initialValue: start.auswahl)
+        self._kameraWahl = State(initialValue: wahl)
+        self._zoom = State(initialValue: start.zoom)
+        self._takes = State(initialValue: daten.plan?.takes ?? [:])
+        self._gewaehlteTakes = State(initialValue: daten.plan?.gewaehlteTakes ?? [:])
+        self._zugaben = State(initialValue: start.zugaben)
+        self._kameraMenueOffen = State(initialValue: start.kameraMenueOffen)
+        self._takesOffen = State(initialValue: start.takesOffen)
+        self._bildHilfen = State(initialValue: start.bildHilfen)
+        self._zurueckgescrollt = State(initialValue: start.zurueckgescrollt)
+    }
+
+    // MARK: Werte aus dem Kern
+
+    private var mitTimeline: Bool { daten.plan != nil }
+
+    private var zeigtText: Bool { mitTimeline || daten.hatTextInhalt }
+
+    /// Die drei Ebenen Kapitel · Szene · Abschnitt mit „mehr Zeit“ (Stand, Name, Zeiger).
+    private var stellen: AufnahmeStellenTimeline? {
+        guard let plan = daten.plan else { return nil }
+        return AufnahmeStellenBau.bauen(
+            plan: plan.plan, tempo: plan.tempo, zeigerMs: zeigerMs, takes: takes, gewaehlteTakes: gewaehlteTakes,
+            zugaben: zugaben, auswahl: auswahl, takeNummer: daten.takeNummer ?? geltenderTake?.nummer)
+    }
+
+    /// Takes, Szene und Text am Zeiger (Zeiten im Plan ohne „mehr Zeit“).
+    private var timeline: AufnahmeTimeline? {
+        guard let plan = daten.plan else { return nil }
+        let ohneZugabe = AufnahmeZugabe.zurueck(
+            ms: zeigerMs, gliederung: PlanGliederung.bauen(plan: plan.plan, tempo: plan.tempo), zugaben: zugaben)
+        return AufnahmeTimelineBau.bauen(
+            plan: plan.plan, tempo: plan.tempo, zeigerMs: ohneZugabe, takes: takes, gewaehlteTakes: gewaehlteTakes,
+            auswahl: auswahl, takeNummer: daten.takeNummer)
+    }
+
+    private var durchlauf: AufnahmeDurchlauf? {
+        guard let plan = daten.plan else { return nil }
+        return AufnahmeDurchlauf.bauen(plan: plan.plan, takes: takes, gewaehlt: gewaehlteTakes)
+    }
+
+    private var verfuegbar: [KameraBuchstabe] { daten.ansicht.kameras.map(\.buchstabe) }
+
+    private var sichtbareKameras: [KameraBuchstabe] {
+        AufnahmeKameraAnzeige.sichtbar(kameraWahl, verfuegbar: verfuegbar)
+    }
+
+    /// Die Kamera, deren Live-Bild gezeigt wird.
+    private var bildKamera: KameraBuchstabe? {
+        let sichtbar = sichtbareKameras
+        if let gewaehlt = daten.ansicht.gewaehlteKamera?.buchstabe, sichtbar.contains(gewaehlt) { return gewaehlt }
+        return sichtbar.first
+    }
+
+    /// Der Take, der an der Stelle des Zeigers gilt.
+    private var geltenderTake: AufnahmeTakeEingabe? {
+        guard let id = timeline?.szene?.teilId else { return nil }
+        return AufnahmeTakes.gewaehlt(takes[id] ?? [], wunsch: gewaehlteTakes[id])
+    }
+
+    /// Wiedergabe statt Live: Der Zeiger wurde zurückgescrollt, und die Stelle hat einen Take (Regel im Kern).
+    private var wiedergabe: AufnahmeWiedergabe? {
+        guard let szene = stellen?.aktiveSzene else { return nil }
+        return AufnahmeWiedergabe.pruefen(
+            zurueckgescrollt: zurueckgescrollt, aufnahmeLaeuft: daten.ansicht.zustand == .waehrend, take: geltenderTake,
+            szeneVonMs: szene.knoten.vonMs, zeigerMs: zeigerMs)
+    }
+
+    /// Der Durchlauf wird angesehen: nach dem Take, mit Plan.
+    private var imDurchlauf: Bool { mitTimeline && daten.ansicht.zustand == .nach }
+
+    private var ueberlagerungOffen: Bool { kameraMenueOffen || takesOffen }
+
+    // MARK: Aufbau
+
+    var body: some View {
+        ZStack {
+            inhalt
+                .hinterUeberlagerung(ueberlagerungOffen)
+            if kameraMenueOffen {
+                AufnahmeKameraMenue(
+                    ansicht: daten.ansicht, sichtbar: sichtbareKameras, bildBei: bildKamera, bild: daten.bild,
+                    bildHilfen: bildHilfen,
+                    kameraTipp: kameraUmschalten,
+                    voreinstellung: voreinstellungWaehlen,
+                    hilfeTipp: { bildHilfen = AufnahmeBildHilfe.umschalten(bildHilfen, $0) },
+                    schliessen: { Bewegung.mit(.ueberlagerung) { kameraMenueOffen = false } })
+            }
+            if takesOffen, let szene = timeline?.szene {
+                AufnahmeTakesPopup(
+                    szene: szene, take: geltenderTake, zugabeMs: zugaben[szene.teilId] ?? 0,
+                    kante: { seite, schritte in kanteVerschieben(szene: szene, seite: seite, schritte: schritte) },
+                    mehrZeit: { ms in zugaben = AufnahmeZugabe.mehrZeit(zugaben, szene: szene.teilId, ms: ms) },
+                    fixieren: { fixieren(szene: szene) },
+                    schliessen: { Bewegung.mit(.ueberlagerung) { takesOffen = false } })
+            }
+        }
+        .background(Farbe.hintergrund.wert)
+        .preferredColorScheme(Werte.drehModus)
+    }
+
+    private var inhalt: some View {
+        VStack(spacing: Abstand.mittel) {
+            AufnahmeKopfzeile(
+                titel: kopfTitel, ansicht: daten.ansicht,
+                kameraText: AufnahmeKameraAnzeige.wahlText(gewaehlt: sichtbareKameras, verfuegbar: verfuegbar),
+                menueOffen: $kameraMenueOffen, merken: daten.merken)
+            bereiche
+            unten
+        }
+        .padding(.horizontal, Abstand.rand)
+        .padding(.top, Abstand.mittel)
+        .padding(.bottom, Abstand.mittel)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Oben links: „Kapitel 1 · Szene 2 · Abschnitt 1 · Take 3“ vom Kern; ohne Plan der Titel der Probe.
+    private var kopfTitel: String {
+        if let kopf = stellen?.kopf, !kopf.isEmpty { return kopf }
+        return daten.ansicht.kopf
+    }
+
+    /// Die drei Bereiche untereinander; ihre Höhen kommen aus dem Kern.
+    private var bereiche: some View {
+        GeometryReader { geo in
+            let anteile = AufnahmeBereich.anteile(gross: effektivGross, mitTimeline: mitTimeline)
+            let luecken = CGFloat(zahlBereiche - 1) * Abstand.mittel
+            let frei = max(0, geo.size.height - luecken)
+            VStack(spacing: Abstand.mittel) {
+                bereich(.kameras, hoehe: frei * CGFloat(anteile.kameras) / 1000) {
+                    kamerasInhalt(gross: effektivGross == .kameras)
+                }
+                if mitTimeline {
+                    bereich(.timeline, hoehe: frei * CGFloat(anteile.timeline) / 1000) {
+                        timelineInhalt(gross: effektivGross == .timeline)
+                    }
+                }
+                if zeigtText {
+                    bereich(.text, hoehe: frei * CGFloat(anteile.text) / 1000) {
+                        textInhalt(gross: effektivGross == .text)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Ohne Timeline gibt es nur Kameras und Text; dann ist „Timeline groß“ nicht möglich.
+    private var effektivGross: AufnahmeBereich {
+        (!mitTimeline && gross == .timeline) ? .kameras : gross
+    }
+
+    private var zahlBereiche: Int {
+        1 + (mitTimeline ? 1 : 0) + (zeigtText ? 1 : 0)
+    }
+
+    private func bereich<Inhalt: View>(
+        _ art: AufnahmeBereich, hoehe: CGFloat, @ViewBuilder inhalt: () -> Inhalt
+    ) -> some View {
+        let istGross = effektivGross == art
+        return inhalt()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(height: max(0, hoehe), alignment: .top)
+            .clipShape(RoundedRectangle(cornerRadius: Radius.karte, style: .continuous))
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if !istGross { macheGross(art) }
+            }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 24).onEnded { wert in
+                    if !istGross && wert.translation.height < 0 { macheGross(art) }
+                },
+                including: istGross ? .none : .all
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(Bedienkennung.aufnahme("bereich_" + art.rawValue))
+    }
+
+    private func macheGross(_ art: AufnahmeBereich) {
+        guard gross != art else { return }
+        if ohneBewegung {
+            gross = art
+        } else {
+            Bewegung.mit(.aufklappen) { gross = art }
+        }
+    }
+
+    // MARK: Kameras
+
+    private func kamerasInhalt(gross: Bool) -> some View {
+        let sichtbar = sichtbareKameras
+        let bildBei = bildKamera
+        return Group {
+            if gross {
+                grosseKameras(sichtbar, bildBei: bildBei)
+            } else {
+                kleineKameras(sichtbar, bildBei: bildBei)
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if let wiedergabe {
+                wiedergabeHinweis(wiedergabe)
+                    .padding(Abstand.mittel)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if wiedergabe != nil {
+                liveKnopf
+                    .padding(Abstand.mittel)
+            } else {
+                AufnahmeBildHilfenMarke(hilfen: bildHilfen)
+                    .padding(Abstand.mittel)
+            }
+        }
+    }
+
+    /// Klein: ein Streifen je Kamera, nebeneinander.
+    private func kleineKameras(_ kameras: [KameraBuchstabe], bildBei: KameraBuchstabe?) -> some View {
+        HStack(spacing: Abstand.klein) {
+            ForEach(kameras, id: \.self) { buchstabe in
+                kameraBild(buchstabe, bildBei: bildBei)
+            }
+        }
+    }
+
+    /// Groß: eine Kamera füllt alles, zwei stehen nebeneinander, drei als 2 + 1 (Zeilen vom Kern).
+    private func grosseKameras(_ kameras: [KameraBuchstabe], bildBei: KameraBuchstabe?) -> some View {
+        VStack(spacing: Abstand.klein) {
+            ForEach(Array(AufnahmeKameraAnzeige.zeilen(kameras).enumerated()), id: \.offset) { _, zeile in
+                HStack(spacing: Abstand.klein) {
+                    ForEach(zeile, id: \.self) { buchstabe in
+                        kameraBild(buchstabe, bildBei: bildBei)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Das Bild einer Kamera: das Live-Bild bei der gewählten (bei der Wiedergabe die ruhige Fläche mit dem Abspiel-Zeichen), bei den
+    /// anderen die ruhige Fläche; mit Buchstabe und, wenn sie warnt, „!“. Das Gitter liegt über dem Live-Bild.
+    private func kameraBild(_ buchstabe: KameraBuchstabe, bildBei: KameraBuchstabe?) -> some View {
+        let warnt = daten.ansicht.kameras.first { $0.buchstabe == buchstabe }?.hatWarnung ?? false
+        let live = buchstabe == bildBei && wiedergabe == nil
+        return ZStack(alignment: .bottomLeading) {
+            if live {
+                daten.bild
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                if bildHilfen.contains(.gitter) {
+                    AufnahmeGitter()
+                }
+            } else {
+                AufnahmeBildPlatzhalter()
+                if buchstabe == bildBei {
+                    Image(systemName: "play.fill")
+                        .font(Schrift.plus.font)
+                        .foregroundStyle(Farbe.text.wert)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .accessibilityHidden(true)
+                }
+            }
+            HStack(spacing: Abstand.klein) {
+                Text(buchstabe.rawValue)
+                    .font(Schrift.beschriftung.font)
+                    .foregroundStyle(Farbe.text.wert)
+                    .frame(minWidth: Mass.aufnahmePunkt - Abstand.mittel)
+                if warnt {
+                    StandPunkt(.verzug, groesse: Mass.aufnahmeWarnZeichen)
+                }
+            }
+            .padding(.horizontal, Abstand.mittel)
+            .padding(.vertical, Abstand.klein)
+            .glassEffect(.regular, in: .capsule)
+            .padding(Abstand.mittel)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.kachelBild, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(Bedienkennung.aufnahme("bild_" + buchstabe.rawValue))
+    }
+
+    /// Oben links im Kamera-Bereich bei der Wiedergabe: „Wiedergabe Take 1 · 0:07“, bei einem fixierten Take mit Schloss. Kein roter Punkt.
+    private func wiedergabeHinweis(_ wiedergabe: AufnahmeWiedergabe) -> some View {
+        HStack(spacing: Abstand.klein) {
+            Image(systemName: "play.fill")
+                .font(Schrift.nebentext.font)
+                .accessibilityHidden(true)
+            Text(wiedergabe.hinweis + " · " + wiedergabe.positionText)
+                .font(Schrift.beschriftung.font.monospacedDigit())
+                .lineLimit(1)
+            if geltenderTake?.fixiert == true {
+                Image(systemName: "lock.fill")
+                    .font(Schrift.nebentext.font)
+                    .accessibilityLabel("fixiert")
+            }
+        }
+        .foregroundStyle(Farbe.text.wert)
+        .padding(.horizontal, Abstand.normal)
+        .padding(.vertical, Abstand.mittel)
+        .glassEffect(.regular, in: .capsule)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(Bedienkennung.aufnahme("wiedergabe"))
+    }
+
+    /// „Live“: zurück zum Bild der Kamera.
+    private var liveKnopf: some View {
+        Taste(haptik: .leicht, aktion: { zurueckgescrollt = false }) {
+            Text(AufnahmeWiedergabe.liveWort)
+                .font(Schrift.beschriftung.font)
+                .foregroundStyle(Farbe.text.wert)
+                .padding(.horizontal, Abstand.rand)
+                .frame(minHeight: Mass.tippMin)
+                .contentShape(Capsule())
+        }
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .accessibilityLabel("Zurück zum Live-Bild")
+        .accessibilityIdentifier(Bedienkennung.aufnahme("live"))
+    }
+
+    private func kameraUmschalten(_ buchstabe: KameraBuchstabe) {
+        kameraWahl = AufnahmeKameraAnzeige.umschalten(
+            gewaehlt: sichtbareKameras, buchstabe: buchstabe, verfuegbar: verfuegbar)
+        daten.kameraWahl(buchstabe)
+    }
+
+    private func voreinstellungWaehlen(_ wahl: [KameraBuchstabe]) {
+        kameraWahl = wahl
+        if let erste = wahl.first, !wahl.contains(where: { $0 == bildKamera }) {
+            daten.kameraWahl(erste)
+        }
+    }
+
+    // MARK: Timeline
+
+    @ViewBuilder
+    private func timelineInhalt(gross: Bool) -> some View {
+        if let stellen {
+            if gross {
+                ScrollViewReader { leser in
+                    ScrollView {
+                        VStack(spacing: Abstand.mittel) {
+                            AufnahmeStellenGross(
+                                timeline: stellen, zoom: zoom,
+                                stelleTipp: stelleAntippen,
+                                zeigerZiehen: { promille in
+                                    zeigerMs = AufnahmeStellenBau.ms(promille: promille, gesamtMs: stellen.gesamtMs)
+                                    zurueckgescrollt = daten.ansicht.zustand != .waehrend
+                                },
+                                zoomWechsel: { zoom = AufnahmeZoom.naechste(zoom) })
+                            detail(stellen)
+                                .id("detail")
+                        }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .onAppear { zumDetailSpringen(leser) }
+                    .onChange(of: zumDetail) { _, _ in zumDetailSpringen(leser) }
+                }
+            } else {
+                AufnahmeStellenKlein(timeline: stellen)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func detail(_ stellen: AufnahmeStellenTimeline) -> some View {
+        if let plan = daten.plan, let szene = timeline?.szene {
+            AufnahmeDetail(
+                szene: szene, kopf: stellen.kopf, stelle: stellen.aktiveSzene, auswahl: auswahl,
+                auswahlText: auswahl.text(plan: plan.plan, tempo: plan.tempo),
+                takeWaehlen: { gewaehlteTakes[szene.teilId] = $0 },
+                bewerten: { bewerten($0, szene: szene) },
+                wahl: { art in
+                    auswahl = AufnahmeAuswahl.wechsel(zu: art, aktuellerTeil: szene.teilId, plan: plan.plan)
+                },
+                takeEinstellungen: { Bewegung.mit(.ueberlagerung) { takesOffen = true } })
+        }
+    }
+
+    private func zumDetailSpringen(_ leser: ScrollViewProxy) {
+        guard zumDetail else { return }
+        zumDetail = false
+        Task { @MainActor in
+            if ohneBewegung {
+                leser.scrollTo("detail", anchor: .top)
+            } else {
+                Bewegung.mit(.aufklappen) { leser.scrollTo("detail", anchor: .top) }
+            }
+        }
+    }
+
+    /// Ein Tipp auf eine Pille: Der Zeiger springt an ihren Anfang, die Auswahl folgt (Regel im Kern), und die Stelle wird angesehen
+    /// (Wiedergabe, falls sie einen Take hat).
+    private func stelleAntippen(_ stelle: AufnahmeStelle) {
+        zeigerMs = stelle.knoten.vonMs
+        if let id = stelle.szeneId {
+            auswahl = auswahl.angetippt(id)
+        }
+        zurueckgescrollt = daten.ansicht.zustand != .waehrend
+    }
+
+    /// Bewertet den Take, der gilt; ein zweiter Tipp auf dieselbe Bewertung nimmt sie zurück.
+    private func bewerten(_ bewertung: AufnahmeBewertung, szene: AufnahmeSzeneInfo) {
+        guard let gilt = szene.takes.first(where: { $0.gewaehlt }) else { return }
+        let neu: AufnahmeBewertung? = gilt.bewertung == bewertung ? nil : bewertung
+        takes[szene.teilId] = AufnahmeTakes.bewerten(takes[szene.teilId] ?? [], nummer: gilt.nummer, als: neu)
+    }
+
+    private func kanteVerschieben(szene: AufnahmeSzeneInfo, seite: AufnahmeTakeKante, schritte: Int) {
+        guard let gilt = geltenderTake else { return }
+        takes[szene.teilId] = AufnahmeTakes.kanteVerschieben(
+            takes[szene.teilId] ?? [], nummer: gilt.nummer, kante: seite, schritte: schritte)
+    }
+
+    private func fixieren(szene: AufnahmeSzeneInfo) {
+        guard let gilt = geltenderTake else { return }
+        takes[szene.teilId] = AufnahmeTakes.fixieren(takes[szene.teilId] ?? [], nummer: gilt.nummer)
+    }
+
+    // MARK: Text
+
+    @ViewBuilder
+    private func textInhalt(gross: Bool) -> some View {
+        if let timeline {
+            AufnahmeTextStufen(
+                zeilen: timeline.textZeilen, aktuellerSatz: timeline.aktuellerSatz,
+                bilanz: daten.ansicht.zustand == .nach ? daten.ansicht.bilanzText : "",
+                gross: gross, jetztGroesse: daten.jetztGroesse)
+        } else {
+            ScrollView {
+                AufnahmeTextInhalt(daten: daten)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    // MARK: Unten: Wahl und Knöpfe
+
+    private var unten: some View {
+        VStack(spacing: Abstand.mittel) {
+            wahlZeile
+            AufnahmeKnopfReihe(
+                knoepfe: knoepfe, haupt: hauptKnopf, daten: daten, aktion: knopfAktion)
+        }
+        .padding(.vertical, Abstand.mittel)
+    }
+
+    private var knoepfe: [AufnahmeKnopf] {
+        if imDurchlauf, let durchlauf { return durchlauf.knoepfe }
+        return daten.ansicht.knoepfe
+    }
+
+    private var hauptKnopf: AufnahmeKnopf? {
+        if imDurchlauf, let durchlauf { return durchlauf.hauptKnopf }
+        return daten.ansicht.hauptKnopf
+    }
+
+    /// Die Pille über dem Aufnahme-Knopf: genau die Wahl, was gedreht wird („Ab hier · 3 Szenen“; vom Kern). Nach dem Durchlauf:
+    /// wie viele Szenen nochmal drankommen. Ein Tipp macht die Timeline groß und springt zum Bereich mit der Wahl.
+    @ViewBuilder
+    private var wahlZeile: some View {
+        if let plan = daten.plan, let text = wahlText(plan: plan) {
+            Taste(haptik: .auswahl, aktion: {
+                zumDetail = true
+                macheGross(.timeline)
+            }) {
+                HStack(spacing: Abstand.mittel) {
+                    Text(text)
+                        .font(Schrift.chip.font)
+                        .foregroundStyle(Farbe.text.wert)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Image(systemName: "chevron.up")
+                        .font(Schrift.nebentext.font)
+                        .foregroundStyle(Farbe.nebentext.wert)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, Abstand.rand)
+                .frame(minHeight: Mass.tippMin)
+                .contentShape(Capsule())
+            }
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .accessibilityLabel(text)
+            .accessibilityIdentifier(Bedienkennung.aufnahme("wahl"))
+        }
+    }
+
+    private func wahlText(plan: AufnahmePlanDaten) -> String? {
+        switch daten.ansicht.zustand {
+        case .vor: return auswahl.pillenText(plan: plan.plan, tempo: plan.tempo)
+        case .waehrend: return nil
+        case .nach: return durchlauf?.nochmalText
+        }
+    }
+
+    /// Ein Tipp auf einen Knopf. Nach dem Durchlauf stellt „Nochmal“ die schlechten Teile als Auswahl ein, „Von vorn“ alles.
+    /// Ein neuer Take beginnt immer live.
+    private func knopfAktion(_ knopf: AufnahmeKnopf) {
+        var wahl = auswahl
+        if imDurchlauf {
+            switch knopf {
+            case .nochmal:
+                if let nochmal = durchlauf?.nochmalAuswahl { wahl = nochmal }
+            case .vonVorn:
+                wahl = .alles
+            case .start, .stopp, .weiter:
+                break
+            }
+        }
+        auswahl = wahl
+        if knopf == .start { zurueckgescrollt = false }
+        daten.aktion(knopf, wahl)
+    }
+}
+
+// MARK: - Text
+
+/// Der Text in zwei Stufen. Klein: die Zeile, die jetzt dran ist, groß und fett in der Mitte, die davor und danach kleiner und grau;
+/// kein großer leerer Platz. Groß: mehr Zeilen, die aktuelle deutlich größer, die Zeitstempel dezent in der Farbe des Nebentexts, die
+/// fernen Zeilen blenden weich aus. Wie viele Zeilen, wie groß und wie deutlich: `AufnahmeTextStil` im Kern.
+struct AufnahmeTextStufen: View {
+    let zeilen: [AufnahmeTextZeile]
+    /// Ohne Zeilen (ein Teil ohne Sprechtext): der Name der Szene.
+    let aktuellerSatz: String
+    let bilanz: String
+    let gross: Bool
+    let jetztGroesse: CGFloat?
+    @ScaledMetric(relativeTo: .title) private var grundKlein: CGFloat = 28
+    @ScaledMetric(relativeTo: .title2) private var grundGross: CGFloat = 24
+    @Environment(\.ohneBewegung) private var ohneBewegung
+
+    private var aktuell: Int? { zeilen.firstIndex { $0.rolle == .jetzt } }
+
+    /// Die Größe der aktuellen Zeile; eine feste Größe aus der Probe hat Vorrang.
+    private var grundGroesse: CGFloat { jetztGroesse ?? (gross ? grundGross : grundKlein) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Abstand.mittel) {
+            if !bilanz.isEmpty {
+                AufnahmeBilanz(text: bilanz)
+            }
+            if let aktuell {
+                if gross {
+                    grosseListe(aktuell)
+                } else {
+                    kleineListe(aktuell)
+                }
+            } else {
+                Text(aktuellerSatz)
+                    .font(.system(size: grundGroesse, weight: .bold))
+                    .foregroundStyle(Farbe.text.wert)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .minimumScaleFactor(0.6)
+                    .accessibilityIdentifier(Bedienkennung.aufnahme("text_satz"))
+            }
+        }
+        .padding(.horizontal, Abstand.mittel)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: gross ? .topLeading : .leading)
+    }
+
+    /// Die Stellen im Fenster um die aktuelle Zeile (vom Kern).
+    private func fenster(_ aktuell: Int) -> [Int] {
+        let grenzen = AufnahmeTextStil.fenster(gross: gross)
+        let von = max(0, aktuell - grenzen.davor)
+        let bis = min(zeilen.count - 1, aktuell + grenzen.danach)
+        return Array(von...bis)
+    }
+
+    private func schrift(_ abstand: Int) -> Font {
+        let groesse = grundGroesse * CGFloat(AufnahmeTextStil.skala(abstand: abstand, gross: gross))
+        return .system(size: groesse, weight: abstand == 0 ? .bold : .regular)
+    }
+
+    private func farbe(_ abstand: Int) -> Color {
+        abstand == 0 ? Farbe.text.wert : Farbe.nebentext.wert
+    }
+
+    /// Klein: Die Zeilen stehen mittig im Bereich, die aktuelle in der Mitte.
+    private func kleineListe(_ aktuell: Int) -> some View {
+        VStack(alignment: .leading, spacing: Abstand.mittel) {
+            ForEach(fenster(aktuell), id: \.self) { stelle in
+                let abstand = stelle - aktuell
+                Text(zeilen[stelle].text)
+                    .font(schrift(abstand))
+                    .foregroundStyle(farbe(abstand))
+                    .opacity(AufnahmeTextStil.deckkraft(abstand: abstand, gross: false))
+                    .lineLimit(abstand == 0 ? 3 : 1)
+                    .minimumScaleFactor(0.6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .animation(ohneBewegung ? nil : Bewegung.wechsel.animation, value: aktuell)
+        .frame(maxHeight: .infinity, alignment: .center)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(Bedienkennung.aufnahme("text_satz"))
+    }
+
+    /// Groß: mehr Zeilen untereinander; vor jeder ihre Zeit (klein, dezent, in einer eigenen Spalte mit gleich breiten Ziffern).
+    /// Beginnt eine neue Szene, steht ihr Name über der Zeile.
+    private func grosseListe(_ aktuell: Int) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Abstand.normal) {
+                ForEach(fenster(aktuell), id: \.self) { stelle in
+                    let abstand = stelle - aktuell
+                    zeileGross(zeilen[stelle], abstand: abstand)
+                        .opacity(AufnahmeTextStil.deckkraft(abstand: abstand, gross: true))
+                }
+            }
+            .padding(.vertical, Abstand.normal)
+            .animation(ohneBewegung ? nil : Bewegung.wechsel.animation, value: aktuell)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .accessibilityIdentifier(Bedienkennung.aufnahme("text_liste"))
+    }
+
+    private func zeileGross(_ zeile: AufnahmeTextZeile, abstand: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Abstand.normal) {
+            Text(zeile.zeitText)
+                .font(Schrift.nebentext.font)
+                .foregroundStyle(Farbe.nebentext.wert)
+                .lineLimit(1)
+                .frame(width: Mass.zeitSpalte, alignment: .trailing)
+            VStack(alignment: .leading, spacing: Abstand.klein) {
+                if zeile.istErster {
+                    Text(zeile.teilTitel)
+                        .font(Schrift.nebentext.font)
+                        .foregroundStyle(Farbe.nebentext.wert)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                Text(zeile.text)
+                    .font(schrift(abstand))
+                    .foregroundStyle(farbe(abstand))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

@@ -1,0 +1,31 @@
+{
+  "clip": "D13_L02_D_001.mov",
+  "sprache": "en",
+  "woerter": [
+    {
+      "bis_ms": 9700,
+      "von_ms": 9400,
+      "wort": "Day"
+    },
+    {
+      "bis_ms": 10300,
+      "von_ms": 9750,
+      "wort": "thirteen."
+    },
+    {
+      "bis_ms": 11050,
+      "von_ms": 10900,
+      "wort": "The"
+    },
+    {
+      "bis_ms": 11500,
+      "von_ms": 11100,
+      "wort": "second"
+    },
+    {
+      "bis_ms": 12000,
+      "von_ms": 11550,
+      "wort": "cast."
+    }
+  ]
+}

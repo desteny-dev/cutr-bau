@@ -1,0 +1,83 @@
+{
+  "id": "a92fa179-8273-4816-9176-be66b027458a",
+  "schema_version": 1,
+  "clip_id": "03c4f011-c1cf-4362-856f-31295c5079b3",
+  "sprache": "en",
+  "woerter": [
+    {
+      "wort": "Yesterday",
+      "von_ms": 24300,
+      "bis_ms": 24795
+    },
+    {
+      "wort": "my",
+      "von_ms": 24885,
+      "bis_ms": 25135
+    },
+    {
+      "wort": "first",
+      "von_ms": 25225,
+      "bis_ms": 25580
+    },
+    {
+      "wort": "cast",
+      "von_ms": 25670,
+      "bis_ms": 25990
+    },
+    {
+      "wort": "cracked",
+      "von_ms": 26080,
+      "bis_ms": 26505
+    },
+    {
+      "wort": "right",
+      "von_ms": 26595,
+      "bis_ms": 26950
+    },
+    {
+      "wort": "down",
+      "von_ms": 27040,
+      "bis_ms": 27360
+    },
+    {
+      "wort": "the",
+      "von_ms": 27450,
+      "bis_ms": 27735
+    },
+    {
+      "wort": "middle.",
+      "von_ms": 27825,
+      "bis_ms": 28250
+    },
+    {
+      "wort": "Today",
+      "von_ms": 28340,
+      "bis_ms": 28695
+    },
+    {
+      "wort": "I",
+      "von_ms": 28785,
+      "bis_ms": 29000
+    },
+    {
+      "wort": "am",
+      "von_ms": 29090,
+      "bis_ms": 29340
+    },
+    {
+      "wort": "doing",
+      "von_ms": 29430,
+      "bis_ms": 29785
+    },
+    {
+      "wort": "it",
+      "von_ms": 29875,
+      "bis_ms": 30125
+    },
+    {
+      "wort": "again",
+      "von_ms": 30215,
+      "bis_ms": 30570
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "858cd09e-9d89-4eb2-add4-5d54949f569b",
+  "schema_version": 1,
+  "video_id": "8aee9223-bc79-4a5c-8574-6d0b21cf75b8",
+  "nummer": 0,
+  "art": "teil_fuer_teil",
+  "teil_ids": [
+    "609f06e9-6380-48d1-a74d-7c91865caa08",
+    "61de3677-892f-4e01-b00d-33064bdc0e80"
+  ],
+  "start": "2026-12-09T15:00:00.000Z",
+  "ende": "2026-12-09T15:06:40.000Z"
+}

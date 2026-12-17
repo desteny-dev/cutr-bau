@@ -1,0 +1,63 @@
+{
+  "id": "0e75f8d0-f110-4d9f-8fdc-a1cd374bc1ad",
+  "schema_version": 1,
+  "clip_id": "1ce0d863-3047-4fed-8e3f-ec6cc07a626a",
+  "sprache": "en",
+  "woerter": [
+    {
+      "wort": "Welcome",
+      "von_ms": 1500,
+      "bis_ms": 1850
+    },
+    {
+      "wort": "back",
+      "von_ms": 1900,
+      "bis_ms": 2250
+    },
+    {
+      "wort": "to",
+      "von_ms": 2300,
+      "bis_ms": 2650
+    },
+    {
+      "wort": "chanel",
+      "von_ms": 2700,
+      "bis_ms": 3050
+    },
+    {
+      "wort": "channel",
+      "von_ms": 3100,
+      "bis_ms": 3450
+    },
+    {
+      "wort": "Today",
+      "von_ms": 3500,
+      "bis_ms": 3850
+    },
+    {
+      "wort": "I",
+      "von_ms": 3900,
+      "bis_ms": 4250
+    },
+    {
+      "wort": "to",
+      "von_ms": 4300,
+      "bis_ms": 4650
+    },
+    {
+      "wort": "show",
+      "von_ms": 4700,
+      "bis_ms": 5050
+    },
+    {
+      "wort": "you",
+      "von_ms": 5100,
+      "bis_ms": 5450
+    },
+    {
+      "wort": "how",
+      "von_ms": 5500,
+      "bis_ms": 5850
+    }
+  ]
+}
