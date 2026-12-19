@@ -17,10 +17,17 @@ extension AppZustand {
             videos: videos, staende: staende, bildStaende: bildStaende, formate: formate, heute: heute)
     }
 
-    /// Die Format-Übersicht (Name, Kürzel, große Zahl, zuletzt dran).
+    /// Die Format-Übersicht (Name, Kürzel, große Zahl, zuletzt dran) für die Woche, die oben im Tab Dreh gewählt ist (Auftrag D9).
     var formatAktivitaeten: [FormatAktivitaet] {
-        DrehUebersicht.aktivitaeten(
-            formate: formate, videos: videos, drehs: daten.drehs.map(\.dreh), heute: heute, takt: taktZeilen(plattform: nil))
+        let zeitpunkt = DrehUebersicht.ringZeitpunkt(bezug: drehBezug, heute: heute, jetzt: jetzt)
+        let takt: [TaktZeile]
+        if let kanal = gewaehlterKanal {
+            takt = Takt.zeilen(kanal: kanal, formate: formate, videos: videos, jetzt: zeitpunkt)
+        } else {
+            takt = []
+        }
+        return DrehUebersicht.aktivitaeten(
+            formate: formate, videos: videos, drehs: daten.drehs.map(\.dreh), heute: heute, takt: takt, bezug: drehBezug)
     }
 
     /// Der Tag, den der Tab Dreh gerade zeigt: der gewählte oder heute.

@@ -110,22 +110,27 @@ extension DrehUebersicht {
 
     /// Die Kacheln der Formate des Kanals in der Reihenfolge von `formate`, dahinter „Einzeln“, wenn es solche Videos gibt.
     /// Papierkorb zählt nicht. „Zuletzt gedreht“ kommt aus den Drehs (`Dreh.start`); Drehs ohne Video (frei) zählen nicht.
-    /// - Parameter takt: die Takt-Zeilen des Kanals (`Takt.zeilen`); hat ein Format dort ein Ziel, zeigt die große Zahl „erledigt/Ziel“.
+    /// - Parameters:
+    ///   - takt: die Takt-Zeilen des Kanals (`Takt.zeilen`); hat ein Format dort ein Ziel, zeigt die große Zahl „erledigt/Ziel“.
+    ///   - bezug: der gewählte Tag (Auftrag D9: die Ringe gehören zur gewählten Woche); die Zahl ohne Takt zählt die Woche dieses
+    ///     Tags. nil = die Woche von heute. „Zuletzt gedreht“ und „online in 30 Tagen“ bleiben immer von heute aus gerechnet.
     public static func aktivitaeten(
         formate: [Format], videos: [Video], drehs: [Dreh], heute: Kalendertag,
-        takt: [TaktZeile] = [], zeitzone: TimeZone = Takt.standardZeitzone
+        takt: [TaktZeile] = [], zeitzone: TimeZone = Takt.standardZeitzone, bezug: Kalendertag? = nil
     ) -> [FormatAktivitaet] {
         let aktiv = videos.ohnePapierkorb
+        let woche = bezug ?? heute
         var liste: [FormatAktivitaet] = []
         for format in formate.ohnePapierkorb {
             liste.append(aktivitaet(
                 formatId: format.id, name: format.name, kuerzel: format.kuerzel, farbe: format.farbe,
-                bildformat: format.vorlage.bildformat, videos: aktiv, drehs: drehs, heute: heute, takt: takt, zeitzone: zeitzone))
+                bildformat: format.vorlage.bildformat, videos: aktiv, drehs: drehs, heute: heute, woche: woche,
+                takt: takt, zeitzone: zeitzone))
         }
         if aktiv.contains(where: { $0.formatId == nil }) {
             liste.append(aktivitaet(
                 formatId: nil, name: Formate.nameEinzeln, kuerzel: FolgeFarbe.kuerzelEinzeln, farbe: .grau,
-                bildformat: nil, videos: aktiv, drehs: drehs, heute: heute, takt: takt, zeitzone: zeitzone))
+                bildformat: nil, videos: aktiv, drehs: drehs, heute: heute, woche: woche, takt: takt, zeitzone: zeitzone))
         }
         // Das Format mit dem juengsten Dreh ist „zuletzt dran“; bei gleichem Zeitpunkt das erste der Liste.
         var juengste: Int?
@@ -143,7 +148,7 @@ extension DrehUebersicht {
 
     private static func aktivitaet(
         formatId: Kennung?, name: String, kuerzel: String, farbe: FormatFarbe, bildformat: Bildformat?,
-        videos: [Video], drehs: [Dreh], heute: Kalendertag, takt: [TaktZeile], zeitzone: TimeZone
+        videos: [Video], drehs: [Dreh], heute: Kalendertag, woche: Kalendertag, takt: [TaktZeile], zeitzone: TimeZone
     ) -> FormatAktivitaet {
         let eigene = videos.filter { $0.formatId == formatId }
         let kennungen = Set(eigene.map(\.id))
@@ -166,7 +171,7 @@ extension DrehUebersicht {
             zuletzt = "Noch nicht gedreht"
         }
         let aktiv = online == 0 ? "Nichts online in 30 Tagen" : String(online) + " online in 30 Tagen"
-        let montag = heute.montag
+        let montag = woche.montag
         let sonntag = montag.plus(tage: 6)
         var dieseWoche = 0
         for video in eigene {
@@ -198,6 +203,21 @@ extension DrehUebersicht {
     /// Das kleine Zeichen-Wort beim Format, das zuletzt gedreht wurde.
     public static let zuletztMarke = "Zuletzt dran"
 
+    /// Für welchen Zeitpunkt die Ringe den Takt rechnen (Auftrag D9: die Ringe gehören zur Woche, die oben gewählt ist):
+    /// am Tag von heute `jetzt`, an einem anderen gewählten Tag dessen Beginn (er liegt in dessen Woche und dessen Monat).
+    /// Ein Format mit Monats-Takt zeigt so den Monat, in dem der gewählte Tag liegt.
+    public static func ringZeitpunkt(
+        bezug: Kalendertag, heute: Kalendertag, jetzt: Zeitpunkt, zeitzone: TimeZone = Takt.standardZeitzone
+    ) -> Zeitpunkt {
+        bezug == heute ? jetzt : bezug.beginn(in: zeitzone)
+    }
+
+    /// Der Titel der Liste des geöffneten Tags: „Heute, 19. Dezember“, sonst „Freitag, 18. Dezember“.
+    public static func tagesTitel(_ tag: Kalendertag, heute: Kalendertag) -> String {
+        let vorne = tag == heute ? "Heute" : KalenderText.wochentageLang[tag.wochentag]
+        return vorne + ", " + String(tag.tag) + ". " + KalenderText.monat(tag.monat)
+    }
+
     /// „heute“, „gestern“, „vor 3 Tagen“ (bis 13 Tage), „vor 2 Wochen“ (bis 69 Tage), danach „vor 3 Monaten“.
     /// Ein Tag in der Zukunft gilt als heute.
     public static func vorText(_ tag: Kalendertag, heute: Kalendertag) -> String {
@@ -213,37 +233,50 @@ extension DrehUebersicht {
 
 // MARK: - Ein Video im Streifen und im Kalender
 
-/// Das Zeichen eines Videos im Wochenstreifen und im Monat (Farben: Werte `StandFarbe`). Fünf Stände, jeder mit eigenem Zeichen
-/// und eigener Farbe (Auftrag D6, Punkt 6): geplant · im Dreh · im Schnitt · fertig · online. Die Reihenfolge von `allCases` ist
-/// die der Legende. Der Verzug ist **kein** Stand (Nachtrag D8): Ein Video im Verzug zeigt weiter seinen Stand und trägt zusätzlich
-/// ein rotes Zeichen (`DrehEintrag.imVerzug`, Legende: `DrehUebersicht.verzugWort`).
+/// Das Zeichen eines Videos im Wochenstreifen, im Monat und in der Liste des Tags (Farben: Werte `StandFarbe`). Fünf Zeichen
+/// (Auftrag D9, ersetzt die fünf Stände aus D8): **geplant** grauer Ring · **in Bearbeitung** oranger Ring (früher „im Dreh“ und
+/// „im Schnitt“ zusammen) · **fertig** grüner Ring · **online** grüner gefüllter Punkt · **Verzug** roter gefüllter Punkt.
+/// **Verzug nur, wenn noch nicht begonnen:** Termin vorbei und das Video steht noch auf „geplant“ (Regel: `DrehUebersicht.imVerzug`).
+/// Wer schon begonnen hat, zeigt seinen Stand, auch wenn er spät dran ist. Die Reihenfolge von `allCases` ist die des Ablaufs und
+/// damit die der Legende im ⓘ-Pop-up (geplant → in Bearbeitung → fertig → online, dann Verzug).
 public enum DrehZeichen: String, Hashable, Sendable, CaseIterable {
-    /// Der Termin liegt heute oder später, es ist noch nichts gedreht.
+    /// Der Termin liegt heute oder später (oder fehlt), es ist noch nichts gedreht.
     case geplant
-    /// Im Dreh: Ein Teil ist gedreht, nicht alle.
-    case imDreh = "im_dreh"
-    /// Im Schnitt: ganz gedreht oder an den Schnitt übergeben, noch keine fertige Datei.
-    case imSchnitt = "im_schnitt"
+    /// In Bearbeitung: begonnen (ein Teil gedreht, ganz gedreht oder im Schnitt), noch keine fertige Datei.
+    case inBearbeitung = "in_bearbeitung"
     /// Fertig: Die fertige Datei ist da, das Video ist noch nicht online (auch wenn der Post schon wartet).
     case fertig
     /// Online: mindestens ein Post ist online.
     case online
+    /// Verzug: Der Termin ist vorbei und es ist noch nichts begonnen.
+    case verzug
 
     /// Das Wort dazu (Vorlesen, Legende und Beschriftung).
     public var wort: String {
         switch self {
         case .geplant: return "Geplant"
-        case .imDreh: return "Im Dreh"
-        case .imSchnitt: return "Im Schnitt"
+        case .inBearbeitung: return "In Bearbeitung"
         case .fertig: return "Fertig"
         case .online: return "Online"
+        case .verzug: return "Verzug"
+        }
+    }
+
+    /// Die kurze Bedeutung im ⓘ-Pop-up (eine Zeile, neben dem Zeichen).
+    public var bedeutung: String {
+        switch self {
+        case .geplant: return "Termin steht, noch nichts gedreht"
+        case .inBearbeitung: return "Wird gedreht oder geschnitten"
+        case .fertig: return "Datei fertig, noch nicht online"
+        case .online: return "Auf mindestens einer Plattform online"
+        case .verzug: return "Termin vorbei, noch nicht begonnen"
         }
     }
 
     /// Das Video ist noch nicht online: Es steht noch etwas aus.
     public var istOffen: Bool {
         switch self {
-        case .geplant, .imDreh, .imSchnitt, .fertig: return true
+        case .geplant, .inBearbeitung, .fertig, .verzug: return true
         case .online: return false
         }
     }
@@ -271,15 +304,15 @@ public struct DrehEintrag: Hashable, Sendable {
 }
 
 extension DrehEintrag {
-    /// Das Video ist im Verzug: Der Termin ist vorbei, das Video ist nicht online. Sein Stand (`zeichen`) bleibt sichtbar; der
-    /// Verzug kommt dazu (rotes Zeichen am Punkt, dezente Marke am Tag).
+    /// Das Video ist im Verzug: Der Termin ist vorbei und es ist noch nicht begonnen (`zeichen == .verzug`).
     public var imVerzug: Bool { verzugTage > 0 }
 
-    /// Die Zeile unter dem Titel: der Stand („Im Dreh“), bei einem Video im Verzug dazu „seit 10 Tagen im Verzug“;
+    /// Die Zeile unter dem Titel in der Liste des geöffneten Tags: das Wort des Zeichens („In Bearbeitung“); bei einem Video im
+    /// Verzug nur der Satz „Seit 10 Tagen im Verzug“ (in der Hauptansicht steht er nicht, dort zeigt es der rote Punkt);
     /// bei einem verschobenen Video dazu „geplant für 7.12.“.
     public var untertext: String {
         var text = zeichen.wort
-        if let verzugSatz { text += " · " + verzugSatz }
+        if let verzugSatz { text = verzugSatz.prefix(1).uppercased() + verzugSatz.dropFirst() }
         if let von = verschobenVon { text += " · geplant für " + KalenderText.tagMonat(von) }
         return text
     }
@@ -292,27 +325,31 @@ public enum DrehUebersicht {
         tage == 1 ? "seit 1 Tag im Verzug" : "seit " + String(tage) + " Tagen im Verzug"
     }
 
-    /// Das Wort des Verzugs in der Legende (er ist kein Stand, sondern ein Zusatz).
-    public static let verzugWort = "Im Verzug"
-
-    /// Im Verzug: Der Termin liegt vor heute und das Video ist nicht online. Die einzige Stelle dieser Regel.
+    /// Im Verzug (Auftrag D9): Der Termin liegt vor heute **und** das Video ist noch nicht begonnen (sein Stand ohne Termin wäre
+    /// „geplant“). Ein begonnenes, fertiges oder online gegangenes Video ist nie im Verzug, auch wenn es spät dran ist. Die einzige
+    /// Stelle dieser Regel.
     public static func imVerzug(stand: Stand, termin: Kalendertag?, heute: Kalendertag, bildStand: BildStand? = nil) -> Bool {
-        if stand == .online || bildStand == .online { return false }
-        guard let termin else { return false }
-        return termin < heute
+        guard let termin, termin < heute else { return false }
+        return arbeitsZeichen(stand: stand, bildStand: bildStand) == .geplant
     }
 
-    /// Das Zeichen eines Videos (nur sein Stand, der Verzug steht daneben in `imVerzug`): online → online; fertige Datei da
-    /// (Bild „fertig“ oder „wartet“) → fertig; ein Teil gedreht → im Dreh; ganz gedreht oder übergeben → im Schnitt; sonst geplant.
+    /// Das Zeichen eines Videos: online → online; fertige Datei da (Bild „fertig“ oder „wartet“) → fertig; begonnen (teils
+    /// gedreht, gedreht oder im Schnitt) → in Bearbeitung; noch nicht begonnen → Verzug, wenn der Termin vorbei ist
+    /// (`imVerzug`), sonst geplant.
     /// - Parameter bildStand: das Bild des Videos (`BildStand.von`); nil = nur der Stand zählt (keine fertige Datei).
     public static func zeichen(
         stand: Stand, termin: Kalendertag?, heute: Kalendertag, bildStand: BildStand? = nil
     ) -> DrehZeichen {
+        if imVerzug(stand: stand, termin: termin, heute: heute, bildStand: bildStand) { return .verzug }
+        return arbeitsZeichen(stand: stand, bildStand: bildStand)
+    }
+
+    /// Das Zeichen nur aus der Arbeit, ohne Termin (nie `.verzug`): „in Bearbeitung“ fasst Dreh und Schnitt zusammen.
+    static func arbeitsZeichen(stand: Stand, bildStand: BildStand?) -> DrehZeichen {
         if stand == .online || bildStand == .online { return .online }
         if bildStand == .fertig || bildStand == .wartet { return .fertig }
         switch stand {
-        case .teilsGedreht: return .imDreh
-        case .gedreht, .imSchnitt: return .imSchnitt
+        case .teilsGedreht, .gedreht, .imSchnitt: return .inBearbeitung
         case .idee, .geplant, .online: return .geplant
         }
     }
@@ -452,7 +489,8 @@ public enum DrehUebersicht {
 
     // MARK: Legende
 
-    /// Die Legende des Tabs Dreh: einmal, klein, die fünf Stände in dieser Reihenfolge; danach der Zusatz `verzugWort`.
+    /// Die Legende im ⓘ-Pop-up des Tabs Dreh (Auftrag D9: nicht mehr in der Hauptansicht): die fünf Zeichen in der Reihenfolge
+    /// des Ablaufs, je mit Wort und Bedeutung (`DrehZeichen.wort`, `.bedeutung`).
     public static var legende: [DrehZeichen] { DrehZeichen.allCases }
 
     // MARK: Wochenstreifen

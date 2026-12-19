@@ -221,7 +221,8 @@ struct KanalVideoZeile: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, Abstand.klein)
+            // D9, Grundregel 3: Bild und Text halten Abstand zum Rand und zum Eckradius der Karte (früher klebte das Bild links).
+            .padding(Abstand.normal)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }

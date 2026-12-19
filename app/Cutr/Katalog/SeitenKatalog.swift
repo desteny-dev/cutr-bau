@@ -30,11 +30,14 @@ enum SeitenKatalog {
     @MainActor
     static var eintraege: [KatalogEintrag] {
         var alle: [KatalogEintrag] = dashboard
+        alle.append(contentsOf: KatalogDashboard.eintraege)
         alle.append(contentsOf: dashboardZustaende)
         alle.append(contentsOf: verlauf)
         alle.append(contentsOf: kanal)
         alle.append(contentsOf: videos)
+        alle.append(contentsOf: KatalogArchiv.eintraege)
         alle.append(contentsOf: dreh)
+        alle.append(contentsOf: KatalogDreh.eintraege)
         alle.append(contentsOf: KatalogVideoSeite.eintraege)
         alle.append(contentsOf: KatalogAufnahme.eintraege)
         alle.append(contentsOf: baukasten)
@@ -198,43 +201,34 @@ enum SeitenKatalog {
     @MainActor
     private static var videos: [KatalogEintrag] {
         [
-            eintrag("geruest_videos", seite: "Archiv", zustand: "Videos: Art-Wahl, kleiner Filter (Ordner · Chronologisch), Ordner-Raster der Formate", modus: .dunkel) {
-                Geruest(ort: .videos, videos: ArchivStart(sicht: .ordner))
+            eintrag("geruest_videos", seite: "Archiv", zustand: "Videos: Suchleiste oben, Art-Wahl, Ordner-Raster der Formate (keine Sicht zum Umschalten)", modus: .dunkel) {
+                Geruest(ort: .videos, videos: ArchivStart())
             },
             eintrag("geruest_videos_hell", seite: "Archiv", zustand: "Archiv, Ordner, hell", modus: .hell) {
-                Geruest(ort: .videos, videos: ArchivStart(sicht: .ordner))
+                Geruest(ort: .videos, videos: ArchivStart())
             },
-            eintrag("videos_ordner_format", seite: "Archiv", zustand: "Videos: ein Format geöffnet, seine Videos mit Bildformat-Zeichen", modus: .dunkel) {
-                Geruest(ort: .videos, videos: ArchivStart(sicht: .ordner, pfad: [.ordner(erstesFormat()?.text ?? Archiv.ordnerEinzeln)]))
+            eintrag("videos_ordner_format", seite: "Archiv", zustand: "Videos: ein Format geöffnet, seine Videos (neueste zuerst) mit Bildformat-Zeichen", modus: .dunkel) {
+                Geruest(ort: .videos, videos: ArchivStart(pfad: [.ordner(erstesFormat()?.text ?? Archiv.ordnerEinzeln)]))
             },
             eintrag("videos_ordner_shorts", seite: "Archiv", zustand: "Videos: ein Video geöffnet, seine Shorts", modus: .dunkel) {
-                Geruest(ort: .videos, videos: ArchivStart(sicht: .ordner, pfad: shortsPfad()))
+                Geruest(ort: .videos, videos: ArchivStart(pfad: shortsPfad()))
             },
-            eintrag("videos_filter_format", seite: "Archiv", zustand: "Videos chronologisch, auf ein Format gefiltert", modus: .dunkel) {
-                Geruest(ort: .videos, videos: ArchivStart(gruppe: ersterFormatName(), sicht: .chronologisch))
-            },
-            eintrag("videos_clips", seite: "Archiv", zustand: "Clips: Ordner nach dem, was im Clip passiert", modus: .dunkel) {
-                Geruest(ort: .videos, videos: ArchivStart(art: .clips, sicht: .ordner))
-            },
-            eintrag("videos_clips_orte", seite: "Archiv", zustand: "Clips: Ordner nach Ort", modus: .dunkel) {
-                Geruest(ort: .videos, videos: ArchivStart(art: .clips, sicht: .ort))
-            },
-            eintrag("videos_clips_filter", seite: "Archiv", zustand: "Clips chronologisch, gefiltert auf Werkstatt · Sägen", modus: .dunkel) {
-                Geruest(
-                    ort: .videos,
-                    videos: ArchivStart(art: .clips, gruppe: "Werkstatt", taetigkeit: "Sägen", sicht: .chronologisch))
+            eintrag("videos_clips", seite: "Archiv", zustand: "Clips: Ordner nach Tätigkeit, rechts der Ort-Filter „Alle Orte“", modus: .dunkel) {
+                Geruest(ort: .videos, videos: ArchivStart(art: .clips))
             },
             eintrag("videos_sounds", seite: "Archiv", zustand: "Sounds: Ordner nach dem, was zu hören ist", modus: .dunkel) {
-                Geruest(ort: .videos, videos: ArchivStart(art: .sounds, sicht: .ordner))
+                Geruest(ort: .videos, videos: ArchivStart(art: .sounds))
             },
-            eintrag("videos_liste", seite: "Archiv", zustand: "Videos chronologisch als Liste", modus: .dunkel) {
-                Geruest(ort: .videos, videos: ArchivStart(sicht: .chronologisch)).environment(beispiel { $0.waehle(videosAnsicht: .liste) })
+            eintrag("videos_liste", seite: "Archiv", zustand: "Videos: ein Format geöffnet, als Liste", modus: .dunkel) {
+                Geruest(ort: .videos, videos: ArchivStart(pfad: [.ordner(erstesFormat()?.text ?? Archiv.ordnerEinzeln)]))
+                    .environment(beispiel { $0.waehle(videosAnsicht: .liste) })
             },
-            eintrag("videos_liste_hell", seite: "Archiv", zustand: "Videos chronologisch als Liste, hell", modus: .hell) {
-                Geruest(ort: .videos, videos: ArchivStart(sicht: .chronologisch)).environment(beispiel { $0.waehle(videosAnsicht: .liste) })
+            eintrag("videos_liste_hell", seite: "Archiv", zustand: "Videos: ein Format geöffnet, als Liste, hell", modus: .hell) {
+                Geruest(ort: .videos, videos: ArchivStart(pfad: [.ordner(erstesFormat()?.text ?? Archiv.ordnerEinzeln)]))
+                    .environment(beispiel { $0.waehle(videosAnsicht: .liste) })
             },
             eintrag("geruest_videos_gross", seite: "Archiv", zustand: "größte Schrift", modus: .dunkel) {
-                Geruest(ort: .videos, videos: ArchivStart(sicht: .ordner)).dynamicTypeSize(.accessibility3)
+                Geruest(ort: .videos, videos: ArchivStart()).dynamicTypeSize(.accessibility3)
             },
             eintrag("geruest_videos_leer", seite: "Archiv", zustand: "leer (kein Kanal): Eingang „Kanal anlegen“", modus: .dunkel) {
                 Geruest(ort: .videos).environment(leer())
@@ -253,32 +247,32 @@ enum SeitenKatalog {
     @MainActor
     private static var dreh: [KatalogEintrag] {
         [
-            eintrag("dreh_dashboard_woche", seite: "Dreh", zustand: "Format-Übersicht, „KW 50“ mit Spanne, Punkte je Tag, Legende der fünf Stände und „Im Verzug“, Als Nächstes, Probe · Geräte; sieben Formate zweispaltig, Kalender und erstes Video ohne Scrollen", modus: .dunkel) {
+            eintrag("dreh", seite: "Dreh", zustand: "normal (D9): Knopf „Neues Video“, oben ‹ KW › mit ⓘ und die wischbare Reihe der Ringe dieser Woche (runde Enden, weiche Kanten), Kalender nur mit dem Kalender (2 × 2 je Tag), Liste des geöffneten Tags, Probe · Geräte; sieben Formate", modus: .dunkel) {
                 Geruest(ort: .dreh).environment(siebenFormate())
             },
-            eintrag("dreh_dashboard_woche_hell", seite: "Dreh", zustand: "wie oben, hell", modus: .hell) {
+            eintrag("dreh_hell", seite: "Dreh", zustand: "normal, hell", modus: .hell) {
                 Geruest(ort: .dreh).environment(siebenFormate())
             },
-            eintrag("dreh_woche_voll", seite: "Dreh", zustand: "Woche mit 1 bis 9 Videos je Tag: bis 3 eine Reihe, ab 4 zwei Reihen, ab 7 fünf Punkte und „+2“", modus: .dunkel) {
-                Geruest(ort: .dreh).environment(volleWoche())
+            eintrag("dreh_tag_voll", seite: "Dreh", zustand: "Woche mit 1 bis 9 Videos je Tag: im Streifen höchstens 2 × 2 und „+N“; der Tag mit 9 Videos geöffnet: alle 9 mit Zeichen in der Liste", modus: .dunkel) {
+                Geruest(ort: .dreh).environment(volleWoche { $0.waehle(drehTag: $0.heute.montag.plus(tage: 5)) })
             },
-            eintrag("dreh_woche_voll_hell", seite: "Dreh", zustand: "Woche mit vollen Tagen, hell", modus: .hell) {
-                Geruest(ort: .dreh).environment(volleWoche())
+            eintrag("dreh_tag_voll_hell", seite: "Dreh", zustand: "Tag mit 9 Videos geöffnet, hell", modus: .hell) {
+                Geruest(ort: .dreh).environment(volleWoche { $0.waehle(drehTag: $0.heute.montag.plus(tage: 5)) })
             },
-            eintrag("dreh_dashboard_monat", seite: "Dreh", zustand: "Monat als Kalender, verschobenes Video mit blassem Ursprungstag", modus: .dunkel) {
+            eintrag("dreh_vorwoche", seite: "Dreh", zustand: "eine Woche zurück geblättert: die Ringe zeigen den Takt dieser Woche, „Heute“ im Kopf", modus: .dunkel) {
+                Geruest(ort: .dreh).environment(beispiel { $0.waehle(drehTag: $0.heute.plus(tage: -7)) })
+            },
+            eintrag("dreh_monat", seite: "Dreh", zustand: "Kalender als Monat (der Kopf oben blättert weiter wochenweise), verschobenes Video mit blassem Ursprungstag", modus: .dunkel) {
                 Geruest(ort: .dreh).environment(beispiel { $0.waehle(drehAnsicht: .monat) })
             },
-            eintrag("dreh_dashboard_monat_hell", seite: "Dreh", zustand: "Monat, hell", modus: .hell) {
+            eintrag("dreh_monat_hell", seite: "Dreh", zustand: "Monat, hell", modus: .hell) {
                 Geruest(ort: .dreh).environment(beispiel { $0.waehle(drehAnsicht: .monat) })
             },
-            eintrag("dreh_verzug", seite: "Dreh", zustand: "Verzug als zusätzliche Markierung (feiner roter Außenring und Zeichen am Punkt); Tipp: Sprung zum Soll-Tag, „seit 10 Tagen im Verzug“", modus: .dunkel) {
+            eintrag("dreh_verzug", seite: "Dreh", zustand: "Tag mit einem Video im Verzug geöffnet: roter Punkt, „Seit 10 Tagen im Verzug“ nur in der Liste des Tags", modus: .dunkel) {
                 Geruest(ort: .dreh).environment(beispiel { $0.waehle(drehTag: BeispielDaten.verzugTag) })
             },
             eintrag("dreh_verzug_hell", seite: "Dreh", zustand: "Verzug, hell", modus: .hell) {
                 Geruest(ort: .dreh).environment(beispiel { $0.waehle(drehTag: BeispielDaten.verzugTag) })
-            },
-            eintrag("dreh_weitere", seite: "Dreh", zustand: "Aufklapp-Liste „weitere“ offen", modus: .dunkel) {
-                Geruest(ort: .dreh, dreh: DrehAnfang(weitereOffen: true))
             },
             eintrag("dreh_gross", seite: "Dreh", zustand: "größte Schrift", modus: .dunkel) {
                 Geruest(ort: .dreh).dynamicTypeSize(.accessibility3)
@@ -397,7 +391,7 @@ enum SeitenKatalog {
     /// Die Beispiel-Daten mit erfundenen Videos in der laufenden Woche: 1 bis 9 Videos je Tag (Mo bis Fr, Sa, So), damit die Punkte
     /// je Tag in allen Fällen zu sehen sind. Feste Kennungen, damit die Reihenfolge in jedem Bild gleich ist.
     @MainActor
-    private static func volleWoche() -> AppZustand {
+    private static func volleWoche(_ einstellen: (AppZustand) -> Void = { _ in }) -> AppZustand {
         var daten = mitSiebenFormaten(BeispielDaten.laden(bundle: .main))
         let kanalId = daten.videos.first?.kanalId ?? Kennung()
         let formatId = daten.formate.first?.id
@@ -413,7 +407,9 @@ enum SeitenKatalog {
                     termin: montag.plus(tage: versatz), angelegtAm: Zeitpunkt(millisekunden: 1_796_800_000_000)))
             }
         }
-        return AppZustand(daten: daten, festesJetzt: BeispielDaten.jetzt, mitBeispielZahlen: false)
+        let zustand = AppZustand(daten: daten, festesJetzt: BeispielDaten.jetzt, mitBeispielZahlen: false)
+        einstellen(zustand)
+        return zustand
     }
 
     /// Das Format mit den meisten Videos der Beispiel-Daten (für das Bild der Format-Seite).

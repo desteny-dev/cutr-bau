@@ -1,23 +1,25 @@
 import SwiftUI
 import DrehKern
 
-/// Archiv (Version 8): alles, was schon da ist – Videos, Clips, Sounds. Oben die Art (Videos · Clips · Sounds, je mit festem
-/// Zeichen), darunter ein kleiner eigener Filter je Art (Videos: Ordner · Chronologisch; Clips: Ordner · Orte · Chronologisch;
-/// Sounds: Ordner · Chronologisch), den die App sich merkt. Die Ordner-Ansicht ist ein Raster aus Ordnern (zwei Spalten): bei
-/// Videos die Formate, darin die Videos, darin die Shorts eines Videos; bei Clips die Tätigkeiten (oder Orte), bei Sounds das, was
-/// zu hören ist. Chronologisch ist die flache Liste mit Filter-Chips wie bisher. Ohne Kanal steht „Kanal anlegen“. Die Seite rechnet
-/// nichts: Ordner, Ebenen, Reihenfolge, Filter-Werte und Texte kommen aus dem Kern (`Archiv`, `ArchivSicht`).
+/// Archiv (Version 9): alles, was schon da ist – Videos, Clips, Sounds. Ganz oben die Suchleiste (sucht im gewählten Bereich und
+/// trennt den Kopf vom Inhalt), darunter die Art (Videos · Clips · Sounds), darunter immer die Ordner: bei Videos die Formate,
+/// darin die Videos (neueste zuerst), darin die Shorts eines Videos; bei Clips die Tätigkeiten, bei Sounds das, was zu hören ist.
+/// Es gibt keine Sicht zum Umschalten und keine Chips mehr (D9). Einziger Zusatz: Clips lassen sich nach Ort filtern (ein ruhiger
+/// Knopf im Kopf). Mit Suchtext stehen statt der Ordner die Treffer als flache Liste da. Ohne Kanal steht „Kanal anlegen“.
+/// Die Seite rechnet nichts: Treffer, Orte, Ordner, Ebenen, Reihenfolge und Texte kommen aus dem Kern (`Archiv`).
 struct VideosSeite: View {
     @Environment(AppZustand.self) private var zustand
     @State private var art: ArchivArt
+    @State private var suche: String
     private let anfang: ArchivStart
     private let oeffne: (Ziel) -> Void
 
     /// - Parameters:
-    ///   - anfang: Art, Sicht, Ordner und Filter, mit denen die Seite startet (für die Bilder); normal Videos, Ordner.
+    ///   - anfang: Art, Suchtext, Ort und Ordner, mit denen die Seite startet (für die Bilder); normal Videos, ganz oben.
     ///   - oeffne: geht tiefer (Seite von rechts).
     init(anfang: ArchivStart = ArchivStart(), oeffne: @escaping (Ziel) -> Void) {
         _art = State(initialValue: anfang.art)
+        _suche = State(initialValue: anfang.suche)
         self.anfang = anfang
         self.oeffne = oeffne
     }
@@ -31,10 +33,13 @@ struct VideosSeite: View {
                         zustand.zeigeAnlegen(.kanal)
                     }
                 } else {
+                    Suchleiste(platzhalter: art.suchHinweis, text: $suche)
                     artWahl
-                    // Wer die Art wechselt, startet in der gemerkten Sicht dieser Art, ohne Filter und ganz oben.
-                    ArchivInhalt(art: art, anfang: art == anfang.art ? anfang : ArchivStart(art: art), oeffne: oeffne)
-                        .id(art)
+                    // Wer die Art wechselt, startet ohne Ort-Filter und ganz oben; der Suchtext bleibt und sucht im neuen Bereich.
+                    ArchivInhalt(
+                        art: art, suche: suche, anfang: art == anfang.art ? anfang : ArchivStart(art: art), oeffne: oeffne
+                    )
+                    .id(art)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -42,6 +47,7 @@ struct VideosSeite: View {
             .padding(.top, Abstand.mittel)
             .padding(.bottom, Mass.platzUnten)
         }
+        .scrollDismissesKeyboard(.immediately)
     }
 
     /// Videos · Clips · Sounds.
@@ -54,115 +60,115 @@ struct VideosSeite: View {
     }
 }
 
-/// Der Inhalt des Archivs für eine Art: der kleine Filter (Ordner · Orte · Chronologisch, gemerkt unter `ArchivArt.sichtSchluessel`)
-/// und darunter die Ordner-Ansicht oder die Liste. Der Weg durch die Ordner und die Chips der Liste gehören zu dieser Art.
+/// Der Inhalt des Archivs für eine Art: die Ordner (oder mit Suchtext die Treffer) und bei Clips der Ort-Filter im Kopf.
+/// Der Weg durch die Ordner und der gewählte Ort gehören zu dieser Art.
 struct ArchivInhalt: View {
     @Environment(AppZustand.self) private var zustand
     let art: ArchivArt
+    let suche: String
     private let oeffne: (Ziel) -> Void
-    @AppStorage private var sichtText: String
     @State private var pfad: [ArchivSchritt]
-    @State private var gruppe: String?
-    @State private var taetigkeit: String?
+    @State private var ort: String?
+    @State private var ortOffen: Bool
 
-    init(art: ArchivArt, anfang: ArchivStart, oeffne: @escaping (Ziel) -> Void) {
+    init(art: ArchivArt, suche: String, anfang: ArchivStart, oeffne: @escaping (Ziel) -> Void) {
         self.art = art
+        self.suche = suche
         self.oeffne = oeffne
-        // Für die Bilder: Eine Sicht aus dem Start gilt wie eine gewählte (der Speicher bleibt sonst, wie er war).
-        if let sicht = anfang.sicht { UserDefaults.standard.set(sicht.rawValue, forKey: art.sichtSchluessel) }
-        _sichtText = AppStorage(wrappedValue: art.standardSicht.rawValue, art.sichtSchluessel)
         _pfad = State(initialValue: anfang.pfad)
-        _gruppe = State(initialValue: anfang.gruppe)
-        _taetigkeit = State(initialValue: anfang.taetigkeit)
+        _ort = State(initialValue: anfang.ort)
+        _ortOffen = State(initialValue: anfang.ortOffen)
     }
-
-    private var sicht: ArchivSicht { art.gueltigeSicht(text: sichtText) }
 
     var body: some View {
         let alle = zustand.archivEintraege(art)
+        // Ein Ort, den es nicht (mehr) gibt, gilt nicht (der Kern sagt es).
+        let gewaehlterOrt = Archiv.gueltigerOrt(ort, art: art, eintraege: alle)
         VStack(alignment: .leading, spacing: Abstand.normal) {
-            sichtWahl
             if alle.isEmpty {
                 Eingang("Neues Video", kennung: Bedienkennung.neuesVideoImKanal) {
                     zustand.zeigeAnlegen(.video(formatId: nil))
                 }
-            } else if sicht == .chronologisch {
-                chronologisch(alle)
+            } else if Archiv.sucht(suche) {
+                trefferAnsicht(alle, ort: gewaehlterOrt)
             } else {
-                ordnerAnsicht(alle)
+                ordnerAnsicht(alle, ort: gewaehlterOrt)
             }
         }
     }
 
-    // MARK: - Der kleine Filter
+    // MARK: - Kopf
 
-    /// Ordner · (Orte) · Chronologisch. Wer die Sicht wechselt, startet ganz oben und ohne Filter.
-    private var sichtWahl: some View {
-        Schalter(
-            plaetze: art.sichten.map { sicht in
-                SchalterPlatz(art.sichtTitel(sicht), wert: sicht, kennung: Bedienkennung.archivSicht(sicht.rawValue))
-            },
-            gewaehlt: Binding(
-                get: { sicht },
-                set: { neu in
-                    sichtText = neu.rawValue
-                    pfad = []
-                    gruppe = nil
-                    taetigkeit = nil
-                })
-        )
-        .frame(maxWidth: CGFloat(art.sichten.count) * Mass.archivSichtPlatz)
-    }
-
-    // MARK: - Chronologisch
-
+    /// Links die Zahl („4 Ordner“, „12 Clips“), rechts bei Clips der Ort-Filter und – wo Einträge stehen – Liste · Raster.
+    /// Ist der Ort-Filter offen, steht seine kleine Liste direkt darunter.
     @ViewBuilder
-    private func chronologisch(_ alle: [ArchivEintrag]) -> some View {
-        let treffer = Archiv.filtern(alle, gruppe: gruppe, taetigkeit: taetigkeit)
-        filterReihe(Archiv.gruppen(alle).map(\.name), gewaehlt: $gruppe, reihe: Bedienkennung.archivReiheOrt)
-        if art == .clips {
-            filterReihe(Archiv.taetigkeiten(alle).map(\.name), gewaehlt: $taetigkeit, reihe: Bedienkennung.archivReiheTaetigkeit)
+    private func kopf(_ anzahlText: String, alle: [ArchivEintrag], ort gewaehlterOrt: String?, mitAnsicht: Bool) -> some View {
+        HStack(spacing: Abstand.mittel) {
+            Nebentext(anzahlText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+            if art.hatOrtFilter {
+                ArchivOrtKnopf(
+                    text: Archiv.ortFilterText(gewaehlterOrt), gewaehlt: gewaehlterOrt != nil, offen: ortOffen,
+                    aktion: { ortOffen.toggle() })
+            }
+            if mitAnsicht {
+                AnsichtWahl(
+                    gewaehlt: Binding(
+                        get: { zustand.videosAnsicht },
+                        set: { zustand.waehle(videosAnsicht: $0) }),
+                    kennungListe: Bedienkennung.videosListe, kennungRaster: Bedienkennung.videosRaster)
+            }
         }
-        kopfMitAnsicht(Archiv.anzahlText(art: art, anzahl: treffer.count))
-        eintraegeAnsicht(treffer, oeffnen: { oeffnenAktion($0) })
+        if art.hatOrtFilter && ortOffen {
+            ArchivOrtListe(
+                orte: Archiv.orte(art: art, eintraege: alle), gewaehlt: gewaehlterOrt,
+                waehle: { neu in
+                    // Ein neuer Ort startet ganz oben: der Ordner von vorher hat dort vielleicht nichts.
+                    ort = neu
+                    ortOffen = false
+                    pfad = []
+                })
+        }
     }
 
-    /// „Alle“ und je ein Chip für jeden Wert; ein Tipp auf den gewählten Chip wählt wieder alle.
-    private func filterReihe(_ namen: [String], gewaehlt: Binding<String?>, reihe: String) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Abstand.mittel) {
-                Chip("Alle", gewaehlt: gewaehlt.wrappedValue == nil) { gewaehlt.wrappedValue = nil }
-                    .accessibilityIdentifier(Bedienkennung.archivFilter(reihe: reihe, wert: "alle"))
-                ForEach(namen, id: \.self) { name in
-                    Chip(name, gewaehlt: gewaehlt.wrappedValue == name) {
-                        gewaehlt.wrappedValue = gewaehlt.wrappedValue == name ? nil : name
-                    }
-                    .accessibilityIdentifier(Bedienkennung.archivFilter(reihe: reihe, wert: name))
-                }
-            }
+    // MARK: - Suche
+
+    /// Die Treffer im gewählten Bereich als flache Liste (neueste zuerst); ohne Treffer nur „Kein Treffer“.
+    @ViewBuilder
+    private func trefferAnsicht(_ alle: [ArchivEintrag], ort gewaehlterOrt: String?) -> some View {
+        let treffer = Archiv.treffer(art: art, text: suche, ort: gewaehlterOrt, eintraege: alle)
+        kopf(
+            Archiv.trefferText(art: art, anzahl: treffer.count), alle: alle, ort: gewaehlterOrt,
+            mitAnsicht: !treffer.isEmpty)
+        if !treffer.isEmpty {
+            eintraegeAnsicht(treffer, oeffnen: { oeffnenAktion($0) })
         }
     }
 
     // MARK: - Ordner
 
     @ViewBuilder
-    private func ordnerAnsicht(_ alle: [ArchivEintrag]) -> some View {
-        let ebene = Archiv.ebene(art: art, sicht: sicht, pfad: pfad, eintraege: alle, formate: zustand.formate)
+    private func ordnerAnsicht(_ alle: [ArchivEintrag], ort gewaehlterOrt: String?) -> some View {
+        // Der Ort-Filter wirkt auf Ordner und Inhalt (nur Clips; sonst bleiben alle).
+        let sichtbar = Archiv.nurArt(art, ort: gewaehlterOrt, eintraege: alle)
+        let ebene = Archiv.ebene(art: art, sicht: .ordner, pfad: pfad, eintraege: sichtbar, formate: zustand.formate)
         if ebene.pfad.isEmpty {
-            Nebentext(ebene.anzahlText)
+            kopf(ebene.anzahlText, alle: alle, ort: gewaehlterOrt, mitAnsicht: false)
             KachelRaster(kacheln: ebene.ordner.map { kachel in AnyView(ordner(kachel)) })
         } else {
             ebenenKopf(ebene)
             if let video = ebene.video {
                 Karte { ArchivZeileAnsicht(eintrag: video, symbol: video.art.symbol, oeffne: oeffnenAktion(video)) }
             }
-            kopfMitAnsicht(ebene.anzahlText)
+            kopf(ebene.anzahlText, alle: alle, ort: gewaehlterOrt, mitAnsicht: true)
             eintraegeAnsicht(
                 ebene.eintraege,
                 oeffnen: { eintrag in
                     // Ein Video mit Shorts öffnet erst seine Shorts; ein Video ohne Shorts öffnet seine Seite.
                     guard ebene.video == nil, let videoId = eintrag.videoId,
-                        !Archiv.shorts(aus: videoId, in: alle).isEmpty
+                        !Archiv.shorts(aus: videoId, in: sichtbar).isEmpty
                     else { return oeffnenAktion(eintrag) }
                     return { Bewegung.mit(.wechsel) { pfad = ebene.pfad + [.video(videoId)] } }
                 })
@@ -193,19 +199,6 @@ struct ArchivInhalt: View {
 
     // MARK: - Einträge
 
-    /// Links die Zahl („12 Videos“), rechts Liste · Raster.
-    private func kopfMitAnsicht(_ anzahlText: String) -> some View {
-        HStack {
-            Nebentext(anzahlText)
-            Spacer(minLength: 0)
-            AnsichtWahl(
-                gewaehlt: Binding(
-                    get: { zustand.videosAnsicht },
-                    set: { zustand.waehle(videosAnsicht: $0) }),
-                kennungListe: Bedienkennung.videosListe, kennungRaster: Bedienkennung.videosRaster)
-        }
-    }
-
     /// Die Einträge als Raster oder Liste; `oeffnen` sagt je Eintrag, was Antippen tut (nil = nichts, dann ist er kein Knopf).
     @ViewBuilder
     private func eintraegeAnsicht(_ eintraege: [ArchivEintrag], oeffnen: @escaping (ArchivEintrag) -> (() -> Void)?) -> some View {
@@ -230,11 +223,6 @@ struct ArchivInhalt: View {
         guard let videoId = eintrag.videoId else { return nil }
         return { oeffne(.video(videoId)) }
     }
-}
-
-extension Mass {
-    /// Breite eines Platzes im kleinen Filter unter der Wahl der Art (der Filter ist schmaler als die Wahl der Art).
-    static let archivSichtPlatz: CGFloat = 108
 }
 
 /// Seite eines Formats: Übersicht (Videos, Stände, Leistung), Plan (der Takt dieses Formats) und die Videos des Formats.

@@ -2,7 +2,7 @@ import SwiftUI
 import DrehKern
 
 // Auftrag D5, Punkt 6, D6, Punkt 6, und D8, Punkt 5: die Bausteine des Tabs Dreh als Arbeits-Dashboard.
-// Die Bausteine rechnen nichts: Punkte je Tag (2 × 2, gewählt 3 × 3, „+N“ allein), fünf Stände, Verzug als Zusatz, Wochen- und
+// D9: Die Bausteine rechnen nichts: Punkte je Tag (immer 2 × 2, „+N“ allein), fünf Zeichen (Verzug ist eines davon), Wochen- und
 // Monatsfelder, verschobene Videos, Ring und Zahl je Format und alle Texte kommen aus dem Kern (`DrehUebersicht`, `FormatAktivitaet`,
 // `FormatRing`, `RhythmusAnsicht`). Farben nur aus `Werte.swift`.
 
@@ -19,7 +19,7 @@ extension Mass {
     static let kleinPunkt: CGFloat = 12
     /// Der Kreis hinter der Zahl von heute.
     static let tagKreis: CGFloat = 32
-    /// Das kleine rote Zeichen an der Zahl eines Tags im Verzug (dezent; das Video selbst trägt den roten Ring).
+    /// Das kleine rote Zeichen an der Zahl eines Tags im Verzug (dezent; das Video selbst trägt den roten Punkt).
     static let verzugMarke: CGFloat = 7
     /// Der Ring eines Formats (Fläche des Zeichens, nicht die Tippfläche).
     static let formatRing: CGFloat = 64
@@ -73,27 +73,44 @@ struct GleichBreiteReihe: Layout {
 
 // MARK: - Formate mit Aktivität
 
-/// Die Format-Übersicht oben im Tab Dreh (D8): eine waagerechte Reihe von Ringen, ein Ring je Format. Der Ring hat die Farbe des
-/// Formats, beginnt oben bei 12 Uhr (feine Marke) und füllt sich nach dem Takt; in der Mitte steht „2/3“ (oder die Videos dieser
-/// Woche), darunter der Name und das Zeichen für das Bildformat; das Format, das zuletzt gedreht wurde, trägt einen feinen Strich
-/// in seiner Farbe. Etwa vier sind zu sehen, der Rest liegt hinter dem Wischen. Keine Buchstaben-Kästchen. Antippen öffnet das Format.
-/// Füllung, Zahl, Bildformat und „zuletzt dran“ kommen aus dem Kern (`FormatAktivitaet`, `FormatRing`).
-struct FormatUebersicht: View {
+/// Die Format-Übersicht oben im Tab Dreh (D9): oben der Kopf der Woche (‹ KW 51 › mit der Spanne, ⓘ), darunter eine waagerechte,
+/// wischbare Reihe von Ringen, ein Ring je Format, für genau diese Woche. Der Ring hat die Farbe des Formats, sein Füll-Bogen beginnt
+/// um 12 Uhr und hat runde Enden (das runde Ende ist die Marke des Anfangs); in der Mitte steht „2/3“ (oder die Videos der Woche),
+/// darunter der Name und das Zeichen für das Bildformat. Etwa vier sind zu sehen, der Rest liegt hinter dem Wischen; die Reihe läuft
+/// an beiden Rändern weich aus (`.weicheKanten()`). Antippen öffnet das Format.
+/// Füllung, Zahl und Bildformat kommen aus dem Kern (`FormatAktivitaet`, `FormatRing`).
+struct FormatUebersicht<Kopf: View>: View {
     let aktivitaeten: [FormatAktivitaet]
+    let kopf: Kopf
     let oeffne: (FormatAktivitaet) -> Void
+
+    init(aktivitaeten: [FormatAktivitaet], @ViewBuilder kopf: () -> Kopf, oeffne: @escaping (FormatAktivitaet) -> Void) {
+        self.aktivitaeten = aktivitaeten
+        self.kopf = kopf()
+        self.oeffne = oeffne
+    }
 
     var body: some View {
         Karte {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: Abstand.mittel) {
-                    ForEach(aktivitaeten, id: \.formatId) { aktiv in
-                        ring(aktiv)
+            // Ein Teil der Karte (ohne Trennlinie zwischen Kopf und Ringen): Der Kopf gehört zu den Ringen.
+            VStack(spacing: 0) {
+                kopf
+                    .padding(.horizontal, Abstand.normal)
+                    .padding(.top, Abstand.normal)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: Abstand.mittel) {
+                        ForEach(aktivitaeten, id: \.formatId) { aktiv in
+                            ring(aktiv)
+                        }
                     }
+                    // So breit wie die weiche Kante: In Ruhe steht der erste Ring ganz im Klaren.
+                    .padding(.horizontal, Mass.weicheKante)
+                    .padding(.top, Abstand.mittel)
+                    .padding(.bottom, Abstand.rand)
                 }
-                .padding(.horizontal, Abstand.rand)
-                .padding(.vertical, Abstand.normal)
+                .weicheKanten()
+                .accessibilityIdentifier(Bedienkennung.drehTab("formate"))
             }
-            .accessibilityIdentifier(Bedienkennung.drehTab("formate"))
         }
     }
 
@@ -107,7 +124,7 @@ struct FormatUebersicht: View {
                     Circle()
                         .inset(by: Mass.formatRingDicke / 2)
                         .trim(from: 0, to: CGFloat(aktiv.fuellung))
-                        .stroke(aktiv.farbe.wert, style: StrokeStyle(lineWidth: Mass.formatRingDicke, lineCap: .butt))
+                        .stroke(aktiv.farbe.wert, style: StrokeStyle(lineWidth: Mass.formatRingDicke, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     Text(aktiv.zahl)
                         .font(Schrift.zeilenTitel.font)
@@ -115,13 +132,7 @@ struct FormatUebersicht: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .padding(.horizontal, Mass.formatRingDicke)
-                }
-                .overlay(alignment: .top) {
-                    // Die feine Marke bei 12 Uhr: Hier beginnt der Ring.
-                    Capsule()
-                        .fill(Farbe.text.wert)
-                        .frame(width: Mass.verzugRing, height: Mass.formatRingDicke + Abstand.klein)
-                        .offset(y: -Abstand.winzig)
+                        .contentTransition(.numericText())
                 }
                 .frame(width: Mass.formatRing, height: Mass.formatRing)
                 Text(aktiv.name)
@@ -133,9 +144,6 @@ struct FormatUebersicht: View {
                 if let bildformat = aktiv.bildformat {
                     BildformatZeichen(bildformat: bildformat)
                 }
-                Capsule()
-                    .fill(aktiv.zuletztMarke == nil ? Color.clear : aktiv.farbe.wert)
-                    .frame(width: Mass.formatRing / 2, height: Mass.verzugRing * 2)
             }
             .frame(width: Mass.formatRingPlatz, alignment: .top)
             .frame(minHeight: Mass.tippMin, alignment: .top)
@@ -196,25 +204,20 @@ struct ZeitraumKopf: View {
 // MARK: - Wochenstreifen
 
 /// Die Woche als Streifen Mo–So: Zahl des Tags (heute mit Kreis), darunter ein Zeichen je Video (Regel im Kern: `TagesPunkte`: bis 4
-/// Videos in 2 × 2; ab 5 oben genau zwei und darunter allein „+N“; der gewählte Tag bis 3 × 3, ab 10 zwei Reihen mit drei und „+N“).
-/// Ein Video im Verzug zeigt weiter seinen Stand und trägt einen feinen roten Ring; der Tag trägt dazu eine kleine rote Marke an der
-/// Zahl (heute auch für einen älteren Verzug). Antippen wählt den Tag; trägt er die Marke, springt die Wahl zum Soll-Tag des Videos
-/// im Verzug. Unter dem Streifen steht einmal klein die Legende der fünf Stände und des Verzugs.
+/// Videos in 2 × 2; ab 5 oben genau zwei und darunter allein „+N“). Auch der gewählte Tag bleibt bei 2 × 2 (Auftrag D9): alle Zeichen
+/// stehen erst in der Liste des geöffneten Tags. Ein Video im Verzug ist ein roter Punkt; der Tag trägt dazu eine kleine rote Marke an
+/// der Zahl (heute auch für einen älteren Verzug). Antippen wählt den Tag; trägt er die Marke, springt die Wahl zum Soll-Tag des Videos
+/// im Verzug. Was die Zeichen bedeuten, steht im ⓘ-Pop-up der Seite, nicht hier.
 struct WochenStreifen: View {
     let woche: DrehUebersicht.Woche
     let gewaehlt: Kalendertag
     let waehle: (Kalendertag) -> Void
-    /// Die Legende unter dem Streifen (nur im Tab Dreh).
-    var mitLegende: Bool = false
 
     var body: some View {
-        VStack(spacing: Abstand.normal) {
-            HStack(spacing: 0) {
-                ForEach(woche.tage, id: \.tag) { feld in
-                    spalte(feld)
-                }
+        HStack(spacing: 0) {
+            ForEach(woche.tage, id: \.tag) { feld in
+                spalte(feld)
             }
-            if mitLegende { StaendeLegende() }
         }
         .dynamicTypeSize(...Werte.groessteSchriftLeiste)
     }
@@ -229,7 +232,7 @@ struct WochenStreifen: View {
                     .font(Schrift.beschriftung.font)
                     .foregroundStyle(Farbe.nebentext.wert)
                 zahl(feld)
-                TagesPunkteAnsicht(punkte: feld.punkte(gewaehlt: istGewaehlt), groesse: Mass.wochenPunkt)
+                TagesPunkteAnsicht(punkte: feld.punkte(), groesse: Mass.wochenPunkt)
                 Spacer(minLength: 0)
             }
             .padding(.top, Abstand.mittel)
@@ -268,36 +271,9 @@ struct WochenStreifen: View {
     }
 }
 
-// MARK: - Legende
+// MARK: - Verzug und Zeichen
 
-/// Die Legende der fünf Stände und des Verzugs, einmal, klein: Zeichen und Wort in einer Zeile (bricht um, wenn der Platz nicht reicht).
-/// Die Reihenfolge und die Wörter kommen aus dem Kern (`DrehUebersicht.legende`, `DrehZeichen.wort`, `DrehUebersicht.verzugWort`).
-struct StaendeLegende: View {
-    var body: some View {
-        FlowReihe(abstand: Abstand.mittel) {
-            ForEach(DrehUebersicht.legende, id: \.self) { zeichen in
-                eintrag(wort: zeichen.wort) { StandPunkt(zeichen: zeichen, groesse: Mass.wochenPunkt) }
-            }
-            eintrag(wort: DrehUebersicht.verzugWort) {
-                StandPunkt(zeichen: .geplant, verzug: true, groesse: Mass.wochenPunkt)
-            }
-        }
-        .accessibilityIdentifier(Bedienkennung.drehTab("legende"))
-    }
-
-    private func eintrag<Zeichen: View>(wort: String, @ViewBuilder zeichen: () -> Zeichen) -> some View {
-        HStack(spacing: Abstand.klein) {
-            zeichen()
-            Text(wort)
-                .font(Schrift.nebentext.font)
-                .foregroundStyle(Farbe.nebentext.wert)
-                .lineLimit(1)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// Die kleine rote Marke an der Zahl eines Tags, an dem ein Video im Verzug liegt (der Verzug ist ein Zusatz, kein Stand).
+/// Die kleine rote Marke an der Zahl eines Tags, an dem ein Video im Verzug liegt (Woche und Monat; das Video selbst trägt den roten Punkt).
 struct VerzugMarke: View {
     var body: some View {
         Circle()
@@ -307,8 +283,8 @@ struct VerzugMarke: View {
     }
 }
 
-/// Die Zeichen eines Tags in Reihen, wie sie der Kern verteilt (`TagesPunkte`): ein Zeichen je Video, ein Video im Verzug mit rotem
-/// Ring, verschobene Videos blass; ab 5 Videos steht „+N“ allein in der letzten Reihe. Der Baustein rechnet nichts.
+/// Die Zeichen eines Tags in Reihen, wie sie der Kern verteilt (`TagesPunkte`): ein Zeichen je Video (Verzug = roter Punkt),
+/// verschobene Videos blass; ab 5 Videos steht „+N“ allein in der letzten Reihe. Der Baustein rechnet nichts.
 struct TagesPunkteAnsicht: View {
     let punkte: DrehUebersicht.TagesPunkte
     let groesse: CGFloat
@@ -318,7 +294,7 @@ struct TagesPunkteAnsicht: View {
             ForEach(Array(punkte.reihen.enumerated()), id: \.offset) { _, reihe in
                 HStack(spacing: Abstand.winzig) {
                     ForEach(reihe, id: \.eintrag.video.id) { punkt in
-                        StandPunkt(zeichen: punkt.eintrag.zeichen, verzug: punkt.eintrag.imVerzug, groesse: groesse)
+                        StandPunkt(zeichen: punkt.eintrag.zeichen, groesse: groesse)
                             .opacity(punkt.istBlass ? Mass.blass : 1)
                     }
                 }
@@ -430,7 +406,7 @@ struct MonatsKalender: View {
                     .overlay(alignment: .topTrailing) {
                         if tag.fehlt > 0 { VerzugMarke().offset(x: Abstand.klein, y: Abstand.klein) }
                     }
-                TagesPunkteAnsicht(punkte: tag.punkte(gewaehlt: istGewaehlt), groesse: Mass.kleinPunkt)
+                TagesPunkteAnsicht(punkte: tag.punkte(), groesse: Mass.kleinPunkt)
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity)
@@ -492,8 +468,9 @@ struct MonatsKalender: View {
 
 // MARK: - Video am Tag
 
-/// Zeile eines Videos unter dem Streifen oder dem Kalender: Zeichen des Stands (bei Verzug mit rotem Ring), Titel, Folge-Kürzel in
-/// der Farbe des Formats, das Zeichen für das Bildformat, darunter der Satz („seit 10 Tagen im Verzug“). Antippen öffnet das Video.
+/// Zeile eines Videos in der Liste des geöffneten Tags: Zeichen des Stands (Verzug = roter Punkt), Titel, Folge-Kürzel in der Farbe
+/// des Formats, das Zeichen für das Bildformat, darunter das Wort des Stands oder der Satz „Seit 10 Tagen im Verzug“ (nur hier, nicht
+/// in der Hauptansicht). Antippen öffnet das Video.
 struct DrehVideoZeile: View {
     let eintrag: DrehEintrag
     let oeffne: () -> Void
@@ -502,7 +479,7 @@ struct DrehVideoZeile: View {
         Taste(haptik: .leicht, stil: .zeile, aktion: oeffne) {
             Zeile(
                 eintrag.video.titel,
-                vorne: { StandPunkt(zeichen: eintrag.zeichen, verzug: eintrag.imVerzug) },
+                vorne: { StandPunkt(zeichen: eintrag.zeichen) },
                 unten: {
                     HStack(spacing: Abstand.mittel) {
                         if let folge = eintrag.folge {

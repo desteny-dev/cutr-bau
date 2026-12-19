@@ -94,10 +94,55 @@ struct TaktReihe: View {
     let farbe: FormatFarbe
     /// Ohne Namen (`false`) zeigt die Reihe nur den Fortschritt: auf der Seite des Formats, wo der Name schon darüber steht.
     var mitName: Bool = true
+    /// Mit Kugeln (D9, Rhythmus): statt „2 / 3“ und Balken eine Reihe Kugeln, erledigt gefüllt, offen leer (`TaktZeile.kugeln`).
+    /// Hat der Kern keine Kugeln (Ziel 0 oder zu groß), bleibt es bei Zahl und Balken.
+    var mitKugeln: Bool = false
 
     var body: some View {
+        Group {
+            if mitKugeln, let kugeln = zeile.kugeln {
+                kugelReihe(kugeln)
+            } else {
+                zahlUndBalken
+            }
+        }
+        .padding(Abstand.rand)
+        .frame(maxWidth: .infinity, minHeight: Mass.zeileMin, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(mitName ? "\(zeile.name), Takt \(zeile.erledigt) von \(zeile.ziel)" : "Takt \(zeile.erledigt) von \(zeile.ziel)")
+    }
+
+    @ViewBuilder
+    private var titel: some View {
+        if mitName {
+            TitelBild(farbe: farbe, radius: Radius.vorschau)
+                .frame(width: Mass.taktBild)
+            Text(zeile.name)
+                .font(Schrift.zeilenTitel.font)
+                .foregroundStyle(Farbe.text.wert)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Name links, Kugeln rechts; passt es nicht in eine Zeile, stehen die Kugeln unter dem Namen.
+    private func kugelReihe(_ kugeln: [Bool]) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: Abstand.mittel) {
+                titel
+                Spacer(minLength: Abstand.mittel)
+                TaktKugeln(kugeln: kugeln, mehr: zeile.mehrAlsZiel, farbe: farbe)
+            }
+            VStack(alignment: .leading, spacing: Abstand.normal) {
+                HStack(alignment: .center, spacing: Abstand.mittel) { titel }
+                TaktKugeln(kugeln: kugeln, mehr: zeile.mehrAlsZiel, farbe: farbe)
+            }
+        }
+    }
+
+    private var zahlUndBalken: some View {
         let erreicht = zeile.erledigt >= zeile.ziel
-        VStack(alignment: .leading, spacing: Abstand.normal) {
+        return VStack(alignment: .leading, spacing: Abstand.normal) {
             HStack(alignment: .center, spacing: Abstand.mittel) {
                 if mitName {
                     TitelBild(farbe: farbe, radius: Radius.vorschau)
@@ -116,11 +161,44 @@ struct TaktReihe: View {
             }
             TaktBalken(zeile: zeile, farbe: farbe)
         }
-        .padding(Abstand.rand)
-        .frame(maxWidth: .infinity, minHeight: Mass.zeileMin, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(mitName ? "\(zeile.name), Takt \(zeile.erledigt) von \(zeile.ziel)" : "Takt \(zeile.erledigt) von \(zeile.ziel)")
     }
+}
+
+/// Kugeln des Takts (D9): eine je Video des Ziels, erledigt gefüllt in der Format-Farbe, offen als leerer Ring derselben Farbe.
+/// Über dem Ziel steht dahinter „+1“ im Akzent. Welche Kugel voll ist, sagt der Kern (`TaktZeile.kugeln`, `mehrAlsZiel`).
+struct TaktKugeln: View {
+    let kugeln: [Bool]
+    let mehr: Int
+    let farbe: FormatFarbe
+
+    var body: some View {
+        HStack(spacing: Abstand.mittel) {
+            ForEach(Array(kugeln.enumerated()), id: \.offset) { _, voll in
+                Group {
+                    if voll {
+                        Circle().fill(farbe.wert)
+                    } else {
+                        Circle().strokeBorder(farbe.wert, lineWidth: Mass.taktKugelRand)
+                    }
+                }
+                .frame(width: Mass.taktKugel, height: Mass.taktKugel)
+            }
+            if mehr > 0 {
+                Text("+" + String(mehr))
+                    .font(Schrift.zeilenTitel.font)
+                    .foregroundStyle(Farbe.akzent.wert)
+                    .fixedSize()
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+extension Mass {
+    /// Durchmesser einer Kugel im Takt (D9).
+    static let taktKugel: CGFloat = 16
+    /// Rand einer offenen Kugel.
+    static let taktKugelRand: CGFloat = 2
 }
 
 /// Säulen: eine je Tag, die höchste füllt die Höhe, „heute“ steht im Akzent, über jeder Säule ihr Wert (Kurz-Format),

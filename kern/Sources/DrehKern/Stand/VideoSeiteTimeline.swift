@@ -6,6 +6,33 @@ import Foundation
 // Die Zahl „Gedreht x von y“ kommt aus derselben Zählung (`SzenenZaehlung`) wie jede Szene der Timeline: Es gibt nur eine Quelle.
 // Die Regel „welche Szene wird gedreht“ bleibt in `VideoVerlauf.zuDrehendeTeile` (alle außer B-Roll).
 
+// Auftrag D9: Der Plan soll ohne Erklärung lesbar sein: was nacheinander kommt (Nummer und Zeit „0:08–0:20“), wie lang es ist
+// (Dauer und Länge im Vergleich zur längsten Szene) und wo man steht (gedreht · als Nächstes dran · offen · ohne Dreh).
+// Welche Szene „dran“ ist, steht nur hier: die erste Szene in der Reihenfolge des Plans, die gedreht wird und noch keinen
+// brauchbaren Take hat.
+
+/// Wo eine Szene steht (Auftrag D9).
+public enum VideoSeiteSzenenStand: String, Hashable, Sendable, CaseIterable {
+    /// Hat einen brauchbaren Take.
+    case gedreht
+    /// Die erste Szene in der Reihenfolge des Plans, die noch nicht gedreht ist: als Nächstes dran.
+    case dran
+    /// Wird gedreht, ist aber noch nicht dran.
+    case offen
+    /// Wird nicht vor der Kamera gedreht (B-Roll); zählt nicht in „Gedreht x von y“.
+    case ohneDreh
+
+    /// Das Wort zum Vorlesen und für die Marke an der Szene, die dran ist.
+    public var wort: String {
+        switch self {
+        case .gedreht: return "Gedreht"
+        case .dran: return "Als Nächstes"
+        case .offen: return "Noch offen"
+        case .ohneDreh: return "Ohne Dreh"
+        }
+    }
+}
+
 /// Ein Abschnitt (dritte Ebene) einer Szene in der Mini-Timeline.
 public struct VideoSeiteAbschnitt: Hashable, Sendable {
     public var id: String
@@ -28,8 +55,14 @@ public struct VideoSeiteSzene: Hashable, Sendable {
     public var bisMs: Int
     /// Dauer als Uhr-Text („0:12“).
     public var dauerText: String
+    /// Wo die Szene im Video liegt: „0:08–0:20“ (D9).
+    public var zeitText: String
     /// Anteil an der Länge des ganzen Videos, 0 bis 1 (die Anteile aller Szenen ergeben 1).
     public var anteil: Double
+    /// Länge im Vergleich zur längsten Szene des Plans, 0 bis 1 (die längste hat 1; D9: kleiner Balken neben der Dauer).
+    public var laengenAnteil: Double
+    /// Wo die Szene steht (D9): gedreht · dran · offen · ohne Dreh.
+    public var stand: VideoSeiteSzenenStand
     /// Ton 1–5 des Kapitels, zu dem die Szene gehört.
     public var farbe: Int
     /// Die Szene wird vor der Kamera gedreht und zählt in „Gedreht x von y“ (alle außer B-Roll).
@@ -82,6 +115,9 @@ public struct VideoSeiteTimeline: Hashable, Sendable {
     /// Alle Szenen in der Reihenfolge des Plans.
     public var szenen: [VideoSeiteSzene] { kapitel.flatMap(\.szenen) }
 
+    /// Die Szene, die als Nächstes dran ist; nil, wenn alles gedreht ist (D9).
+    public var naechste: VideoSeiteSzene? { szenen.first { $0.stand == .dran } }
+
     /// Mindestens eine Szene hat Abschnitte.
     public var hatAbschnitte: Bool { szenen.contains { !$0.abschnitte.isEmpty } }
 
@@ -99,6 +135,8 @@ public struct VideoSeiteTimeline: Hashable, Sendable {
         let teile = Dictionary(plan.alleTeile.map { ($0.id, $0) }, uniquingKeysWith: { erster, _ in erster })
         let gesamt = gliederung.gesamtMs
         let anzahlSzenen = gliederung.szenen.count
+        let laengste = gliederung.szenen.map(\.dauerMs).max() ?? 0
+        var dranVergeben = false
 
         func anteil(_ ms: Int, von ganz: Int, anzahl: Int) -> Double {
             if ganz > 0 { return Double(ms) / Double(ganz) }
@@ -117,6 +155,18 @@ public struct VideoSeiteTimeline: Hashable, Sendable {
                 let gedreht = zaehlt && bestand.teileMitBrauchbaremTake.contains(id)
                 if zaehlt { kapitelZuDrehen += 1 }
                 if gedreht { kapitelGedreht += 1 }
+                let stand: VideoSeiteSzenenStand
+                if !zaehlt {
+                    stand = .ohneDreh
+                } else if gedreht {
+                    stand = .gedreht
+                } else if !dranVergeben {
+                    stand = .dran
+                    dranVergeben = true
+                } else {
+                    stand = .offen
+                }
+                let laengenAnteil = laengste > 0 ? Double(knoten.dauerMs) / Double(laengste) : 1
                 var abschnitte: [VideoSeiteAbschnitt] = []
                 for unter in szenenEintrag.abschnitte {
                     abschnitte.append(
@@ -128,7 +178,9 @@ public struct VideoSeiteTimeline: Hashable, Sendable {
                     VideoSeiteSzene(
                         id: id, name: knoten.name, nummer: knoten.nummer, vonMs: knoten.vonMs, bisMs: knoten.bisMs,
                         dauerText: DauerText.uhr(ms: knoten.dauerMs),
+                        zeitText: DauerText.uhr(ms: knoten.vonMs) + "–" + DauerText.uhr(ms: knoten.bisMs),
                         anteil: anteil(knoten.dauerMs, von: gesamt, anzahl: anzahlSzenen),
+                        laengenAnteil: laengenAnteil, stand: stand,
                         farbe: knoten.farbe, zaehlt: zaehlt, gedreht: gedreht,
                         liedtext: teile[id].flatMap { liedtext($0) }, abschnitte: abschnitte))
             }

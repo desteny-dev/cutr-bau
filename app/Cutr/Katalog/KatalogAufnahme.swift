@@ -3,6 +3,8 @@ import DrehKern
 
 /// Katalog-Einträge der Aufnahme-Seite (Auftrag D6, Punkt 8; D8, Punkt 7): die Seite „wie DaVinci mitten im Dreh“ mit den drei Bereichen
 /// Kameras, Timeline und Text – je einer groß –, dazu das Pop-up zum Take, die Wiedergabe, das Kamera-Menü „A ▾“ und die Probe-Seite.
+/// D9: Der Kopf (Kapitel · Szene · Abschnitt · Take) steht als Kopf der Timeline unter dem Video, der Knopf „A ▾“ in der Ecke der
+/// Kamera-Box, das „!“ auf der Ecke der Buchstaben-Pille; im Menü schaltet Antippen eine Kamera an/ab (Eintrag mit nur B + C).
 /// Es gibt im Katalog keine Kamera: Das Bild ist der Platzhalter. Alle Werte (Zeilen, Knöpfe, Warnungen, Info-Texte, Timeline,
 /// Durchlauf) baut der Kern aus erfundenen Beispiel-Werten; hier steht keine Regel.
 enum KatalogAufnahme {
@@ -16,10 +18,10 @@ enum KatalogAufnahme {
     @MainActor
     private static var seite: [KatalogEintrag] {
         [
-            eintrag("aufnahme_vor", zustand: "Vor dem Take, so wie man sie normal sieht: Kameras groß, Timeline und Text klein, oben links „Kapitel 1 · Szene 1 · Abschnitt 1 · Take 2“, oben rechts „A ▾“, über dem Start die Pille „Alles am Stück“") {
+            eintrag("aufnahme_vor", zustand: "Vor dem Take, so wie man sie normal sieht: Kameras groß mit „A ▾“ oben rechts in der Ecke der Kamera-Box, darunter die Timeline mit ihrem Kopf „Kapitel · Szene · Abschnitt · Take 2“ fett auf der Farbe des Abschnitts, Text klein mit weichen Kanten, über dem Start die Pille „Alles am Stück“") {
                 AufnahmeSeite(daten: daten(.vor, start: AufnahmeStart(zeigerMs: 4_000), takeNummer: 2))
             },
-            eintrag("aufnahme_klein", zustand: "Alles klein, während des Takes: dünne Pillen je Ebene mit Zeiger, der Text mit der aktuellen Zeile groß und den Nachbarn klein und grau; drei Kameras als 2 + 1, B mit „!“") {
+            eintrag("aufnahme_klein", zustand: "Alles klein, während des Takes: Kopf der Timeline und Zeit in einer Zeile, dünne Pillen je Ebene mit Zeiger, der Text mit der aktuellen Zeile groß und den Nachbarn klein und grau; drei Kameras als 2 + 1, B mit „!“ auf der Ecke der Buchstaben-Pille, „Alle ▾“ mit „!“ in der Ecke der Kamera-Box") {
                 AufnahmeSeite(
                     daten: daten(
                         .waehrend, start: AufnahmeStart(gross: .kameras, zeigerMs: elonZweiterSatzMs(), kameras: [.a, .b, .c]),
@@ -46,14 +48,20 @@ enum KatalogAufnahme {
                         .vor, start: AufnahmeStart(gross: .kameras, zeigerMs: elonZweiterSatzMs(), zurueckgescrollt: true),
                         takeNummer: 2))
             },
-            eintrag("aufnahme_text_gross", zustand: "Text groß, während des Takes: mehr Zeilen, die aktuelle deutlich größer, Zeitstempel dezent, ferne Zeilen blenden aus") {
+            eintrag("aufnahme_text_gross", zustand: "Text groß, während des Takes: mehr Zeilen, die aktuelle (Fokus) deutlich größer, links so viel Abstand wie rechts, die Zeit dezent rechts neben jeder Zeile, oben und unten weiche Kanten, ferne Zeilen blenden aus") {
                 AufnahmeSeite(
                     daten: daten(.waehrend, start: AufnahmeStart(gross: .text, zeigerMs: elonZweiterSatzMs()), takeNummer: 2))
             },
-            eintrag("aufnahme_kamera_menue", zustand: "Menü „A ▾“: Kamera wählen mit Vorschau, Anzeige A · A + B · Alle, Kamera-Daten (Akku, Speicher, Wärme, Verbindung) und die Bildhilfen Schärfe, Zebra, Gitter; Gitter ist an") {
+            eintrag("aufnahme_kamera_menue", zustand: "Menü „A ▾“: Kameras mit Vorschau, antippen = an/ab (A im Bild mit Haken), Kamera-Daten als Raster Akku · Speicher · Temperatur · Verbindung (B mit „!“ am Akku, kein Satz „Akku knapp“) und die Bildhilfen Schärfe, Zebra, Gitter; Gitter ist an") {
                 AufnahmeSeite(
                     daten: daten(
                         .vor, start: AufnahmeStart(zeigerMs: 4_000, kameraMenueOffen: true, bildHilfen: [.gitter]),
+                        takeNummer: 2))
+            },
+            eintrag("aufnahme_kamera_menue_bc", zustand: "Menü „A ▾“ nach dem Antippen von A, B und C: nur B + C im Bild (Haken und Rahmen), A ohne; hinter dem Menü zeigt die Kamera-Box B und C") {
+                AufnahmeSeite(
+                    daten: daten(
+                        .vor, start: AufnahmeStart(zeigerMs: 4_000, kameras: [.b, .c], kameraMenueOffen: true),
                         takeNummer: 2))
             },
         ]
@@ -79,7 +87,7 @@ enum KatalogAufnahme {
         "Zum Schluss gibt es eine kleine Aufgabe.",
     ]
 
-    /// Drei Kameras: A ist die Regie, B hat einen schwachen Akku (ein „!“ am Punkt und am Info-Knopf), C ist warm.
+    /// Drei Kameras: A ist die Regie, B hat einen schwachen Akku (ein „!“ auf der Ecke ihrer Pille, am Menü-Knopf und am Akku), C ist warm.
     private static func geraete() -> [AufnahmeGeraet] {
         let regie = geraetZustand(akku: 82, laedt: true, freiGB: 90, hitze: .normal)
         let nah = geraetZustand(akku: 14, laedt: false, freiGB: 41, hitze: .normal)

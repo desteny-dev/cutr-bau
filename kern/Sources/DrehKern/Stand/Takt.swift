@@ -25,6 +25,20 @@ public struct TaktZeile: Hashable, Sendable {
 
     /// Text wie auf Start: „2 / 3“.
     public var text: String { "\(erledigt) / \(ziel)" }
+
+    /// Höchstens so viele Kugeln zeigt eine Zeile; bei größerem Ziel bleibt es bei Text und Balken (Auftrag D9).
+    public static let hoechstensKugeln = 10
+
+    /// Die Kugeln der Zeile (Auftrag D9: statt „2 von 3“): eine je Video des Ziels, in Reihenfolge;
+    /// true = erledigt (gefüllt), false = offen (leer). nil, wenn das Ziel 0 ist oder mehr als `hoechstensKugeln`.
+    public var kugeln: [Bool]? {
+        guard ziel > 0, ziel <= Self.hoechstensKugeln else { return nil }
+        let voll = min(max(erledigt, 0), ziel)
+        return (0..<ziel).map { $0 < voll }
+    }
+
+    /// Erledigte Videos über dem Ziel („+1“ hinter den Kugeln); 0, wenn das Ziel nicht überschritten ist.
+    public var mehrAlsZiel: Int { max(0, erledigt - max(ziel, 0)) }
 }
 
 /// Der Takt: je Format, wie viele Videos im laufenden Zeitraum online gegangen sind.

@@ -1,7 +1,7 @@
 import SwiftUI
 import DrehKern
 
-// Die Bausteine der Aufnahme-Seite (Auftrag D6, Punkt 8; D8, Punkt 7): Kopfzeile mit dem Kamera-Menü „A ▾“, Songtext, Glas-Knöpfe.
+// Die Bausteine der Aufnahme-Seite (Auftrag D6, Punkt 8; D8, Punkt 7; D9): Kopfzeile, Kamera-Menü-Knopf „A ▾“, Songtext, Glas-Knöpfe.
 // Die Seite (`AufnahmeSeite`) und die Probe-Seite setzen sich aus denselben Teilen zusammen. Die Seite rechnet nichts: Zustand,
 // Zeilen, Knöpfe, Warnungen, Timeline und Auswahl kommen aus dem Kern (`AufnahmeAnsicht`, `AufnahmeTimelineBau`,
 // `AufnahmeAuswahl`). Farben und Schriften nur aus `Werte.swift`; alles liegt auf Schwarz oder auf Glas, Akzente sind weiß.
@@ -13,7 +13,7 @@ extension Mass {
     static let aufnahmePunkt: CGFloat = 32
     /// Der rote Punkt vor der laufenden Zeit.
     static let aufnahmeRec: CGFloat = 10
-    /// Das „!“ am Kamera-Bild und am Menü-Knopf „A ▾“.
+    /// Das „!“ am Kamera-Bild und am Menü-Knopf „A ▾“. Ab dieser Größe zeigt `StandPunkt` das „!“ (`Mass.standPunktMitZeichen`).
     static let aufnahmeWarnZeichen: CGFloat = 16
     /// So breit ist die Figur im Platzhalter-Bild.
     static let aufnahmeFigur: CGFloat = 160
@@ -23,8 +23,6 @@ extension Mass {
     static let aufnahmeInfoHoehe: CGFloat = 560
     /// Timeline: der Zeiger, der senkrecht durch alle Ebenen läuft.
     static let zeigerBreite: CGFloat = 2
-    /// Text: die Spalte der Zeitstempel.
-    static let zeitSpalte: CGFloat = 52
 }
 
 // MARK: - Was die Seite zeigt
@@ -48,7 +46,7 @@ struct AufnahmeStart {
     /// Welche Kameras gezeigt werden; nil = die Kamera, deren Bild gewählt ist.
     var kameras: [KameraBuchstabe]?
     var zoom = 1
-    /// Das Menü „A ▾“ (Kameras, Anzeige, Kamera-Daten, Bildhilfen) ist offen.
+    /// Das Menü „A ▾“ (Kameras an/ab, Kamera-Daten, Bildhilfen) ist offen.
     var kameraMenueOffen = false
     /// Das Pop-up zum Take (Von–bis, mehr Zeit, Fixieren) ist offen.
     var takesOffen = false
@@ -174,40 +172,23 @@ struct AufnahmeBildPlatzhalter: View {
 
 // MARK: - Kopfzeile
 
-/// Oben: links „Kapitel · Szene · Abschnitt · Take“ auf Glas, dann die laufende Zeit mit rotem Punkt und das Kamera-Menü „A ▾“
-/// (mit „!“, wenn eine Kamera warnt). Das Wort im Knopf kommt vom Kern (`AufnahmeKameraAnzeige.wahlText`).
+/// Oben: die laufende Zeit mit rotem Punkt und, während des Takes, „Merken“. Der Titel (Kapitel · Szene · Abschnitt · Take) steht
+/// seit D9 als Kopf der Timeline unter dem Video, der Kamera-Menü-Knopf in der Ecke der Kamera-Box (`AufnahmeKameraMenueKnopf`).
 struct AufnahmeKopfzeile: View {
-    let titel: String
     let ansicht: AufnahmeAnsicht
-    /// „A“, „A + B“, „Alle“.
-    let kameraText: String
-    @Binding var menueOffen: Bool
     let merken: (() -> Void)?
+
+    /// Ohne Zeit und ohne „Merken“ gibt es keine Kopfzeile (kein leerer Streifen).
+    var istLeer: Bool { ansicht.zeitText == nil && merken == nil }
 
     var body: some View {
         HStack(spacing: Abstand.mittel) {
-            if !titel.isEmpty {
-                kopf
-            }
             Spacer(minLength: Abstand.mittel)
             zeit
             if let merken {
                 merkenKnopf(merken)
             }
-            kameraMenue
         }
-    }
-
-    private var kopf: some View {
-        Text(titel)
-            .font(Schrift.beschriftung.font)
-            .foregroundStyle(Farbe.text.wert)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .padding(.horizontal, Abstand.normal)
-            .padding(.vertical, Abstand.mittel)
-            .glassEffect(.regular, in: .capsule)
-            .accessibilityIdentifier(Bedienkennung.aufnahme("kopf"))
     }
 
     @ViewBuilder
@@ -245,10 +226,21 @@ struct AufnahmeKopfzeile: View {
         .accessibilityLabel("Merken")
         .accessibilityIdentifier(Bedienkennung.probeMerken)
     }
+}
 
-    private var kameraMenue: some View {
+// MARK: - Kamera-Menü-Knopf
+
+/// Der Knopf „A ▾“ oben rechts in der Ecke der Kamera-Box (D9): öffnet das Kamera-Menü. Warnt eine Kamera, sitzt das „!“ auf
+/// seiner Ecke. Das Wort im Knopf kommt vom Kern (`AufnahmeKameraAnzeige.wahlText`).
+struct AufnahmeKameraMenueKnopf: View {
+    /// „A“, „A + B“, „Alle“.
+    let kameraText: String
+    let hatWarnung: Bool
+    @Binding var offen: Bool
+
+    var body: some View {
         Taste(haptik: .leicht, aktion: {
-            Bewegung.mit(.ueberlagerung) { menueOffen.toggle() }
+            Bewegung.mit(.ueberlagerung) { offen.toggle() }
         }) {
             HStack(spacing: Abstand.klein) {
                 Text(kameraText)
@@ -258,7 +250,7 @@ struct AufnahmeKopfzeile: View {
                 Image(systemName: "chevron.down")
                     .font(Schrift.nebentext.font)
                     .foregroundStyle(Farbe.text.wert)
-                    .rotationEffect(.degrees(menueOffen ? Bewegung.pfeilDrehung : 0))
+                    .rotationEffect(.degrees(offen ? Bewegung.pfeilDrehung : 0))
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, Abstand.normal)
@@ -267,13 +259,21 @@ struct AufnahmeKopfzeile: View {
         }
         .glassEffect(.regular.interactive(), in: .capsule)
         .overlay(alignment: .topTrailing) {
-            if ansicht.hatWarnung {
-                StandPunkt(.verzug, groesse: Mass.aufnahmeWarnZeichen)
-                    .allowsHitTesting(false)
+            if hatWarnung {
+                AufnahmeEckWarnung()
             }
         }
-        .accessibilityLabel(ansicht.hatWarnung ? "Kameras \(kameraText), mit Warnung" : "Kameras \(kameraText)")
+        .accessibilityLabel(hatWarnung ? "Kameras \(kameraText), mit Warnung" : "Kameras \(kameraText)")
         .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_menue"))
+    }
+}
+
+/// Das „!“ auf der Ecke einer Pille (Buchstaben-Pille im Kamerabild, Kamera-Menü-Knopf): halb über dem Rand, fängt keine Tipps ab.
+struct AufnahmeEckWarnung: View {
+    var body: some View {
+        StandPunkt(.verzug, groesse: Mass.aufnahmeWarnZeichen)
+            .offset(x: Abstand.klein, y: -Abstand.klein)
+            .allowsHitTesting(false)
     }
 }
 

@@ -39,10 +39,17 @@ struct AufnahmeStellenKlein: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Abstand.mittel) {
-            Text("\(timeline.zeigerText) / \(timeline.gesamtText)")
-                .font(Schrift.beschriftung.font.monospacedDigit())
-                .foregroundStyle(Farbe.text.wert)
-                .accessibilityIdentifier(Bedienkennung.aufnahme("timeline_zeit"))
+            // Der Kopf der Timeline (D9) und rechts die Zeit, in einer Zeile: Der kleine Bereich wird nicht höher.
+            HStack(alignment: .firstTextBaseline, spacing: Abstand.mittel) {
+                AufnahmeTimelineKopf(timeline: timeline)
+                Spacer(minLength: Abstand.mittel)
+                Text("\(timeline.zeigerText) / \(timeline.gesamtText)")
+                    .font(Schrift.beschriftung.font.monospacedDigit())
+                    .foregroundStyle(Farbe.text.wert)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .accessibilityIdentifier(Bedienkennung.aufnahme("timeline_zeit"))
+            }
             VStack(alignment: .leading, spacing: Abstand.klein) {
                 ForEach(Array(timeline.ebenen.enumerated()), id: \.offset) { _, ebene in
                     zeile(ebene)
@@ -81,6 +88,46 @@ struct AufnahmeStellenKlein: View {
     }
 }
 
+// MARK: - Kopf
+
+/// Der Kopf der Timeline (D9): „Kapitel 1 · Szene 2 · Abschnitt 1 · Take 3“ fett, auf einer Kapsel in der Farbe der Stelle am Zeiger
+/// (die Füllung der Pillen, `KapitelFarbe.fuellung`, darauf Text in der Textfarbe ≥ 4,5 : 1). Er steht unter dem Video, oben in der
+/// Timeline; ohne Plan (die Probe) über dem Text, dann in der neutralen Füllung. Text und Ton kommen vom Kern.
+struct AufnahmeTimelineKopf: View {
+    let text: String
+    /// Der Ton der Stelle (`AufnahmeStellenTimeline.kopfFarbe`); nil = neutrale Füllung.
+    let ton: Int?
+
+    init(text: String, ton: Int?) {
+        self.text = text
+        self.ton = ton
+    }
+
+    init(timeline: AufnahmeStellenTimeline) {
+        self.init(text: timeline.kopf, ton: timeline.kopfFarbe)
+    }
+
+    var body: some View {
+        if !text.isEmpty {
+            Text(text)
+                .font(Schrift.abschnitt.font)
+                .foregroundStyle(Farbe.text.wert)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, Abstand.normal)
+                .padding(.vertical, Abstand.winzig)
+                .background(fuellung, in: Capsule())
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier(Bedienkennung.aufnahme("timeline_kopf"))
+        }
+    }
+
+    private var fuellung: Color {
+        if let ton { return KapitelFarbe.fuellung(ton) }
+        return Farbe.fuellung.wert
+    }
+}
+
 // MARK: - Groß
 
 /// Die große Timeline: große Pillen mit Namen; der Zeiger lässt sich ziehen; Zoom 1×, 2×, 4×.
@@ -98,6 +145,8 @@ struct AufnahmeStellenGross: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Abstand.mittel) {
+            // Der Kopf der Timeline (D9): über Zeit und Zoom.
+            AufnahmeTimelineKopf(timeline: timeline)
             HStack(spacing: Abstand.mittel) {
                 Text("\(timeline.zeigerText) / \(timeline.gesamtText)")
                     .font(Schrift.beschriftung.font.monospacedDigit())

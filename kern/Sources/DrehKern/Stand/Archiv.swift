@@ -24,6 +24,12 @@ public enum ArchivArt: String, CaseIterable, Sendable {
         case .sounds: return "Art"
         }
     }
+
+    /// Platzhalter der Suchleiste: „In Clips suchen“ (D9: Die Suche sucht im gewählten Bereich).
+    public var suchHinweis: String { "In " + titel + " suchen" }
+
+    /// D9: Nur Clips haben einen Filter neben den Ordnern, den Ort. Videos (Ordner = Format) und Sounds (Ordner = Art) nicht.
+    public var hatOrtFilter: Bool { self == .clips }
 }
 
 /// Eine Kachel im Archiv.
@@ -156,6 +162,82 @@ public enum Archiv {
         case 1: return "1 " + einzahl
         default: return String(anzahl) + " " + mehrzahl
         }
+    }
+
+    // MARK: - Suche und Ort-Filter (Auftrag D9)
+
+    /// Die Wörter des Suchtexts: an Leerzeichen getrennt, ohne leere Stücke.
+    public static func suchWoerter(_ text: String) -> [String] {
+        text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).map(String.init)
+    }
+
+    /// Ob der Text eine Suche ist (mindestens ein Wort). Leerer Text oder nur Leerzeichen: keine Suche, die Ordner bleiben.
+    public static func sucht(_ text: String) -> Bool {
+        !suchWoerter(text).isEmpty
+    }
+
+    /// Die Suchregel: Jedes Wort des Texts muss im Titel, in der Gruppe (Format, Ort, Art) oder in der Tätigkeit vorkommen,
+    /// ohne Rücksicht auf Groß/klein und Akzente („sagen“ findet „Sägen“). Leerer Text: alle. Die Reihenfolge bleibt.
+    public static func suchen(_ eintraege: [ArchivEintrag], text: String) -> [ArchivEintrag] {
+        let woerter = suchWoerter(text).map(gefaltet)
+        if woerter.isEmpty { return eintraege }
+        return eintraege.filter { eintrag in
+            let heuhaufen = gefaltet([eintrag.titel, eintrag.gruppe, eintrag.taetigkeit ?? ""].joined(separator: " "))
+            return woerter.allSatisfy { heuhaufen.contains($0) }
+        }
+    }
+
+    /// Die Treffer der Suche im gewählten Bereich als flache Liste, neueste zuerst. `ort` (nur Clips): nur Clips dieses Orts.
+    public static func treffer(
+        art: ArchivArt, text: String, ort: String? = nil, eintraege: [ArchivEintrag]
+    ) -> [ArchivEintrag] {
+        sortiert(suchen(nurArt(art, ort: ort, eintraege: eintraege), text: text))
+    }
+
+    /// Die Einträge der Art; bei Clips mit gewähltem Ort nur die dieses Orts (der Ort-Filter wirkt auf Ordner und Inhalt).
+    /// Bei Videos und Sounds gilt `ort` nicht.
+    public static func nurArt(_ art: ArchivArt, ort: String?, eintraege: [ArchivEintrag]) -> [ArchivEintrag] {
+        let vonArt = eintraege.filter { $0.art == art }
+        guard art.hatOrtFilter, let ort else { return vonArt }
+        return filtern(vonArt, gruppe: ort)
+    }
+
+    /// Die Orte, nach denen der Ort-Filter filtert (nur Clips), nach Namen geordnet, mit der Zahl der Clips. Sonst leer.
+    public static func orte(art: ArchivArt, eintraege: [ArchivEintrag]) -> [ArchivFilterWert] {
+        guard art.hatOrtFilter else { return [] }
+        return gruppen(eintraege.filter { $0.art == art }).sorted { links, rechts in
+            let l = links.name.lowercased()
+            let r = rechts.name.lowercased()
+            if l != r { return l < r }
+            return links.name < rechts.name
+        }
+    }
+
+    /// Der Ort, der wirklich gilt: nil, wenn es ihn (nicht mehr) gibt oder die Art keinen Ort-Filter hat.
+    public static func gueltigerOrt(_ ort: String?, art: ArchivArt, eintraege: [ArchivEintrag]) -> String? {
+        guard let ort else { return nil }
+        return orte(art: art, eintraege: eintraege).contains { $0.name == ort } ? ort : nil
+    }
+
+    /// Was der Knopf des Ort-Filters zeigt: „Alle Orte“ oder der gewählte Ort.
+    public static func ortFilterText(_ ort: String?) -> String {
+        ort ?? alleOrte
+    }
+
+    /// Erster Eintrag der Ort-Liste.
+    public static let alleOrte = "Alle Orte"
+
+    /// Die Zahl über den Treffern der Suche: „Kein Treffer“, sonst wie überall („1 Clip“, „3 Clips“).
+    public static func trefferText(art: ArchivArt, anzahl: Int) -> String {
+        anzahl == 0 ? keinTreffer : anzahlText(art: art, anzahl: anzahl)
+    }
+
+    /// Was über einer Suche ohne Treffer steht.
+    public static let keinTreffer = "Kein Treffer"
+
+    /// Klein und ohne Akzente, für den Vergleich in der Suche.
+    static func gefaltet(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     }
 
     private static func werte(_ namen: [String]) -> [ArchivFilterWert] {

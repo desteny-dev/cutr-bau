@@ -11,6 +11,9 @@ enum KatalogVideoSeite {
             eintrag("video_seite_geplant", seite: "Video-Seite", zustand: "geplant, Video im Querformat: Bild breit, nichts abgehakt außer Geplant", modus: .dunkel) {
                 Geruest(ort: .videos, pfad: [.video(geplantesVideo(quer: true))])
             },
+            eintrag("video_seite_plan_teils", seite: "Video-Seite", zustand: "im Dreh: Plan als Liste, gedreht ✓, als Nächstes gerahmt, offen", modus: .dunkel) {
+                Geruest(ort: .videos, pfad: [.video(teilsGedrehtesVideo())])
+            },
             eintrag("video_seite_geplant_hoch", seite: "Video-Seite", zustand: "geplant, Short im Hochformat: Bild schmal neben dem Titel", modus: .dunkel) {
                 Geruest(ort: .videos, pfad: [.video(geplantesVideo(quer: false))])
             },
@@ -52,6 +55,18 @@ enum KatalogVideoSeite {
                 && ($0.art.bildformat.seitenverhaeltnis > 1) == quer
         }
         return (treffer ?? zustand.videos.first)?.id ?? Kennung()
+    }
+
+    /// Ein Video mit Plan, von dem schon Szenen gedreht sind (D9: der Plan zeigt gedreht · als Nächstes · offen);
+    /// gibt es keins, das geplante Video im Querformat.
+    @MainActor
+    private static func teilsGedrehtesVideo() -> Kennung {
+        let zustand = AppZustand.beispiel()
+        let treffer = zustand.videos.first { video in
+            guard let timeline = zustand.videoSeiteInhalt(von: video).timeline else { return false }
+            return timeline.zaehlung.gedreht > 0 && timeline.naechste != nil
+        }
+        return treffer?.id ?? geplantesVideo(quer: true)
     }
 
     /// Das erste Video der Beispiel-Daten, dessen Karte diese Art ist (Regel im Kern: `VideoSeiteInhalt.kartenArt`);

@@ -18,6 +18,8 @@ struct Karte<Inhalt: View>: View {
     let rund: RundZiel?
     let rechts: AnyView?
     let ecke: RundZiel?
+    /// Titel so groß wie die Titel der Zahlen („Follower“, „Aufrufe“) statt der kleinen Beschriftung (D9: „Rhythmus“).
+    let titelGross: Bool
     let inhalt: Inhalt
 
     /// - Parameters:
@@ -27,6 +29,7 @@ struct Karte<Inhalt: View>: View {
     ///   - rund: ein runder Knopf rechts (z. B. „Verlauf“); statt des Verweises.
     ///   - rechts: etwas Eigenes rechts (z. B. der Schalter Liste · Raster); statt des Verweises.
     ///   - ecke: ein runder Glas-Knopf oben rechts, sauber im Inneren der Karte (z. B. „Verlauf“).
+    ///   - titelGross: der Titel in der Schrift der Zahlen-Titel (Zeilentitel, Text-Farbe) statt klein (Auftrag D9).
     init(
         _ titel: String? = nil,
         verweis: String? = nil,
@@ -35,6 +38,7 @@ struct Karte<Inhalt: View>: View {
         rund: RundZiel? = nil,
         rechts: AnyView? = nil,
         ecke: RundZiel? = nil,
+        titelGross: Bool = false,
         @ViewBuilder inhalt: () -> Inhalt
     ) {
         self.titel = titel
@@ -44,6 +48,7 @@ struct Karte<Inhalt: View>: View {
         self.rund = rund
         self.rechts = rechts
         self.ecke = ecke
+        self.titelGross = titelGross
         self.inhalt = inhalt()
     }
 
@@ -54,7 +59,8 @@ struct Karte<Inhalt: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let titel {
-                KartenKopf(titel: titel, verweis: verweis, aktion: aktion, plus: plus, rund: rund, rechts: rechts)
+                KartenKopf(
+                    titel: titel, verweis: verweis, aktion: aktion, plus: plus, rund: rund, rechts: rechts, gross: titelGross)
             }
             MitTrennlinien {
                 inhalt
@@ -86,12 +92,14 @@ struct KartenKopf: View {
     let plus: PlusZiel?
     let rund: RundZiel?
     let rechts: AnyView?
+    /// Titel in der Schrift der Zahlen-Titel (D9), sonst die kleine Beschriftung.
+    var gross: Bool = false
 
     var body: some View {
         HStack(spacing: Abstand.mittel) {
             Text(titel)
-                .font(Schrift.beschriftung.font)
-                .foregroundStyle(Farbe.nebentext.wert)
+                .font(gross ? Schrift.zeilenTitel.font : Schrift.beschriftung.font)
+                .foregroundStyle(gross ? Farbe.text.wert : Farbe.nebentext.wert)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: Abstand.mittel)

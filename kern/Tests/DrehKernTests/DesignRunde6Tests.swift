@@ -54,23 +54,23 @@ struct DesignRunde6Tests {
 
     // MARK: Zeichen und Verzug
 
-    @Test("Zeichen: online = online, teils gedreht = im Dreh, gedreht oder übergeben = im Schnitt, sonst geplant; ein vorbeier Termin ändert den Stand nicht")
+    @Test("Zeichen (D9): online = online, begonnen = in Bearbeitung, sonst geplant; ein vorbeier Termin macht nur ein nicht begonnenes Video zum Verzug")
     func zeichen() {
         let gestern = Self.heute.plus(tage: -1)
         let morgen = Self.heute.plus(tage: 1)
         #expect(DrehUebersicht.zeichen(stand: .online, termin: gestern, heute: Self.heute) == .online)
-        #expect(DrehUebersicht.zeichen(stand: .geplant, termin: gestern, heute: Self.heute) == .geplant)
-        #expect(DrehUebersicht.zeichen(stand: .gedreht, termin: gestern, heute: Self.heute) == .imSchnitt)
+        #expect(DrehUebersicht.zeichen(stand: .geplant, termin: gestern, heute: Self.heute) == .verzug)
+        #expect(DrehUebersicht.zeichen(stand: .gedreht, termin: gestern, heute: Self.heute) == .inBearbeitung)
         #expect(DrehUebersicht.imVerzug(stand: .geplant, termin: gestern, heute: Self.heute))
-        #expect(DrehUebersicht.imVerzug(stand: .gedreht, termin: gestern, heute: Self.heute))
+        #expect(!DrehUebersicht.imVerzug(stand: .gedreht, termin: gestern, heute: Self.heute))
         #expect(!DrehUebersicht.imVerzug(stand: .online, termin: gestern, heute: Self.heute))
         #expect(!DrehUebersicht.imVerzug(stand: .geplant, termin: Self.heute, heute: Self.heute))
         #expect(!DrehUebersicht.imVerzug(stand: .geplant, termin: nil, heute: Self.heute))
         #expect(DrehUebersicht.zeichen(stand: .geplant, termin: Self.heute, heute: Self.heute) == .geplant)
         #expect(DrehUebersicht.zeichen(stand: .geplant, termin: morgen, heute: Self.heute) == .geplant)
-        #expect(DrehUebersicht.zeichen(stand: .teilsGedreht, termin: morgen, heute: Self.heute) == .imDreh)
-        #expect(DrehUebersicht.zeichen(stand: .gedreht, termin: nil, heute: Self.heute) == .imSchnitt)
-        #expect(DrehUebersicht.zeichen(stand: .imSchnitt, termin: morgen, heute: Self.heute) == .imSchnitt)
+        #expect(DrehUebersicht.zeichen(stand: .teilsGedreht, termin: morgen, heute: Self.heute) == .inBearbeitung)
+        #expect(DrehUebersicht.zeichen(stand: .gedreht, termin: nil, heute: Self.heute) == .inBearbeitung)
+        #expect(DrehUebersicht.zeichen(stand: .imSchnitt, termin: morgen, heute: Self.heute) == .inBearbeitung)
         #expect(DrehUebersicht.zeichen(stand: .idee, termin: nil, heute: Self.heute) == .geplant)
     }
 
@@ -79,8 +79,8 @@ struct DesignRunde6Tests {
         let video = K.video("Alt", termin: "2026-11-30")
         let eintrag = try #require(Self.eintraege([video]).first)
         #expect(eintrag.imVerzug)
-        #expect(eintrag.zeichen == .geplant)
-        #expect(eintrag.untertext == "Geplant · seit 10 Tagen im Verzug")
+        #expect(eintrag.zeichen == .verzug)
+        #expect(eintrag.untertext == "Seit 10 Tagen im Verzug")
         #expect(eintrag.verzugTage == Self.heute.tagNummer - K.tag("2026-11-30").tagNummer)
         #expect(eintrag.verzugSatz == DrehUebersicht.verzugText(tage: eintrag.verzugTage))
         #expect(eintrag.verzugSatz == "seit 10 Tagen im Verzug")
@@ -188,9 +188,10 @@ struct DesignRunde6Tests {
     @Test("Untertext: Verzug-Satz oder Wort des Zeichens; ein verschobenes Video trägt dazu „geplant für“ mit dem ursprünglichen Tag")
     func untertext() throws {
         let verzug = try #require(Self.eintraege([K.video("Alt", termin: "2026-11-30")]).first)
-        // Seit D8 ist der Verzug ein Zusatz zum Stand, kein eigener Stand: „Geplant · seit 10 Tagen im Verzug“.
+        // Seit D9 ist der Verzug ein eigenes Zeichen (nur ohne Beginn); die Zeile nennt nur den Satz: „Seit 10 Tagen im Verzug“.
         let satz = try #require(verzug.verzugSatz)
-        #expect(verzug.untertext == verzug.zeichen.wort + " · " + satz)
+        #expect(verzug.zeichen == .verzug)
+        #expect(verzug.untertext == "S" + satz.dropFirst())
         let geplant = try #require(Self.eintraege([K.video("Neu", termin: "2026-12-12")]).first)
         #expect(geplant.untertext == geplant.zeichen.wort)
         let verschoben = try #require(Self.eintraege([

@@ -127,7 +127,6 @@ struct AufnahmeSeite: View {
                     ansicht: daten.ansicht, sichtbar: sichtbareKameras, bildBei: bildKamera, bild: daten.bild,
                     bildHilfen: bildHilfen,
                     kameraTipp: kameraUmschalten,
-                    voreinstellung: voreinstellungWaehlen,
                     hilfeTipp: { bildHilfen = AufnahmeBildHilfe.umschalten(bildHilfen, $0) },
                     schliessen: { Bewegung.mit(.ueberlagerung) { kameraMenueOffen = false } })
             }
@@ -146,10 +145,10 @@ struct AufnahmeSeite: View {
 
     private var inhalt: some View {
         VStack(spacing: Abstand.mittel) {
-            AufnahmeKopfzeile(
-                titel: kopfTitel, ansicht: daten.ansicht,
-                kameraText: AufnahmeKameraAnzeige.wahlText(gewaehlt: sichtbareKameras, verfuegbar: verfuegbar),
-                menueOffen: $kameraMenueOffen, merken: daten.merken)
+            let kopfzeile = AufnahmeKopfzeile(ansicht: daten.ansicht, merken: daten.merken)
+            if !kopfzeile.istLeer {
+                kopfzeile
+            }
             bereiche
             unten
         }
@@ -157,12 +156,6 @@ struct AufnahmeSeite: View {
         .padding(.top, Abstand.mittel)
         .padding(.bottom, Abstand.mittel)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    /// Oben links: „Kapitel 1 · Szene 2 · Abschnitt 1 · Take 3“ vom Kern; ohne Plan der Titel der Probe.
-    private var kopfTitel: String {
-        if let kopf = stellen?.kopf, !kopf.isEmpty { return kopf }
-        return daten.ansicht.kopf
     }
 
     /// Die drei Bereiche untereinander; ihre Höhen kommen aus dem Kern.
@@ -248,13 +241,19 @@ struct AufnahmeSeite: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if wiedergabe != nil {
-                liveKnopf
-                    .padding(Abstand.mittel)
-            } else {
-                AufnahmeBildHilfenMarke(hilfen: bildHilfen)
-                    .padding(Abstand.mittel)
+            // Oben rechts in der Ecke der Kamera-Box: Live bzw. die Marke der Bildhilfen, dann der Kamera-Menü-Knopf (D9).
+            HStack(spacing: Abstand.mittel) {
+                if wiedergabe != nil {
+                    liveKnopf
+                } else {
+                    AufnahmeBildHilfenMarke(hilfen: bildHilfen)
+                }
+                AufnahmeKameraMenueKnopf(
+                    kameraText: AufnahmeKameraAnzeige.wahlText(gewaehlt: sichtbareKameras, verfuegbar: verfuegbar),
+                    hatWarnung: daten.ansicht.hatWarnung, offen: $kameraMenueOffen)
             }
+            // Etwas mehr Abstand als sonst: Das „!“ auf der Ecke des Knopfs bleibt innerhalb der runden Ecke der Box.
+            .padding(Abstand.normal)
         }
     }
 
@@ -303,19 +302,20 @@ struct AufnahmeSeite: View {
                         .accessibilityHidden(true)
                 }
             }
-            HStack(spacing: Abstand.klein) {
-                Text(buchstabe.rawValue)
-                    .font(Schrift.beschriftung.font)
-                    .foregroundStyle(Farbe.text.wert)
-                    .frame(minWidth: Mass.aufnahmePunkt - Abstand.mittel)
-                if warnt {
-                    StandPunkt(.verzug, groesse: Mass.aufnahmeWarnZeichen)
+            Text(buchstabe.rawValue)
+                .font(Schrift.beschriftung.font)
+                .foregroundStyle(Farbe.text.wert)
+                .frame(minWidth: Mass.aufnahmePunkt - Abstand.mittel)
+                .padding(.horizontal, Abstand.mittel)
+                .padding(.vertical, Abstand.klein)
+                .glassEffect(.regular, in: .capsule)
+                .overlay(alignment: .topTrailing) {
+                    // Das „!“ sitzt auf der Ecke der Buchstaben-Pille, nicht in ihr (D9).
+                    if warnt {
+                        AufnahmeEckWarnung()
+                    }
                 }
-            }
-            .padding(.horizontal, Abstand.mittel)
-            .padding(.vertical, Abstand.klein)
-            .glassEffect(.regular, in: .capsule)
-            .padding(Abstand.mittel)
+                .padding(Abstand.mittel)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: Radius.kachelBild, style: .continuous))
@@ -365,13 +365,6 @@ struct AufnahmeSeite: View {
         kameraWahl = AufnahmeKameraAnzeige.umschalten(
             gewaehlt: sichtbareKameras, buchstabe: buchstabe, verfuegbar: verfuegbar)
         daten.kameraWahl(buchstabe)
-    }
-
-    private func voreinstellungWaehlen(_ wahl: [KameraBuchstabe]) {
-        kameraWahl = wahl
-        if let erste = wahl.first, !wahl.contains(where: { $0 == bildKamera }) {
-            daten.kameraWahl(erste)
-        }
     }
 
     // MARK: Timeline
@@ -470,10 +463,16 @@ struct AufnahmeSeite: View {
                 bilanz: daten.ansicht.zustand == .nach ? daten.ansicht.bilanzText : "",
                 gross: gross, jetztGroesse: daten.jetztGroesse)
         } else {
-            ScrollView {
-                AufnahmeTextInhalt(daten: daten)
+            // Ohne Plan (die Probe) gibt es keine Timeline: Der Kopf steht dann unter dem Video über dem Text.
+            VStack(alignment: .leading, spacing: Abstand.mittel) {
+                if !daten.ansicht.kopf.isEmpty {
+                    AufnahmeTimelineKopf(text: daten.ansicht.kopf, ton: nil)
+                }
+                ScrollView {
+                    AufnahmeTextInhalt(daten: daten)
+                }
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .scrollBounceBehavior(.basedOnSize)
         }
     }
 
@@ -569,7 +568,8 @@ struct AufnahmeTextStufen: View {
     let gross: Bool
     let jetztGroesse: CGFloat?
     @ScaledMetric(relativeTo: .title) private var grundKlein: CGFloat = 28
-    @ScaledMetric(relativeTo: .title2) private var grundGross: CGFloat = 24
+    /// Groß ist die aktuelle Zeile (der Fokus) deutlich größer als in D8 (24); die Nachbarn bleiben bei `AufnahmeTextStil.skala`.
+    @ScaledMetric(relativeTo: .title) private var grundGross: CGFloat = 32
     @Environment(\.ohneBewegung) private var ohneBewegung
 
     private var aktuell: Int? { zeilen.firstIndex { $0.rolle == .jetzt } }
@@ -630,16 +630,19 @@ struct AufnahmeTextStufen: View {
                     .lineLimit(abstand == 0 ? 3 : 1)
                     .minimumScaleFactor(0.6)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(Bewegung.einblenden)
             }
         }
         .animation(ohneBewegung ? nil : Bewegung.wechsel.animation, value: aktuell)
         .frame(maxHeight: .infinity, alignment: .center)
+        // Zeilen, die oben und unten am Rand des Bereichs abgeschnitten würden, laufen weich aus (D9, Grundregel 1).
+        .weicheKanten(.vertical)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(Bedienkennung.aufnahme("text_satz"))
     }
 
-    /// Groß: mehr Zeilen untereinander; vor jeder ihre Zeit (klein, dezent, in einer eigenen Spalte mit gleich breiten Ziffern).
-    /// Beginnt eine neue Szene, steht ihr Name über der Zeile.
+    /// Groß: mehr Zeilen untereinander; die Zeit jeder Zeile klein und dezent rechts daneben (D9: keine Spalte links mehr, der
+    /// Abstand links ist so groß wie rechts). Beginnt eine neue Szene, steht ihr Name über der Zeile.
     private func grosseListe(_ aktuell: Int) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Abstand.normal) {
@@ -647,34 +650,36 @@ struct AufnahmeTextStufen: View {
                     let abstand = stelle - aktuell
                     zeileGross(zeilen[stelle], abstand: abstand)
                         .opacity(AufnahmeTextStil.deckkraft(abstand: abstand, gross: true))
+                        .transition(Bewegung.einblenden)
                 }
             }
             .padding(.vertical, Abstand.normal)
             .animation(ohneBewegung ? nil : Bewegung.wechsel.animation, value: aktuell)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .weicheKanten(.vertical)
         .accessibilityIdentifier(Bedienkennung.aufnahme("text_liste"))
     }
 
     private func zeileGross(_ zeile: AufnahmeTextZeile, abstand: Int) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Abstand.normal) {
-            Text(zeile.zeitText)
-                .font(Schrift.nebentext.font)
-                .foregroundStyle(Farbe.nebentext.wert)
-                .lineLimit(1)
-                .frame(width: Mass.zeitSpalte, alignment: .trailing)
-            VStack(alignment: .leading, spacing: Abstand.klein) {
-                if zeile.istErster {
-                    Text(zeile.teilTitel)
-                        .font(Schrift.nebentext.font)
-                        .foregroundStyle(Farbe.nebentext.wert)
-                        .accessibilityAddTraits(.isHeader)
-                }
+        VStack(alignment: .leading, spacing: Abstand.klein) {
+            if zeile.istErster {
+                Text(zeile.teilTitel)
+                    .font(Schrift.nebentext.font)
+                    .foregroundStyle(Farbe.nebentext.wert)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: Abstand.normal) {
                 Text(zeile.text)
                     .font(schrift(abstand))
                     .foregroundStyle(farbe(abstand))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
+                Text(zeile.zeitText)
+                    .font(Schrift.nebentext.font.monospacedDigit())
+                    .foregroundStyle(Farbe.nebentext.wert)
+                    .lineLimit(1)
+                    .fixedSize()
             }
         }
         .accessibilityElement(children: .combine)

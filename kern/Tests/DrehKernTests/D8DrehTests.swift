@@ -115,18 +115,22 @@ struct D8DrehTests {
 
     // MARK: Verzug als Zusatz
 
-    @Test("Verzug ist ein Zusatz: Das Video zeigt seinen Stand weiter und trägt den Verzug daneben")
+    @Test("D9: Wer begonnen hat, ist nie im Verzug und zeigt seinen Stand, auch wenn der Termin vorbei ist")
     func verzugZeigtStand() throws {
         let alt = K.video("Alt", termin: "2026-11-30")
         let imDreh = DrehUebersicht.eintraege(videos: [alt], staende: [alt.id: .teilsGedreht], formate: [], heute: Self.heute)
         let eintrag = try #require(imDreh.first)
-        #expect(eintrag.zeichen == .imDreh)
-        #expect(eintrag.imVerzug)
-        #expect(eintrag.verzugTage == Self.heute.tagNummer - K.tag("2026-11-30").tagNummer)
+        #expect(eintrag.zeichen == .inBearbeitung)
+        #expect(!eintrag.imVerzug)
+        #expect(eintrag.verzugTage == 0)
+        #expect(eintrag.verzugSatz == nil)
         let fertig = DrehUebersicht.eintraege(
             videos: [alt], staende: [alt.id: .imSchnitt], bildStaende: [alt.id: .fertig], formate: [], heute: Self.heute)
         #expect(fertig.first?.zeichen == .fertig)
-        #expect(fertig.first?.imVerzug == true)
+        #expect(fertig.first?.imVerzug == false)
+        let offen = DrehUebersicht.eintraege(videos: [alt], staende: [alt.id: .geplant], formate: [], heute: Self.heute)
+        #expect(offen.first?.zeichen == .verzug)
+        #expect(offen.first?.imVerzug == true)
     }
 
     @Test("Verzug: Ein Video im Verzug steht an einem vollen Tag zuerst, die Zähler zählen es als „fehlt“ und nicht als offen")
@@ -144,10 +148,11 @@ struct D8DrehTests {
         #expect(tag.erledigt == 0)
     }
 
-    @Test("Die Legende hat die fünf Stände; der Verzug hat sein eigenes Wort und steht nicht darin")
+    @Test("D9: Die Legende im ⓘ-Pop-up hat fünf Zeichen in der Reihenfolge des Ablaufs, der Verzug zuletzt, je mit Bedeutung")
     func legende() {
         #expect(DrehUebersicht.legende == DrehZeichen.allCases)
-        #expect(DrehUebersicht.legende.count == 5)
-        #expect(!DrehUebersicht.legende.map(\.wort).contains(DrehUebersicht.verzugWort))
+        #expect(DrehUebersicht.legende == [.geplant, .inBearbeitung, .fertig, .online, .verzug])
+        #expect(DrehUebersicht.legende.allSatisfy { !$0.bedeutung.isEmpty })
+        #expect(Set(DrehUebersicht.legende.map(\.bedeutung)).count == DrehUebersicht.legende.count)
     }
 }

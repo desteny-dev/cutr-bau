@@ -275,6 +275,48 @@ extension AufnahmeInfoZeile {
     }
 
     public var hatProblem: Bool { !warnungen.isEmpty }
+
+    /// Auftrag D9: Die Sätze, die kein Wert zeigt – nur Fehler des Geräts („Speicher voll“, „Kamera weg“). „Akku knapp“, „Zu heiß“
+    /// usw. stehen nicht als Satz da: Das „!“ am Wert zeigt sie schon.
+    public var fehlerSaetze: [String] {
+        warnungen.filter { $0.art == .fehler }.map(\.satz)
+    }
+
+    /// Auftrag D9: Die vier Werte im Kamera-Menü in fester Reihenfolge (Akku, Speicher, Temperatur, Verbindung), je mit Wort, Wert
+    /// und ob die Kamera damit ein Problem hat.
+    public var werte: [AufnahmeInfoWert] {
+        let akku = AufnahmeInfoWert(art: .akku, text: akkuText, problem: hatProblemMit(.akku))
+        let speicher = AufnahmeInfoWert(art: .speicher, text: speicherText, problem: hatProblemMit(.speicher))
+        let hitze = AufnahmeInfoWert(art: .hitze, text: hitzeText, problem: hatProblemMit(.hitze))
+        let verbindung = AufnahmeInfoWert(art: .verbindung, text: verbindungText, problem: hatProblemMit(.verbindung))
+        return [akku, speicher, hitze, verbindung]
+    }
+}
+
+/// Auftrag D9: Ein Wert einer Kamera im Kamera-Menü: welcher (Akku, Speicher, Temperatur, Verbindung), sein Wort, der Wert und ob
+/// die Kamera damit ein Problem hat (dann steht dort das „!“).
+public struct AufnahmeInfoWert: Hashable, Sendable {
+    public var art: AufnahmeWarnungArt
+    /// „82 % · lädt“, „reicht 1 h 05“, „warm“, „verbunden“.
+    public var text: String
+    public var problem: Bool
+
+    public init(art: AufnahmeWarnungArt, text: String, problem: Bool) {
+        self.art = art
+        self.text = text
+        self.problem = problem
+    }
+
+    /// „Akku“, „Speicher“, „Temperatur“, „Verbindung“ (über dem Wert).
+    public var wort: String {
+        switch art {
+        case .akku: return "Akku"
+        case .speicher: return "Speicher"
+        case .hitze: return "Temperatur"
+        case .verbindung: return "Verbindung"
+        case .fehler: return "Fehler"
+        }
+    }
 }
 
 extension AufnahmeAnsicht {

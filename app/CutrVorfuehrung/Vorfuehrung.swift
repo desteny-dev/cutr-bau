@@ -12,7 +12,7 @@ import XCTest
 /// nur noch auf Punkte. Ein Tipp kostet trotzdem etwa 1,6 s, weil der Bedien-Test nach jedem Tipp wartet, bis die App ruht;
 /// darum höchstens 14 Tipps und fast keine Pausen.
 ///
-/// Nach der Aufnahme legt sie echte Bildschirm-Fotos in denselben Ordner: `echt_dreh.png`, `echt_dreh_weitere.png`,
+/// Nach der Aufnahme legt sie echte Bildschirm-Fotos in denselben Ordner: `echt_dreh.png`, `echt_dreh_info.png`,
 /// `echt_videos.png`, `echt_format.png`, `echt_kanal.png`, `echt_verlauf.png`, `echt_dashboard_instagram.png`,
 /// `echt_dashboard.png`, `echt_dashboard_unten.png`, `echt_kanal_offen.png` (zum Vergleich mit den Bildern des Bilder-Tests).
 ///
@@ -109,12 +109,12 @@ final class Vorfuehrung: XCTestCase {
         tippe(zurueck, in: app, danach: 0.8)
         tippe(kanalInstagram, in: app, danach: 0.6)
 
-        // Dreh: Wo stehen „weitere“, die Formate der Auswahl und die Knöpfe?
+        // Dreh: Wo stehen das ⓘ, die Formate der Auswahl und die Knöpfe?
         tippe(tabDreh, in: app, danach: 0.8)
         baum(app, "baum_dreh")
-        let weitere = stelle(
-            Bedienkennung.weitere, in: app, beschriftung: "weitere", enthaelt: true, ersatz: CGVector(dx: 0.5, dy: 0.343))
-        let drehNeu = stelle(Bedienkennung.drehTab("neu"), in: app, beschriftung: "Neues Video", ersatz: CGVector(dx: 0.5, dy: 0.8))
+        let drehInfo = stelle(
+            Bedienkennung.info("dreh"), in: app, beschriftung: "Was die Zeichen bedeuten", ersatz: CGVector(dx: 0.9, dy: 0.25))
+        let drehNeu = stelle(Bedienkennung.drehTab("neu"), in: app, beschriftung: "Neues Video", ersatz: CGVector(dx: 0.5, dy: 0.17))
         tippe(tabDashboard, in: app, danach: 0.8)
 
         marke("start")
@@ -157,8 +157,9 @@ final class Vorfuehrung: XCTestCase {
         // Echte Bildschirm-Fotos. „Neues Video“ hat das Blatt geöffnet: schließen (es entsteht nichts).
         tippe(stelle(Bedienkennung.blattSchliessen, in: app), in: app, danach: 0.8)
         foto("echt_dreh")
-        tippe(weitere, in: app, danach: 0.8)
-        foto("echt_dreh_weitere")
+        tippe(drehInfo, in: app, danach: 0.8)
+        foto("echt_dreh_info")
+        tippe(stelle(Bedienkennung.infoZu, in: app), in: app, danach: 0.6)
         tippe(tabVideos, in: app, danach: 1.0)
         tippe(videosRaster, in: app, danach: 0.8)
         foto("echt_videos")

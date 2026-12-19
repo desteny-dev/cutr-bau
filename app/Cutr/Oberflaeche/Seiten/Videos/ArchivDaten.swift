@@ -54,13 +54,16 @@ enum EntwurfBibliothek {
     }
 }
 
-/// Womit das Archiv startet (für die Bilder): Art, Filter, Sicht und Weg durch die Ordner. Normal: Videos, die gemerkte Sicht, ganz oben.
+/// Womit das Archiv startet (für die Bilder): Art, Suchtext, Ort-Filter und Weg durch die Ordner. Normal: Videos, ganz oben.
+/// D9: Es gibt nur noch die Ordner-Ansicht (keine Sicht zum Wählen, keine Chips).
 struct ArchivStart: Hashable {
     var art: ArchivArt = .videos
-    var gruppe: String? = nil
-    var taetigkeit: String? = nil
-    /// Die Sicht der Art; nil = die gemerkte.
-    var sicht: ArchivSicht? = nil
-    /// Der Weg durch die Ordner (nur in der Ordner-Ansicht); leer = ganz oben.
+    /// Der Text in der Suchleiste; leer = keine Suche (die Ordner stehen da).
+    var suche: String = ""
+    /// Nur Clips: der gewählte Ort; nil = alle Orte.
+    var ort: String? = nil
+    /// Nur Clips: Die Liste der Orte ist aufgeklappt.
+    var ortOffen: Bool = false
+    /// Der Weg durch die Ordner; leer = ganz oben.
     var pfad: [ArchivSchritt] = []
 }

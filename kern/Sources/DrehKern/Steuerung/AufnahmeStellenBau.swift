@@ -48,6 +48,10 @@ public struct AufnahmeStellenTimeline: Hashable, Sendable {
     public var aktiveSzene: AufnahmeStelle? { szenen.first { $0.aktiv } }
     public var aktiverAbschnitt: AufnahmeStelle? { abschnitte.first { $0.aktiv } }
     public var aktivesKapitel: AufnahmeStelle? { kapitel.first { $0.aktiv } }
+
+    /// Auftrag D9: Der Ton (Farbe) des Kopfs der Timeline: der Ton der genauesten Stelle am Zeiger (Abschnitt, sonst Szene, sonst
+    /// Kapitel); nil, wenn der Zeiger nirgends steht.
+    public var kopfFarbe: Int? { (aktiverAbschnitt ?? aktiveSzene ?? aktivesKapitel)?.knoten.farbe }
 }
 
 public enum AufnahmeStellenBau {

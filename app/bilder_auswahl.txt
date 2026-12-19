@@ -5,13 +5,14 @@
 # Trifft ein Anfang keine Seite, endet der Bilder-Schritt rot („Auswahl ‚xyz‘ trifft keine Seite“).
 # Vor dem Push auf main wieder leeren (Auftrag D5 hat sie geleert).
 
-# Auftrag D8: nur die geänderten oder neuen Seiten (Plattform-Segment, Archiv, Kanal, Dreh, Video-Seite, Aufnahme)
-aufnahme_
-dreh_
-video_seite
-videos_
-kanal_
+# Auftrag D9: nur die geänderten oder neuen Seiten (Stände, ⓘ-Pop-up, Plattform-Wahl a/b, Rhythmus, Dreh, Archiv mit Suche, Kanal, Video-Seite, Aufnahme)
 dashboard
 verlauf
+dreh
+archiv_
 geruest_videos
+videos_
+kanal_
+video_seite
+aufnahme_
 probe_seite

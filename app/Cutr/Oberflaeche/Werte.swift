@@ -169,19 +169,17 @@ private func rgb(_ r: Int, _ g: Int, _ b: Int) -> UIColor {
     UIColor(red: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
 }
 
-/// Die Farben des Stands (Auftrag D8, Nachtrag 12:20): dunkel, edel, gedämpft – kein leuchtendes Blau, kein Spielzeug-Grün.
-/// geplant/offen = Grau (Ring), im Dreh und im Schnitt = Orange (Ring; im Schnitt mit Punkt darin), fertig = gedämpftes Stahlblau
-/// (ganzer Punkt), online/erledigt = gedämpftes Grün (ganzer Punkt, nur dafür). Der Verzug ist kein Stand: Er ist ein roter Zusatz
-/// (feiner Ring um den Punkt, `Verzug` im Kern), ruhig wie die anderen Töne. Jeder Stand hat zusätzlich sein eigenes Zeichen.
-/// Hell und dunkel, mindestens 4,5 : 1 (`werkzeug/kontrast.mjs`). Das Blau „fertig“ ist bewusst anders als das Format-Blau
-/// (`FormatFarbe.blau`, kräftig): Stahlblau mit wenig Sättigung, am Punkt nie mit einer Format-Farbe zu verwechseln.
+/// Die Farben des Stands (Auftrag D9): dunkel, edel, gedämpft – kein leuchtendes Blau, kein Spielzeug-Grün.
+/// geplant/offen = Grau (Ring), in Bearbeitung = Orange (Ring), fertig = Grün (Ring), online/erledigt = Grün (gefüllter Punkt),
+/// Verzug = Rot (gefüllter Punkt, nur wenn noch nicht begonnen; die Regel steht im Kern). Das Blau „fertig“ aus v8 ist weg:
+/// fertig und online teilen das Grün und unterscheiden sich in der Form (Ring / Punkt).
+/// Hell und dunkel, mindestens 4,5 : 1 (`werkzeug/kontrast.mjs`).
 /// Zusammen mit den Format-Farben ist das die eine feste Farbreihe der App; die Töne stehen nur hier und sind leicht zu tauschen.
 /// Feste Farben für Video, Clip und Sound gibt es nicht (Begründung: VORGABE §4).
 enum StandFarbe: String, CaseIterable, Sendable {
     case erledigt
     case dran
     case offen
-    case fertig
     case verzug
 
     var name: String {
@@ -189,7 +187,6 @@ enum StandFarbe: String, CaseIterable, Sendable {
         case .erledigt: return "Grün"
         case .dran: return "Orange"
         case .offen: return "Grau"
-        case .fertig: return "Blau"
         case .verzug: return "Rot"
         }
     }
@@ -200,7 +197,6 @@ enum StandFarbe: String, CaseIterable, Sendable {
         case .erledigt: return (0x2E, 0x62, 0x44)
         case .dran: return (0x8A, 0x4F, 0x16)
         case .offen: return (0x5C, 0x5C, 0x61)
-        case .fertig: return (0x3A, 0x57, 0x75)
         case .verzug: return (0xA3, 0x32, 0x32)
         }
     }
@@ -211,7 +207,6 @@ enum StandFarbe: String, CaseIterable, Sendable {
         case .erledigt: return (0x86, 0xB5, 0x98)
         case .dran: return (0xDD, 0xA0, 0x68)
         case .offen: return (0x9A, 0x9A, 0xA0)
-        case .fertig: return (0x8D, 0xAB, 0xC8)
         case .verzug: return (0xE0, 0x82, 0x7B)
         }
     }

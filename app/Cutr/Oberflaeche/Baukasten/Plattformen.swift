@@ -181,14 +181,15 @@ struct PlattformWahlOption<Wert: Hashable>: Identifiable {
 
 /// Wahl der Plattform (Version 8, Auftrag D8, Punkt 1): ein Umschalter mit einem Feld je Wahl (Gesamt + die Plattformen, bis zu fünf),
 /// kein Haufen einzelner Knöpfe. Die Rinne ist so hoch wie die Kanal-Pille und der Profil-Kreis im Kopf (`Mass.tippMin`); die Zeichen
-/// sind größer als vorher (`Mass.segmentZeichen`). Das gewählte Feld ist kurz und hoch (`Mass.segmentDaumen` breit, fast so hoch wie
-/// die Rinne) und wirkt darum fast rund; es gleitet beim Wählen zum neuen Feld (Bewegung `wechsel`, Haptik `auswahl`). Keine
+/// sind größer als vorher (`Mass.segmentZeichen`). D9: Das gewählte Feld füllt sein Feld bis an den äußeren Rand, rundum gleicher
+/// Innenabstand (Fassung A: Pille, Fassung B: höhere Box, `SegmentFassung`; Jonathan wählt); es gleitet beim Wählen zum neuen Feld (Bewegung `wechsel`, Haptik `auswahl`). Keine
 /// Buchstaben, keine Wörter; der Name steht als Vorlese-Text dabei. Die Felder teilen die Breite gleich, nichts ändert die Breite
 /// beim Wählen.
 struct PlattformSegment<Wert: Hashable>: View {
     let optionen: [PlattformWahlOption<Wert>]
     let gewaehlt: Wert
     let waehle: (Wert) -> Void
+    @Environment(\.segmentFassung) private var fassung
     @Namespace private var raum
 
     var body: some View {
@@ -197,10 +198,26 @@ struct PlattformSegment<Wert: Hashable>: View {
                 feld(option)
             }
         }
-        .padding(Abstand.winzig)
+        .padding(Abstand.klein)
         .frame(maxWidth: .infinity)
-        .background(Farbe.fuellung.wert, in: Capsule())
+        .background(Farbe.fuellung.wert, in: aussenForm)
         .dynamicTypeSize(...Werte.groessteSchriftLeiste)
+    }
+
+    /// Außen: A eine Kapsel, B eine Box mit runden Ecken.
+    private var aussenForm: RoundedRectangle {
+        switch fassung {
+        case .a: return RoundedRectangle(cornerRadius: fassung.hoehe / 2, style: .continuous)
+        case .b: return RoundedRectangle(cornerRadius: Mass.segmentBoxRadius, style: .continuous)
+        }
+    }
+
+    /// Die Auswahl füllt ihr Feld bis an den Rand; ihr Eckradius ist der äußere minus Innenabstand (D9), so laufen die Ecken gleich.
+    private var auswahlRadius: CGFloat {
+        switch fassung {
+        case .a: return fassung.hoehe / 2 - Abstand.klein
+        case .b: return Mass.segmentBoxRadius - Abstand.klein
+        }
     }
 
     private func feld(_ option: PlattformWahlOption<Wert>) -> some View {
@@ -211,19 +228,18 @@ struct PlattformSegment<Wert: Hashable>: View {
         }) {
             Group {
                 if let art = option.art {
-                    PlattformZeichen(art: art, groesse: Mass.segmentZeichen, farbe: farbe)
+                    PlattformZeichen(art: art, groesse: fassung.zeichen, farbe: farbe)
                 } else {
                     Image(systemName: "square.grid.2x2")
-                        .font(.system(size: Mass.segmentZeichen, weight: .semibold))
+                        .font(.system(size: fassung.zeichen, weight: .semibold))
                         .foregroundStyle(farbe)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: Mass.tippMin - 2 * Abstand.winzig)
+            .frame(maxWidth: .infinity, minHeight: fassung.hoehe - 2 * Abstand.klein)
             .background {
                 if istGewaehlt {
-                    Capsule()
+                    RoundedRectangle(cornerRadius: auswahlRadius, style: .continuous)
                         .fill(Farbe.akzent.wert)
-                        .frame(width: Mass.segmentDaumen, height: Mass.tippMin - 2 * Abstand.winzig)
                         .matchedGeometryEffect(id: "daumen", in: raum)
                 }
             }
@@ -235,11 +251,50 @@ struct PlattformSegment<Wert: Hashable>: View {
     }
 }
 
+/// Zwei Fassungen der Plattform-Wahl (Auftrag D9, Jonathan wählt im Katalog: `dashboard_segment_a`, `_b`).
+/// A: Kapsel wie bisher, die Auswahl füllt ihr Feld bis an den Rand. B: etwas höher, eine Box mit runden Ecken, größere Zeichen.
+enum SegmentFassung: Sendable {
+    case a
+    case b
+
+    /// Höhe der ganzen Wahl.
+    var hoehe: CGFloat {
+        switch self {
+        case .a: return Mass.tippMin
+        case .b: return Mass.segmentBoxHoehe
+        }
+    }
+
+    /// Größe der Zeichen.
+    var zeichen: CGFloat {
+        switch self {
+        case .a: return Mass.segmentZeichen
+        case .b: return Mass.segmentZeichenGross
+        }
+    }
+}
+
+private struct SegmentFassungSchluessel: EnvironmentKey {
+    static let defaultValue: SegmentFassung = .a
+}
+
+extension EnvironmentValues {
+    /// Welche Fassung der Plattform-Wahl gezeichnet wird; Standard A.
+    var segmentFassung: SegmentFassung {
+        get { self[SegmentFassungSchluessel.self] }
+        set { self[SegmentFassungSchluessel.self] = newValue }
+    }
+}
+
 extension Mass {
     /// Zeichen in der Wahl der Plattform (größer als `plattformZeichen`).
     static let segmentZeichen: CGFloat = 26
-    /// Breite des gewählten Felds in der Wahl der Plattform: kurz und hoch, so dass es fast rund wirkt.
-    static let segmentDaumen: CGFloat = 56
+    /// Zeichen in Fassung B der Wahl (die Box ist höher, die Zeichen wachsen mit).
+    static let segmentZeichenGross: CGFloat = 30
+    /// Höhe der Wahl in Fassung B (mehr Box als Pille).
+    static let segmentBoxHoehe: CGFloat = 56
+    /// Äußerer Eckradius in Fassung B; die Auswahl hat ihn minus Innenabstand (= `Radius.kachelBild`).
+    static let segmentBoxRadius: CGFloat = Radius.kachelBild + Abstand.klein
 }
 
 /// Filter der Zahlen auf dem Dashboard und der Seite Verlauf: „Gesamt“ und die verbundenen Plattformen als Umschalter (`PlattformSegment`).

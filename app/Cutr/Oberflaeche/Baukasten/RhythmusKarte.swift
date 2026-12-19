@@ -24,7 +24,7 @@ struct RhythmusKarte: View {
     var body: some View {
         let zeilen = zustand.taktZeilen(plattform: plattform)
         let kalender = zustand.rhythmusKalender || zeilen.isEmpty
-        return Karte("Rhythmus", rechts: AnyView(ansichtWahl(kalender: kalender))) {
+        return Karte("Rhythmus", rechts: AnyView(ansichtWahl(kalender: kalender)), titelGross: true) {
             if kalender {
                 kalenderInhalt
             } else {
@@ -181,7 +181,7 @@ struct RhythmusAbschnitt: View {
                 .padding(.horizontal, Abstand.rand)
                 .padding(.top, Abstand.normal)
             ForEach(zeilen, id: \.self) { zeile in
-                TaktReihe(zeile: zeile, farbe: zustand.formatFarbe(zeile.formatId))
+                TaktReihe(zeile: zeile, farbe: zustand.formatFarbe(zeile.formatId), mitKugeln: true)
             }
         }
     }

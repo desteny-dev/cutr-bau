@@ -156,4 +156,19 @@ enum Bedienkennung {
     static let anmeldenServerAendern = "anmelden_server_aendern"
     /// Auf der Konto-Seite.
     static let kontoAbmelden = "konto_abmelden"
+
+    // MARK: Design-Runde 9 (Auftrag D9)
+
+    /// Das ✕ im ⓘ-Pop-up (`InfoFenster`).
+    static let infoZu = "info_zu"
+    /// Der ⓘ-Knopf auf einer Seite; `ort` = „dreh“, „aufnahme“ …
+    static func info(_ ort: String) -> String { "info_" + ort }
+    /// Die Suchleiste ganz oben im Archiv.
+    static let archivSuche = "archiv_suche"
+    /// Der zurückhaltende Ort-Filter im Kopf des Archivs (nur Clips).
+    static let archivOrtKnopf = "archiv_ort_knopf"
+    /// Eine Zeile in der Liste des Ort-Filters; nil = „Alle Orte“.
+    static func archivOrtWert(_ name: String?) -> String { "archiv_ort_" + (name ?? "alle") }
+    /// Das ✕ in der Suchleiste (Suche leeren).
+    static let archivSucheLeeren = "archiv_suche_leeren"
 }

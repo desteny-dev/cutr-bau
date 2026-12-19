@@ -15,10 +15,14 @@ extension Mass {
     static let videoSeiteBild: CGFloat = 80
     /// Breite des Bilds im Kopf, wenn das Video quer ist (klein, neben dem Titel).
     static let videoSeiteBildBreit: CGFloat = 132
-    /// Höhe der Pillen des Balkens in der Mini-Timeline.
-    static let timelineBalken: CGFloat = 10
-    /// Breite des Platzes vorn in einer Szene der Mini-Timeline (Zeichen „gedreht“).
+    /// Breite des Platzes vorn in einer Szene des Plans (Zeichen des Stands).
     static let timelineZeichenPlatz: CGFloat = 22
+    /// Platz der Nummer einer Szene im Plan (zweistellig, rechtsbündig; D9).
+    static let planNummerBreite: CGFloat = 20
+    /// Breite des Strichs, der die Länge einer Szene zeigt (die längste füllt ihn; D9).
+    static let planStrichBreite: CGFloat = 64
+    /// Wie weit die Mitte des Stand-Zeichens unter der Grundlinie des Namens liegt, damit beide auf einer Höhe wirken.
+    static let planZeichenVersatz: CGFloat = 5
 }
 
 extension VideoKartenArt {
@@ -142,11 +146,14 @@ struct VideoFaktKachel: View {
     }
 }
 
-// MARK: - Mini-Timeline des Plans
+// MARK: - Plan als Liste
 
-/// Die Mini-Timeline des Plans (geplant und im Dreh): oben ein Balken mit einer Pille je Szene (Farbe des Kapitels, voll = gedreht,
-/// blass = noch offen), darunter je Kapitel seine Szenen mit Name, Dauer, einer Zeile Text („Liedtext“) und, wenn es sie gibt, den
-/// Abschnitten. Namen, Anteile, Töne, Zählung und Liedtext kommen aus dem Kern (`VideoSeiteTimeline`); der Baustein rechnet nichts.
+/// Der Plan (geplant und im Dreh) als Liste von oben nach unten (Auftrag D9: auf einen Blick, was nacheinander kommt, wie lang es
+/// ist, wo man steht). Je Kapitel ein Kopf (Farbpunkt, Name, Zeit), darunter seine Szenen mit Nummer: vorn der Stand (Haken =
+/// gedreht, orange Ring = als Nächstes dran, grauer Ring = offen, nichts = ohne Dreh), dann Name und Dauer, darunter „von–bis“
+/// und ein Strich, so lang wie die Szene im Vergleich zur längsten. Die Szene, die dran ist, trägt einen orangen Rahmen und das
+/// Wort „Als Nächstes“. Namen, Zeiten, Längen, Stand und Liedtext kommen aus dem Kern (`VideoSeiteTimeline`); der Baustein rechnet
+/// nichts.
 struct VideoTimelineBlock: View {
     let timeline: VideoSeiteTimeline
 
@@ -157,7 +164,6 @@ struct VideoTimelineBlock: View {
                 Spacer(minLength: Abstand.mittel)
                 Beschriftung(timeline.laengeText)
             }
-            balken
             ForEach(timeline.kapitel, id: \.id) { kapitel in
                 kapitelBlock(kapitel)
             }
@@ -166,29 +172,13 @@ struct VideoTimelineBlock: View {
         .accessibilityIdentifier(Bedienkennung.videoSeite("timeline"))
     }
 
-    /// Eine Pille je Szene; die Breite ist der Anteil an der Länge (aus dem Kern).
-    private var balken: some View {
-        GeometryReader { feld in
-            let szenen = timeline.szenen
-            let frei = max(feld.size.width - Abstand.winzig * CGFloat(max(szenen.count - 1, 0)), 0)
-            HStack(spacing: Abstand.winzig) {
-                ForEach(szenen, id: \.id) { szene in
-                    Capsule()
-                        .fill(szene.gedreht ? KapitelFarbe.wert(szene.farbe) : KapitelFarbe.fuellung(szene.farbe))
-                        .frame(width: max(frei * CGFloat(szene.anteil), Abstand.mittel))
-                }
-            }
-        }
-        .frame(height: Mass.timelineBalken)
-        .accessibilityHidden(true)
-    }
-
     private func kapitelBlock(_ kapitel: VideoSeiteKapitel) -> some View {
-        VStack(alignment: .leading, spacing: Abstand.mittel) {
+        VStack(alignment: .leading, spacing: Abstand.klein) {
             HStack(spacing: Abstand.mittel) {
                 Circle()
                     .fill(KapitelFarbe.wert(kapitel.farbe))
                     .frame(width: Abstand.mittel, height: Abstand.mittel)
+                    .frame(width: Mass.timelineZeichenPlatz)
                 Text(kapitel.name)
                     .font(Schrift.zeilenTitel.font)
                     .foregroundStyle(Farbe.text.wert)
@@ -196,9 +186,11 @@ struct VideoTimelineBlock: View {
                 Spacer(minLength: Abstand.mittel)
                 Text(kapitel.zeitText)
                     .font(Schrift.nebentext.font)
+                    .monospacedDigit()
                     .foregroundStyle(Farbe.nebentext.wert)
                     .lineLimit(1)
             }
+            .padding(.horizontal, Abstand.mittel)
             .accessibilityElement(children: .combine)
             ForEach(kapitel.szenen, id: \.id) { szene in
                 szeneZeile(szene)
@@ -207,25 +199,43 @@ struct VideoTimelineBlock: View {
     }
 
     private func szeneZeile(_ szene: VideoSeiteSzene) -> some View {
-        HStack(alignment: .top, spacing: Abstand.mittel) {
-            Group {
-                if szene.zaehlt {
-                    StandPunkt(szene.gedreht ? .erledigt : .offen, groesse: Mass.timelineZeichenPlatz - Abstand.klein)
-                } else {
-                    Color.clear
-                }
-            }
-            .frame(width: Mass.timelineZeichenPlatz, height: Mass.timelineZeichenPlatz)
+        let dran = szene.stand == .dran
+        return HStack(alignment: .firstTextBaseline, spacing: Abstand.mittel) {
+            standZeichen(szene.stand)
+                .frame(width: Mass.timelineZeichenPlatz, height: Mass.timelineZeichenPlatz)
+                .alignmentGuide(.firstTextBaseline) { mass in mass[VerticalAlignment.center] + Mass.planZeichenVersatz }
+            Text(String(szene.nummer))
+                .font(Schrift.zeilenTitel.font)
+                .monospacedDigit()
+                .foregroundStyle(Farbe.nebentext.wert)
+                .frame(minWidth: Mass.planNummerBreite, alignment: .trailing)
             VStack(alignment: .leading, spacing: Abstand.winzig) {
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .firstTextBaseline, spacing: Abstand.mittel) {
                     Text(szene.name)
-                        .font(Schrift.text.font)
+                        .font(dran ? Schrift.zeilenTitel.font : Schrift.text.font)
                         .foregroundStyle(Farbe.text.wert)
                         .multilineTextAlignment(.leading)
                     Spacer(minLength: Abstand.mittel)
                     Text(szene.dauerText)
+                        .font(Schrift.zeilenTitel.font)
+                        .monospacedDigit()
+                        .foregroundStyle(Farbe.text.wert)
+                        .fixedSize()
+                }
+                HStack(alignment: .center, spacing: Abstand.mittel) {
+                    Text(szene.zeitText)
                         .font(Schrift.nebentext.font)
+                        .monospacedDigit()
                         .foregroundStyle(Farbe.nebentext.wert)
+                        .fixedSize()
+                    if dran {
+                        Text(szene.stand.wort)
+                            .font(Schrift.beschriftung.font)
+                            .foregroundStyle(StandFarbe.dran.wert)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: Abstand.mittel)
+                    PlanDauerStrich(anteil: szene.laengenAnteil, ton: szene.farbe)
                 }
                 if let liedtext = szene.liedtext {
                     Text(liedtext)
@@ -244,17 +254,55 @@ struct VideoTimelineBlock: View {
                 }
             }
         }
+        .padding(Abstand.mittel)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay {
+            if dran {
+                RoundedRectangle(cornerRadius: Radius.kachelBild, style: .continuous)
+                    .strokeBorder(StandFarbe.dran.wert, lineWidth: Mass.auswahlRahmen)
+                    .allowsHitTesting(false)
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(vorlesen(szene))
         .accessibilityIdentifier(Bedienkennung.videoSeite("szene_" + String(szene.nummer)))
     }
 
+    /// Das Zeichen des Stands; ohne Dreh (B-Roll) bleibt der Platz leer.
+    @ViewBuilder
+    private func standZeichen(_ stand: VideoSeiteSzenenStand) -> some View {
+        switch stand {
+        case .gedreht: StandPunkt(.erledigt)
+        case .dran: StandPunkt(.dran)
+        case .offen: StandPunkt(.offen)
+        case .ohneDreh: Color.clear
+        }
+    }
+
     private func vorlesen(_ szene: VideoSeiteSzene) -> String {
-        var teile = [szene.name, szene.dauerText]
-        if szene.zaehlt { teile.append(szene.gedreht ? "gedreht" : "noch nicht gedreht") }
+        var teile = [String(szene.nummer), szene.name, szene.dauerText, szene.zeitText, szene.stand.wort]
         if let liedtext = szene.liedtext { teile.append(liedtext) }
         if let abschnitte = szene.abschnittText { teile.append(abschnitte) }
         return teile.joined(separator: ", ")
+    }
+}
+
+/// Der Strich hinter „von–bis“: so lang wie die Szene im Vergleich zur längsten (`VideoSeiteSzene.laengenAnteil`), in der Farbe
+/// des Kapitels, auf der ruhigen Füllung. Alle Striche beginnen an derselben Stelle, darum vergleicht das Auge die Längen.
+struct PlanDauerStrich: View {
+    let anteil: Double
+    let ton: Int
+
+    var body: some View {
+        Capsule()
+            .fill(Farbe.fuellung.wert)
+            .frame(width: Mass.planStrichBreite, height: Mass.taktBalken)
+            .overlay(alignment: .leading) {
+                Capsule()
+                    .fill(KapitelFarbe.wert(ton))
+                    .frame(width: max(Mass.taktBalken, Mass.planStrichBreite * CGFloat(anteil)), height: Mass.taktBalken)
+            }
+            .accessibilityHidden(true)
     }
 }
 

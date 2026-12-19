@@ -253,20 +253,20 @@ struct DrehTabRunde7Tests {
 
     // MARK: Sechs Stände
 
-    @Test("Fünf Stände, fünf Zeichen: geplant, im Dreh, im Schnitt, fertig, online; der Verzug ist ein Zusatz, kein Stand")
+    @Test("D9: Fünf Zeichen: geplant, in Bearbeitung (Dreh + Schnitt), fertig, online, Verzug (nur ohne Beginn)")
     func sechsStaende() {
         let gestern = Self.heute.plus(tage: -1)
         let morgen = Self.heute.plus(tage: 1)
         #expect(DrehUebersicht.zeichen(stand: .geplant, termin: morgen, heute: Self.heute) == .geplant)
-        #expect(DrehUebersicht.zeichen(stand: .teilsGedreht, termin: morgen, heute: Self.heute) == .imDreh)
-        #expect(DrehUebersicht.zeichen(stand: .gedreht, termin: morgen, heute: Self.heute) == .imSchnitt)
-        #expect(DrehUebersicht.zeichen(stand: .imSchnitt, termin: morgen, heute: Self.heute) == .imSchnitt)
+        #expect(DrehUebersicht.zeichen(stand: .teilsGedreht, termin: morgen, heute: Self.heute) == .inBearbeitung)
+        #expect(DrehUebersicht.zeichen(stand: .gedreht, termin: morgen, heute: Self.heute) == .inBearbeitung)
+        #expect(DrehUebersicht.zeichen(stand: .imSchnitt, termin: morgen, heute: Self.heute) == .inBearbeitung)
         #expect(DrehUebersicht.zeichen(stand: .imSchnitt, termin: morgen, heute: Self.heute, bildStand: .fertig) == .fertig)
         #expect(DrehUebersicht.zeichen(stand: .imSchnitt, termin: morgen, heute: Self.heute, bildStand: .wartet) == .fertig)
         #expect(DrehUebersicht.zeichen(stand: .online, termin: morgen, heute: Self.heute, bildStand: .online) == .online)
-        #expect(DrehUebersicht.zeichen(stand: .geplant, termin: gestern, heute: Self.heute) == .geplant)
+        #expect(DrehUebersicht.zeichen(stand: .geplant, termin: gestern, heute: Self.heute) == .verzug)
         #expect(DrehUebersicht.zeichen(stand: .imSchnitt, termin: gestern, heute: Self.heute, bildStand: .fertig) == .fertig)
-        #expect(DrehUebersicht.imVerzug(stand: .imSchnitt, termin: gestern, heute: Self.heute, bildStand: .fertig))
+        #expect(!DrehUebersicht.imVerzug(stand: .imSchnitt, termin: gestern, heute: Self.heute, bildStand: .fertig))
         #expect(!DrehUebersicht.imVerzug(stand: .online, termin: gestern, heute: Self.heute, bildStand: .online))
         #expect(DrehZeichen.allCases.count == 5)
         #expect(Set(DrehZeichen.allCases.map(\.wort)).count == DrehZeichen.allCases.count)
@@ -277,7 +277,7 @@ struct DrehTabRunde7Tests {
     func fertigAusDemBestand() throws {
         let video = K.video("Fertig", termin: "2026-12-12")
         let ohne = DrehUebersicht.eintraege(videos: [video], staende: [video.id: .imSchnitt], formate: [], heute: Self.heute)
-        #expect(ohne.first?.zeichen == .imSchnitt)
+        #expect(ohne.first?.zeichen == .inBearbeitung)
         let mit = DrehUebersicht.eintraege(
             videos: [video], staende: [video.id: .imSchnitt], bildStaende: [video.id: .fertig], formate: [], heute: Self.heute)
         #expect(mit.first?.zeichen == .fertig)
