@@ -180,6 +180,10 @@ extension Plan {
                 m.wenn(teil.marker.contains(where: { ($0.stelleMs ?? 0) < 0 }), t + "/marker/stelle_ms",
                        "Ein Marker in \(name) liegt vor dem Anfang des Teils.")
                 m.wenn((teil.festeDauerMs ?? 0) < 0, t + "/feste_dauer_ms", "Die Dauer von \(name) darf nicht unter 0 liegen.")
+                for unterAbschnitt in teil.abschnitte ?? [] {
+                    m.wenn(unterAbschnitt.abSatz < 0, t + "/abschnitte/" + unterAbschnitt.id.text + "/ab_satz",
+                           "Ein Abschnitt in \(name) beginnt vor dem ersten Satz.")
+                }
             }
         }
         return m.alle
@@ -197,6 +201,9 @@ extension Dreh {
             m.wenn(videoId != nil, "video_id", "Ein freier Dreh gehört zu keinem Video.")
         } else {
             m.wenn(videoId == nil, "video_id", "Der Dreh gehört zu keinem Video.")
+        }
+        if art == .dynamisch {
+            m.wenn(!teilIds.isEmpty, "teil_ids", "Ein dynamischer Dreh hat keine Teile: Der Bereich steht in jeder Aufnahme.")
         }
         return m.alle
     }
@@ -222,6 +229,21 @@ extension Ereignis {
             m.wenn(daten[DatenSchluessel.versatzMs]?.ganzzahl == nil, "daten/versatz_ms", "Der Versatz der Uhr fehlt.")
             let genauigkeit = daten[DatenSchluessel.genauigkeitMs]?.ganzzahl
             m.wenn((genauigkeit ?? -1) < 0, "daten/genauigkeit_ms", "Die Genauigkeit der Uhr fehlt.")
+        // Dynamischer Dreh (DA01), Inhalt: DynamischerDreh.swift.
+        case .aufnahmeStart:
+            m.aufnahmeStartDynamisch(daten)
+        case .besterTake:
+            m.besterTakeDynamisch(daten)
+        case .takesErkannt:
+            m.takesErkanntMaengel(daten)
+        case .takeGrenzen:
+            m.takeGrenzenMaengel(daten)
+        case .takeVerworfen:
+            m.takeVerworfenMaengel(daten)
+        case .pruefenGeloest:
+            m.pruefenGeloestMaengel(daten)
+        case .takeKamera:
+            m.takeKameraMaengel(daten)
         default:
             break
         }

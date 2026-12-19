@@ -7,6 +7,9 @@ public enum DrehArt: String, Codable, Hashable, Sendable, CaseIterable {
     case nachdrehen
     /// Frei drehen: ohne Video und ohne Teile; die Clips gehen ins Material (siehe `FreiDrehen`).
     case frei
+    /// Dynamischer Dreh (DA01): eine Sitzung mit beliebig vielen Aufnahmen. Der Bereich steht je Aufnahme im Ereignis
+    /// `aufnahme_start` (`bereich_id`); der Dreh hat darum keine Teile (`teilIds` leer) und gehört zu einem Video.
+    case dynamisch
 }
 
 /// Ein Dreh eines Videos (bei `frei` ohne Video).

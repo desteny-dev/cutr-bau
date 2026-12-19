@@ -26,6 +26,18 @@ public enum EreignisArt: String, Codable, Hashable, Sendable, CaseIterable {
     case uhrGemessen = "uhr_gemessen"
     /// Diese Kamera zeigt jetzt das Live-Bild (Daten: `geraet_id`).
     case kameraGewaehlt = "kamera_gewaehlt"
+    // Dynamischer Dreh (DA01). Inhalt und Lesen: `DynamischesEreignis` (DynamischerDreh.swift). Die bestehende Ableitung der Takes
+    // übergeht sie (`default`); die neue Ableitung kommt in DA02.
+    /// Einmal am Ende jeder Aufnahme: die erkannten Takes und Prüf-Stücke (Daten: `clip`, `takes`, `pruefen`).
+    case takesErkannt = "takes_erkannt"
+    /// Der Nutzer zieht die Grenzen eines Takes (Daten: `take_id`, `von_ms`, `bis_ms`).
+    case takeGrenzen = "take_grenzen"
+    /// Ein Take ist verworfen oder zurückgeholt (Daten: `take_id`, `verworfen`).
+    case takeVerworfen = "take_verworfen"
+    /// Ein Prüf-Stück ist gelöst (Daten: `pruef_id`, `loesung`; bei „gehört zu“ auch `bereich_id` und die neue `take_id`).
+    case pruefenGeloest = "pruefen_geloest"
+    /// Welche Kamera für einen Take (oder ein Stück davon) gilt (Daten: `take_id`, `geraet_id`, wahlweise `von_ms` und `bis_ms`).
+    case takeKamera = "take_kamera"
 }
 
 /// Ein Ereignis eines Drehs. Ereignisse werden nur angehängt, nie geändert.

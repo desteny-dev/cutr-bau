@@ -72,17 +72,21 @@ public struct TeilAbschnitt: Codable, Hashable, Sendable {
     public var titel: String?
     /// Nummer des ersten Satzes (ab 0) im Text der Szene.
     public var abSatz: Int
+    /// Gewünschte Kamera für diesen Abschnitt (DA01); nil = es gilt der Wunsch der Szene (`Teil.kameraWunsch`).
+    public var kameraWunsch: KameraBuchstabe?
 
-    public init(id: Kennung = Kennung(), titel: String? = nil, abSatz: Int) {
+    public init(id: Kennung = Kennung(), titel: String? = nil, abSatz: Int, kameraWunsch: KameraBuchstabe? = nil) {
         self.id = id
         self.titel = titel
         self.abSatz = abSatz
+        self.kameraWunsch = kameraWunsch
     }
 
     enum CodingKeys: String, CodingKey {
         case id
         case titel
         case abSatz = "ab_satz"
+        case kameraWunsch = "kamera_wunsch"
     }
 }
 

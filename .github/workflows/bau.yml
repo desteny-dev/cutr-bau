@@ -1,6 +1,8 @@
 name: bau
-# Mac-Bau fuer Cutr: App bauen, Bilder, Start im Simulator, danach TestFlight.
-# Nur von Hand (workflow_dispatch). Ergebnisse (Bilder, Logs) werden verschluesselt abgelegt.
+# Mac-Bau fuer Cutr. Zwei getrennte Auftraege laufen gleichzeitig:
+#   pruefen    = App bauen, Bilder, Start im Simulator (Ergebnisse verschluesselt)
+#   testflight = signieren, .ipa, hochladen
+# Ursache der Trennung (19.12.): beides hintereinander in einem Auftrag riss die 60-Minuten-Grenze (Lauf 50514265580 abgebrochen).
 on:
   workflow_dispatch:
     inputs:
@@ -28,25 +30,10 @@ env:
   CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
 
 jobs:
-  vorpruefung:
-    name: Apple-Zugang und App pruefen
-    if: inputs.testflight
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - run: pip install --quiet codemagic-cli-tools
-      - name: App in App Store Connect vorhanden?
-        run: |
-          N=$(app-store-connect apps list --bundle-id-identifier "$BUNDLE_ID" --strict-match-identifier --json | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
-          if [ "$N" = "0" ]; then echo "::error::App $BUNDLE_ID fehlt in App Store Connect (von Hand anlegen)"; exit 1; fi
-          echo "App vorhanden"
-
-  app:
-    name: App bauen, Bilder, Start, TestFlight
-    needs: [vorpruefung]
-    if: always() && (needs.vorpruefung.result == 'success' || needs.vorpruefung.result == 'skipped')
+  pruefen:
+    name: App bauen, Bilder, Start
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 75
     env:
       BILDER: ${{ inputs.bilder }}
     steps:
@@ -78,19 +65,28 @@ jobs:
           path: ergebnis.tgz.enc
           retention-days: 3
 
-      # ---- TestFlight (nur wenn alles davor gruen) ----
+  testflight:
+    name: Signieren, .ipa, TestFlight
+    if: inputs.testflight
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
       - name: Werkzeuge
-        if: inputs.testflight
         run: pip3 install --quiet --break-system-packages codemagic-cli-tools || pip3 install --quiet codemagic-cli-tools
+      - name: App in App Store Connect vorhanden?
+        run: |
+          N=$(app-store-connect apps list --bundle-id-identifier "$BUNDLE_ID" --strict-match-identifier --json | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
+          if [ "$N" = "0" ]; then echo "::error::App $BUNDLE_ID fehlt in App Store Connect"; exit 1; fi
+      - name: Xcode-Projekt erzeugen
+        run: bash app/ci.sh projekt
       - name: Signierung einrichten
-        if: inputs.testflight
         run: |
           keychain initialize
           app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
           keychain add-certificates
           xcode-project use-profiles --project app/Cutr.xcodeproj
       - name: Build-Nummer = hoechste Nummer in TestFlight + 1
-        if: inputs.testflight
         run: |
           APP_ID=$(app-store-connect apps list --bundle-id-identifier "$BUNDLE_ID" --strict-match-identifier --json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d[0]["id"])')
           LETZTE=$(app-store-connect get-latest-testflight-build-number "$APP_ID" 2>/dev/null | tail -n 1 | tr -dc '0-9' || true)
@@ -99,8 +95,6 @@ jobs:
           perl -pi -e "s/CURRENT_PROJECT_VERSION = [0-9]+;/CURRENT_PROJECT_VERSION = $NEUE;/g" app/Cutr.xcodeproj/project.pbxproj
           grep -q "CURRENT_PROJECT_VERSION = $NEUE;" app/Cutr.xcodeproj/project.pbxproj
       - name: .ipa bauen
-        if: inputs.testflight
         run: xcode-project build-ipa --project app/Cutr.xcodeproj --scheme Cutr > /tmp/ipa.log 2>&1 || { grep -E "error:" /tmp/ipa.log | head -30; exit 1; }
       - name: Nach TestFlight hochladen
-        if: inputs.testflight
         run: app-store-connect publish --path "build/ios/ipa/*.ipa"
