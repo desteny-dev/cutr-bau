@@ -1,0 +1,7 @@
+{
+  "hinweis": "Die Regel „Kennungen nur aus Bedienkennung“. Sie steht nur hier: `node werkzeug/vor_push.mjs` und `AnlegenTests.testKennungenKommenNurAusBedienkennung` lesen diese Datei. Eine Zeile mit `.accessibilityIdentifier(` muss mit einem der erlaubten Anfänge weitergehen (eine Kennung aus `Bedienkennung` oder ein Parameter, der sie nur durchreicht); ein Aufruf mit einer Kennung als Text (`kennung: \"…\"`) ist überall verboten.",
+  "ordner": "app/Cutr",
+  "bedienkennung": "app/Cutr/Oberflaeche/Baukasten/Bedienkennung.swift",
+  "erlaubteAnfaenge": ["Bedienkennung.", "kennung)", "knopfKennung)", "platz.kennung)", "option.kennung)"],
+  "verbotenImText": ["ennung: \""]
+}
