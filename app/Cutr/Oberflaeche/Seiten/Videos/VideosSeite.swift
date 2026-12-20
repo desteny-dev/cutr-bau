@@ -60,6 +60,10 @@ struct VideosSeite: View {
                         pfad: art == anfang.art ? anfang.pfad : [], oeffne: oeffne
                     )
                     .id(art)
+                    // Auftrag E09: Was im Papierkorb liegt, steht hier unter den Videos (nur wenn etwas drin liegt).
+                    if art == .videos, !zustand.videosImPapierkorb.isEmpty {
+                        papierkorbKarte
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -82,6 +86,20 @@ struct VideosSeite: View {
                         ortOffen = false
                     }
                 })
+        }
+    }
+
+    /// „Papierkorb“ mit der Zahl der Videos darin; ein Tipp öffnet die Seite, auf der man sie zurückholt.
+    private var papierkorbKarte: some View {
+        Karte {
+            Taste(haptik: .leicht, stil: .zeile, aktion: { oeffne(.papierkorb) }) {
+                Zeile(PapierkorbText.liste, unten: {
+                    Nebentext(PapierkorbText.anzahlText(zustand.videosImPapierkorb.count))
+                }, hinten: {
+                    ZeilenPfeil()
+                })
+            }
+            .accessibilityIdentifier(Bedienkennung.papierkorbListe)
         }
     }
 
@@ -309,9 +327,12 @@ struct FormatSeite: View {
         let eintraege = Ordner.eintraege(formatId: formatId, videos: zustand.videos)
         ScrollView {
             VStack(alignment: .leading, spacing: Abstand.rand) {
+                // E09: Hat jemand anderes das Format inzwischen geändert, steht der Satz dazu hier.
+                AbgelehntHinweis()
                 uebersicht(kachel)
                 plan
                 videos(eintraege)
+                aendernKarte
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Abstand.seite)
@@ -321,6 +342,23 @@ struct FormatSeite: View {
         .background(Farbe.hintergrund.wert)
         .navigationTitle(kachel.name)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    // MARK: - Ändern (Auftrag E09)
+
+    /// „Format ändern“ öffnet das Blatt (Name, Takt, Länge, Hoch/Quer); „Einzeln“ ist kein Format und hat nichts zu ändern.
+    @ViewBuilder
+    private var aendernKarte: some View {
+        if let formatId {
+            Karte {
+                Taste(haptik: .leicht, stil: .zeile, aktion: { zustand.zeigeAendern(.formatAendern(formatId)) }) {
+                    Zeile("Format ändern", hinten: {
+                        ZeilenPfeil()
+                    })
+                }
+                .accessibilityIdentifier(Bedienkennung.formatAendern)
+            }
+        }
     }
 
     // MARK: - Übersicht

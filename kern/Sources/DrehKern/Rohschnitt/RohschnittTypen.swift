@@ -30,6 +30,9 @@ public struct RohschnittEingabe: Hashable, Sendable {
     public var sprechstellen: [Sprechstelle]
     /// Weitere gerechnete Auslassungen (Dreh-Zeit), z. B. das Stück vor „Nochmal“.
     public var weitereAuslassungen: [AuslassungsSpanne]
+    /// Gemessene Lautstärke je Clip der Regie (Kennung des Clips, DA16): Stille-Auslassungen rasten an der echten Stille
+    /// ein. Fehlt ein Clip: wie vor DA16.
+    public var pegel: [Kennung: Pegel]
 
     public init(
         plan: Plan,
@@ -44,7 +47,8 @@ public struct RohschnittEingabe: Hashable, Sendable {
         stille: StilleEinstellung = .aus,
         transkripte: [Transkript] = [],
         sprechstellen: [Sprechstelle] = [],
-        weitereAuslassungen: [AuslassungsSpanne] = []
+        weitereAuslassungen: [AuslassungsSpanne] = [],
+        pegel: [Kennung: Pegel] = [:]
     ) {
         self.plan = plan
         self.drehs = drehs
@@ -59,6 +63,7 @@ public struct RohschnittEingabe: Hashable, Sendable {
         self.transkripte = transkripte
         self.sprechstellen = sprechstellen
         self.weitereAuslassungen = weitereAuslassungen
+        self.pegel = pegel
     }
 }
 
@@ -223,13 +228,17 @@ public struct RohschnittStueck: Codable, Hashable, Sendable {
     /// Was der Film aus dem Stück überspringt (DA20): Dreh-Zeit, innerhalb von `drehVonMs`…`drehBisMs`, geordnet, ohne
     /// Überlappung. Länge im Film = `drehBisMs - drehVonMs - ausgelassenMs`. Leer = das ganze Stück (fehlt dann im JSON).
     public var auslassungen: [RohschnittAuslassung]
+    /// Kamera-Wechsel im Stück (SC1, Konzept DA 2.9): lückenlos über `drehVonMs`…`drehBisMs`, geordnet. Leer = das ganze Stück
+    /// auf `kamera` (fehlt dann im JSON). Immer vollständig: `kameraStrecken`.
+    public var kameraSpur: [RohschnittKameraStrecke] = []
 
     public var dauerMs: Int { filmBisMs - filmVonMs }
 
     public init(teilId: Kennung, abschnittId: Kennung, take: RohschnittTake,
                 filmVonMs: Int, filmBisMs: Int, drehVonMs: Int, drehBisMs: Int,
                 kamera: RohschnittKamera, zoomPromille: Int, bild: [StelleImClip], ton: StelleImClip?, dazu: [Dazu],
-                zusatz: [RohschnittZusatz] = [], auslassungen: [RohschnittAuslassung] = []) {
+                zusatz: [RohschnittZusatz] = [], auslassungen: [RohschnittAuslassung] = [],
+                kameraSpur: [RohschnittKameraStrecke] = []) {
         self.teilId = teilId
         self.abschnittId = abschnittId
         self.take = take
@@ -244,6 +253,7 @@ public struct RohschnittStueck: Codable, Hashable, Sendable {
         self.dazu = dazu
         self.zusatz = zusatz
         self.auslassungen = auslassungen
+        self.kameraSpur = kameraSpur
     }
 
     public init(from decoder: Decoder) throws {
@@ -262,6 +272,7 @@ public struct RohschnittStueck: Codable, Hashable, Sendable {
         dazu = try c.decode([Dazu].self, forKey: .dazu)
         zusatz = try c.decode([RohschnittZusatz].self, forKey: .zusatz)
         auslassungen = try c.decodeIfPresent([RohschnittAuslassung].self, forKey: .auslassungen) ?? []
+        kameraSpur = try c.decodeIfPresent([RohschnittKameraStrecke].self, forKey: .kameraSpur) ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -280,6 +291,7 @@ public struct RohschnittStueck: Codable, Hashable, Sendable {
         try c.encode(dazu, forKey: .dazu)
         try c.encode(zusatz, forKey: .zusatz)
         if !auslassungen.isEmpty { try c.encode(auslassungen, forKey: .auslassungen) }
+        if !kameraSpur.isEmpty { try c.encode(kameraSpur, forKey: .kameraSpur) }
     }
 
     enum CodingKeys: String, CodingKey {
@@ -297,6 +309,7 @@ public struct RohschnittStueck: Codable, Hashable, Sendable {
         case dazu
         case zusatz
         case auslassungen
+        case kameraSpur = "kamera_spur"
     }
 }
 

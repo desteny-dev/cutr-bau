@@ -208,13 +208,17 @@ public struct BauPlan: Codable, Hashable, Sendable {
             var stuecke: [BauStueck] = []
             var ebenen: [BauEbene] = []
             for s in teile {
-                let bild: StelleImClip? = s.kamera.geraetId.flatMap { id in s.bild.first(where: { $0.geraetId == id }) }
-                // Ohne Auslassung ein Bau-Stück; mit Auslassungen (DA20) eins je Spanne, die bleibt.
+                // Ohne Auslassung und Kamera-Wechsel ein Bau-Stück; sonst eins je Spanne, die bleibt (DA20), und je Kamera (SC1).
                 for rest in Self.imFilm(s) {
-                    stuecke.append(BauStueck(teilId: s.teilId, kamera: s.kamera.buchstabe, filmVonMs: rest.filmVonMs,
-                                             filmBisMs: rest.filmBisMs, zoomPromille: s.zoomPromille,
-                                             bild: datei(bild.map { Self.verschoben($0, s, rest.spanne) }),
-                                             ton: s.ton.map { datei(Self.verschoben($0, s, rest.spanne)) }))
+                    for teil in Self.jeKamera(s, rest) {
+                        stuecke.append(BauStueck(teilId: s.teilId, kamera: teil.strecke.buchstabe, filmVonMs: teil.filmVonMs,
+                                                 filmBisMs: teil.filmBisMs, zoomPromille: s.zoomPromille,
+                                                 bild: datei(teil.strecke.bild.map {
+                                                     KameraSpur.verschoben($0, vonMs: teil.strecke.vonMs, bisMs: teil.strecke.bisMs,
+                                                                           spanne: teil.spanne)
+                                                 }),
+                                                 ton: s.ton.map { datei(Self.verschoben($0, s, teil.spanne)) }))
+                    }
                 }
                 ebenen += Self.ebenen(s, materialMit)
             }
@@ -235,6 +239,21 @@ public struct BauPlan: Codable, Hashable, Sendable {
         for spanne in s.behalten {
             aus.append((spanne, film, film + spanne.dauerMs))
             film += spanne.dauerMs
+        }
+        return aus
+    }
+
+    /// Eine Spanne, die im Film bleibt, geteilt an den Kamera-Wechseln des Stücks (SC1): je Teil die Strecke der Kamera,
+    /// die Spanne in Dreh-Zeit und die Lage im Film. Ohne Wechsel: die Spanne mit der Kamera des Stücks.
+    static func jeKamera(_ s: RohschnittStueck, _ rest: (spanne: DrehSpanne, filmVonMs: Int, filmBisMs: Int))
+        -> [(strecke: RohschnittKameraStrecke, spanne: DrehSpanne, filmVonMs: Int, filmBisMs: Int)] {
+        var aus: [(strecke: RohschnittKameraStrecke, spanne: DrehSpanne, filmVonMs: Int, filmBisMs: Int)] = []
+        for strecke in s.kameraStrecken {
+            let von = max(strecke.vonMs, rest.spanne.vonMs)
+            let bis = min(strecke.bisMs, rest.spanne.bisMs)
+            guard bis > von else { continue }
+            let filmVon = rest.filmVonMs + von - rest.spanne.vonMs
+            aus.append((strecke, DrehSpanne(vonMs: von, bisMs: bis), filmVon, filmVon + bis - von))
         }
         return aus
     }

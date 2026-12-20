@@ -5,6 +5,8 @@ import Foundation
 /// - `drehs/<dreh>/clips.jsonl`: je fertige Aufnahme eine Zeile `Clip`, sobald die Kamera stoppt
 /// - `drehs/<dreh>/woerter/<Clipname ohne Endung>.jsonl`: je gehörtes Wort eine Zeile `Wort`, sobald es gehört ist
 /// - `drehs/<dreh>/transkripte/<Clipname ohne Endung>.json`: das Transkript des Clips, sobald er endet
+/// - `drehs/<dreh>/pegel/<Clipname ohne Endung>.json`: die gemessene Lautstärke des Clips (`Pegel`, DA16), sobald er endet
+///   oder nachträglich gemessen ist
 /// Es wird nur angehängt (Zeilen) oder eine Datei ganz neu geschrieben (Transkript, atomar). Bricht die App ab, ist alles da,
 /// was vorher geschrieben war; eine halbe letzte Zeile wird beim Lesen übersprungen (`ZeilenDatei`).
 public final class AufnahmeAblage: @unchecked Sendable {
@@ -59,6 +61,11 @@ public final class AufnahmeAblage: @unchecked Sendable {
             .appendingPathComponent(Self.stamm(dateiname) + ".json")
     }
 
+    private func pegelDatei(dreh: Kennung, clip dateiname: String) -> URL {
+        ordner(dreh: dreh).appendingPathComponent("pegel", isDirectory: true)
+            .appendingPathComponent(Self.stamm(dateiname) + ".json")
+    }
+
     /// Der Clipname ohne Endung (`D13_L01_D_001.mov` → `D13_L01_D_001`).
     static func stamm(_ dateiname: String) -> String {
         (dateiname as NSString).deletingPathExtension
@@ -100,7 +107,25 @@ public final class AufnahmeAblage: @unchecked Sendable {
         try Kodierung.schreiben(transkript).write(to: datei, options: .atomic)
     }
 
+    /// Schreibt die gemessene Lautstärke einer Aufnahme (ersetzt eine ältere derselben Aufnahme, atomar).
+    public func pegelSchreiben(_ pegel: Pegel, dreh: Kennung, clip dateiname: String) throws {
+        schloss.lock()
+        defer { schloss.unlock() }
+        let datei = pegelDatei(dreh: dreh, clip: dateiname)
+        try FileManager.default.createDirectory(at: datei.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Kodierung.schreiben(pegel).write(to: datei, options: .atomic)
+    }
+
     // MARK: Lesen
+
+    /// Die gemessene Lautstärke einer Aufnahme; nil, wenn sie (noch) nicht gemessen oder nicht lesbar ist: dann gilt alles
+    /// wie ohne Pegel, und sie lässt sich nachträglich messen.
+    public func pegel(dreh: Kennung, clip dateiname: String) -> Pegel? {
+        schloss.lock()
+        defer { schloss.unlock() }
+        guard let daten = try? Data(contentsOf: pegelDatei(dreh: dreh, clip: dateiname)) else { return nil }
+        return try? Kodierung.lesen(Pegel.self, aus: daten)
+    }
 
     /// Die Drehs, von denen es Aufnahmen gibt.
     public func drehs() throws -> [Kennung] {

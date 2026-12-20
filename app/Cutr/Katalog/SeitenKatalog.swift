@@ -51,6 +51,7 @@ enum SeitenKatalog {
         alle.append(contentsOf: KatalogE04.eintraege)
         alle.append(contentsOf: KatalogDA14.eintraege)
         alle.append(contentsOf: KatalogD11.eintraege)
+        alle.append(contentsOf: KatalogE09.eintraege)
         return alle
     }
 
@@ -217,10 +218,10 @@ enum SeitenKatalog {
             eintrag("videos_ordner_shorts", seite: "Archiv", zustand: "Videos: ein Video geöffnet, seine Shorts", modus: .dunkel) {
                 Geruest(ort: .videos, videos: ArchivStart(pfad: shortsPfad()))
             },
-            eintrag("videos_clips", seite: "Archiv", zustand: "Clips: Ordner nach Tätigkeit, rechts der Ort-Filter „Alle Orte“", modus: .dunkel) {
+            eintrag("videos_clips", seite: "Archiv", zustand: "Clips: noch keine (E09: keine erfundenen Einträge), Eingang „Neues Video“", modus: .dunkel) {
                 Geruest(ort: .videos, videos: ArchivStart(art: .clips))
             },
-            eintrag("videos_sounds", seite: "Archiv", zustand: "Sounds: Ordner nach dem, was zu hören ist", modus: .dunkel) {
+            eintrag("videos_sounds", seite: "Archiv", zustand: "Sounds: noch keine, Eingang „Neues Video“", modus: .dunkel) {
                 Geruest(ort: .videos, videos: ArchivStart(art: .sounds))
             },
             eintrag("videos_liste", seite: "Archiv", zustand: "Videos: ein Format geöffnet, als Liste", modus: .dunkel) {
@@ -249,7 +250,7 @@ enum SeitenKatalog {
     @MainActor
     private static var dreh: [KatalogEintrag] {
         [
-            eintrag("dreh", seite: "Dreh", zustand: "normal (D10): feste Fläche ohne Rollen – oben ‹ KW › symmetrisch und die Ringe dieser Woche (groß „2“, klein „von 3“), Kalender mit ⓘ und Woche · Monat, darin der geöffnete Tag mit so vielen Zeilen, wie Platz haben; unten fest Neues Video · Probe · Geräte; sieben Formate", modus: .dunkel) {
+            eintrag("dreh", seite: "Dreh", zustand: "normal (D10): feste Fläche ohne Rollen – oben ‹ KW › symmetrisch und die Ringe dieser Woche (groß „2“, klein „von 3“), Kalender mit ⓘ und Woche · Monat, darin der geöffnete Tag mit so vielen Zeilen, wie Platz haben; unten fest Neues Video · Geräte (kein Probe-Knopf mehr, E09); sieben Formate", modus: .dunkel) {
                 Geruest(ort: .dreh).environment(siebenFormate())
             },
             eintrag("dreh_hell", seite: "Dreh", zustand: "normal, hell", modus: .hell) {

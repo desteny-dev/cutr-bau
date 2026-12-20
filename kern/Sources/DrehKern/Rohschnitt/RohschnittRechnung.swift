@@ -164,6 +164,8 @@ struct RohschnittRechner {
         for k in ohneTeil {
             ueberspringen(k, .verwaist)
         }
+        // Kamera-Wünsche je Take aus `take_kamera` (SC1, Konzept DA 2.9).
+        let kameraWuensche = KameraSpur.wuensche(e.drehs)
 
         for abschnitt in e.plan.abschnitte {
             let abschnittVon = film
@@ -199,6 +201,12 @@ struct RohschnittRechner {
                     } else {
                         ueberspringen(k, k.kamera == nil ? .verwaist : .keinBild)
                     }
+                }
+                let wuensche = take.takeId.flatMap { kameraWuensche[$0] } ?? []
+                if kor.kamera == nil, let geraetId = KameraSpur.ganzerTake(wuensche),
+                   let b = e.geraete.first(where: { $0.id == geraetId })?.buchstabe,
+                   deckt(b, vonMs: take.vonMs, bisMs: take.bisMs, zeit: zeit) != nil {
+                    vonHand = b
                 }
                 let kamerawahl = Kamerawahl.waehlen(
                     wunsch: wunsch, haupt: e.hauptKamera, tonGeraet: e.tonGeraet, vonHand: vonHand,
@@ -282,6 +290,19 @@ struct RohschnittRechner {
                     }
                 }
 
+                // Kamera-Spur (SC1): Wechsel im Stück aus `take_kamera` mit Zeitraum; je Strecke nur eine Kamera, die sie ganz hat.
+                let kameraSpur = KameraSpur.rechnen(
+                    vonMs: von, bisMs: bis,
+                    basis: RohschnittKameraStrecke(vonMs: von, bisMs: bis, buchstabe: buchstabe, geraetId: bildTreffer?.geraet.id,
+                                                   bild: bildStelle),
+                    wuensche: wuensche,
+                    strecke: { geraetId, v, b in
+                        guard let g = e.geraete.first(where: { $0.id == geraetId }),
+                              case .ganz(let s) = zeit.stelle(geraetId: geraetId, vonMs: v, bisMs: b) else { return nil }
+                        return RohschnittKameraStrecke(vonMs: v, bisMs: b, buchstabe: g.buchstabe, geraetId: geraetId,
+                                                       bild: Self.stelleImClip(s, g))
+                    })
+
                 // Zoom
                 let zahl = lauf?.buchstabe == buchstabe ? (lauf?.zahl ?? 0) + 1 : 1
                 lauf = (buchstabe, zahl)
@@ -307,7 +328,7 @@ struct RohschnittRechner {
                         grund: grund, geraetId: bildTreffer?.geraet.id),
                     zoomPromille: zahl % 2 == 0 ? Rohschnitt.zoomPromille : Rohschnitt.ohneZoomPromille,
                     bild: bild, ton: ton,
-                    dazu: zugaben.dazu, zusatz: zugaben.zusatz, auslassungen: auslassungen)
+                    dazu: zugaben.dazu, zusatz: zugaben.zusatz, auslassungen: auslassungen, kameraSpur: kameraSpur)
                 stuecke.append(stueck)
                 if !gruende.isEmpty {
                     unsicher.append(UnsichereStelle(teilId: teil.id, filmMs: filmVon, gruende: gruende))
@@ -435,17 +456,21 @@ struct RohschnittRechner {
     // MARK: - Auslassungen (DA20)
 
     /// Die Auslassungen eines Stücks `[vonMs, bisMs]` (Dreh-Zeit): Stille aus den Wörtern des Clips der Regie und den
-    /// weiteren Sprechstellen, dazu die weiteren gerechneten Spannen und die Korrekturen (`Auslassungen.imStueck`).
+    /// weiteren Sprechstellen, eingerastet am Pegel dieses Clips (DA16), dazu die weiteren gerechneten Spannen und die
+    /// Korrekturen (`Auslassungen.imStueck`).
     func auslassungenRechnen(_ take: Take, _ zeit: DrehZeit, vonMs: Int, bisMs: Int) -> [RohschnittAuslassung] {
         var stille: [DrehSpanne] = []
         if e.stille.an {
             var sprechen = e.sprechstellen.filter { $0.drehId == take.drehId }
-            if let clip = zeit.regieClip(nummer: take.clip),
-               let transkript = e.transkripte.first(where: { $0.clipId == clip.id }) {
-                sprechen += Auslassungen.sprechstellen(transkript, drehId: take.drehId,
-                                                       startDrehMs: clip.startDrehMs ?? take.clipStartMs)
+            var gemessen: [DrehSpanne] = []
+            if let clip = zeit.regieClip(nummer: take.clip) {
+                let start = clip.startDrehMs ?? take.clipStartMs
+                if let transkript = e.transkripte.first(where: { $0.clipId == clip.id }) {
+                    sprechen += Auslassungen.sprechstellen(transkript, drehId: take.drehId, startDrehMs: start)
+                }
+                if let pegel = e.pegel[clip.id] { gemessen = pegel.stille(abMs: start) }
             }
-            stille = Auslassungen.stille(sprechen, vonMs: vonMs, bisMs: bisMs, einstellung: e.stille)
+            stille = Auslassungen.stille(sprechen, vonMs: vonMs, bisMs: bisMs, einstellung: e.stille, gemessen: gemessen)
         }
         return Auslassungen.imStueck(drehId: take.drehId, vonMs: vonMs, bisMs: bisMs, stille: stille,
                                      weitere: e.weitereAuslassungen, korrekturen: auslassungKorrekturen)

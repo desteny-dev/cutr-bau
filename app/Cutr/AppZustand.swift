@@ -124,6 +124,10 @@ final class AppZustand {
     private(set) var rhythmusTaktWahl: Zeitraum?
     /// Welches Blatt zum Anlegen offen ist (Kanal, Format, Video); nil = keins. Die Blätter hängen am Gerüst.
     var anlegeBlatt: AnlegeBlatt?
+    /// Auftrag E09: Der Hinweis „… liegt jetzt im Papierkorb“ mit „Rückgängig“ (5 s) und was „Rückgängig“ tut. Er hängt am Gerüst,
+    /// weil die Seite des Videos danach schon zu ist.
+    var papierkorbHinweis: RueckgaengigEintrag?
+    var papierkorbWende: PapierkorbWende?
     /// Das zuletzt angelegte Video: Das Gerüst öffnet seine Seite und setzt den Wert zurück.
     var angelegtesVideo: Kennung?
     /// Auftrag E01: Welche Seite nach dem Anlegen aufgeht (Wahl „Direkt drehen“ oder „Erst planen“); sonst die Seite des Videos.

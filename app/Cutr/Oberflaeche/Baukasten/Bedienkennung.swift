@@ -100,6 +100,35 @@ enum Bedienkennung {
     /// Der Satz „nicht übernommen“ auf der Seite und sein Knopf „Gelesen“.
     static let abgelehntGelesen = "abgelehnt_gelesen"
 
+    // MARK: Ändern und Papierkorb (Auftrag E09)
+
+    /// Die Einstiege „Ändern“ auf den Seiten von Kanal, Format und Video (sie öffnen je ein Blatt).
+    static let kanalAendern = "kanal_aendern"
+    static let formatAendern = "format_aendern"
+    static let videoAendern = "video_aendern"
+    /// Das Blatt „Kanal ändern“: Name, Sprache (je Sprache ein Platz), Hauptknopf.
+    static let kanalAendernName = "kanal_aendern_name"
+    static func kanalAendernSprache(_ roh: String) -> String { "kanal_aendern_sprache_" + roh }
+    static let kanalAendernSpeichern = "kanal_aendern_speichern"
+    /// Das Blatt „Format ändern“: Name, Takt (Anzahl und Zeitraum), Länge, Hoch/Quer, Hauptknopf.
+    static let formatAendernName = "format_aendern_name"
+    static func formatAendernTakt(_ anzahl: Int) -> String { "format_aendern_takt_\(anzahl)" }
+    static func formatAendernZeitraum(_ roh: String) -> String { "format_aendern_zeitraum_" + roh }
+    static func formatAendernLaenge(_ minuten: Int) -> String { "format_aendern_laenge_\(minuten)" }
+    static func formatAendernForm(_ roh: String) -> String { "format_aendern_form_" + roh }
+    static let formatAendernSpeichern = "format_aendern_speichern"
+    /// Das Blatt „Video ändern“: Name, Termin (früher, später, kein Termin), Sprech-Art, Hauptknopf.
+    static let videoAendernName = "video_aendern_name"
+    static let videoAendernTerminFrueher = "video_aendern_termin_frueher"
+    static let videoAendernTerminSpaeter = "video_aendern_termin_spaeter"
+    static let videoAendernTerminKein = "video_aendern_termin_kein"
+    static func videoAendernSprechArt(_ roh: String) -> String { "video_aendern_sprech_art_" + roh }
+    static let videoAendernSpeichern = "video_aendern_speichern"
+    /// Papierkorb: der Knopf auf der Seite des Videos, der Eingang zur Liste, „Zurückholen“ in der Liste.
+    static let papierkorbHinein = "papierkorb_hinein"
+    static let papierkorbListe = "papierkorb_liste"
+    static func papierkorbZurueck(_ video: String) -> String { "papierkorb_zurueck_" + video }
+
     // MARK: Probe am iPhone (Auftrag VG1)
 
     static let probeVorschau = "probe_vorschau"

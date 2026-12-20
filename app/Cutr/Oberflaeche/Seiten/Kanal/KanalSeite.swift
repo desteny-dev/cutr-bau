@@ -45,6 +45,7 @@ struct KanalSeite: View {
                         profil
                         videos(fuer: zustand.kanalPlattform)
                     }
+                    aendernKarte
                 }
             }
             .padding(.horizontal, Abstand.seite)
@@ -52,6 +53,23 @@ struct KanalSeite: View {
             .padding(.bottom, Mass.platzUnten)
         }
         .defaultScrollAnchor(unten ? .bottom : nil)
+    }
+
+    // MARK: - Ändern (Auftrag E09)
+
+    /// „Kanal ändern“ öffnet das Blatt (Name, Sprache der Videos).
+    @ViewBuilder
+    private var aendernKarte: some View {
+        if let kanal = zustand.gewaehlterKanal {
+            Karte {
+                Taste(haptik: .leicht, stil: .zeile, aktion: { zustand.zeigeAendern(.kanalAendern(kanal.id)) }) {
+                    Zeile("Kanal ändern", hinten: {
+                        ZeilenPfeil()
+                    })
+                }
+                .accessibilityIdentifier(Bedienkennung.kanalAendern)
+            }
+        }
     }
 
     // MARK: - Plattform

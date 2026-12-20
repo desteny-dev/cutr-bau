@@ -1,7 +1,7 @@
 import SwiftUI
 import DrehKern
 
-/// Katalog-Einträge Archiv (Auftrag D9, D10): Suche oben, Umschalter Liste · Kacheln, Ordner, Filter nach Ort als Pop-up.
+/// Katalog-Einträge Archiv (Auftrag D9, D10): Suche oben, Umschalter Liste · Kacheln, Ordner. Clips und Sounds sind leer (E09, Seiten dazu: `videos_clips`, `videos_sounds`).
 /// Der erste Eintrag einer Seite zeigt sie so, wie man sie normal sieht.
 enum KatalogArchiv {
     @MainActor
@@ -10,14 +10,11 @@ enum KatalogArchiv {
             eintrag("archiv_suche", seite: "Archiv", zustand: "Suchleiste ganz oben über Videos · Clips · Sounds, darunter die Ordner der Formate", modus: .dunkel) {
                 Geruest(ort: .videos, videos: ArchivStart())
             },
-            eintrag("archiv_suche_treffer", seite: "Archiv", zustand: "Clips: Suche „sagen“ findet „Sägen“ (ohne Akzent), Treffer als flache Liste", modus: .dunkel) {
-                Geruest(ort: .videos, videos: ArchivStart(art: .clips, suche: "sagen"))
-            },
             eintrag("archiv_suche_videos", seite: "Archiv", zustand: "Videos: Suche nach Titel, Treffer aus allen Formaten als flache Liste", modus: .dunkel) {
                 Geruest(ort: .videos, videos: ArchivStart(suche: sucheVideos()))
             },
-            eintrag("archiv_suche_kein_treffer", seite: "Archiv", zustand: "Suche ohne Treffer: nur „Kein Treffer“, die Leiste leert das ✕", modus: .dunkel) {
-                Geruest(ort: .videos, videos: ArchivStart(art: .sounds, suche: "Keller"))
+            eintrag("archiv_suche_kein_treffer", seite: "Archiv", zustand: "Videos: Suche ohne Treffer: nur „Kein Treffer“, die Leiste leert das ✕", modus: .dunkel) {
+                Geruest(ort: .videos, videos: ArchivStart(suche: "Keller"))
             },
             eintrag("archiv_umschalter_liste", seite: "Archiv", zustand: "Umschalter neben der Suche auf Liste: die Formate als Zeilen, der Knopf zeigt jetzt Kacheln", modus: .dunkel) {
                 Geruest(ort: .videos, videos: ArchivStart(darstellung: .liste))
@@ -27,21 +24,6 @@ enum KatalogArchiv {
             },
             eintrag("archiv_video_zeichen", seite: "Archiv", zustand: "Ein Format geöffnet, Kacheln: Hochkant/Quer steht an jedem einzelnen Video", modus: .dunkel) {
                 Geruest(ort: .videos, videos: ArchivStart(pfad: ersterOrdner(.videos)))
-            },
-            eintrag("archiv_clips_liste", seite: "Archiv", zustand: "Clips: eine Tätigkeit geöffnet, als Liste", modus: .dunkel) {
-                Geruest(ort: .videos, videos: ArchivStart(art: .clips, pfad: ersterOrdner(.clips), darstellung: .liste))
-            },
-            eintrag("archiv_clips_kacheln", seite: "Archiv", zustand: "Clips: eine Tätigkeit geöffnet, als Kacheln", modus: .dunkel) {
-                Geruest(ort: .videos, videos: ArchivStart(art: .clips, pfad: ersterOrdner(.clips), darstellung: .kacheln))
-            },
-            eintrag("archiv_clips_ort_popup", seite: "Archiv", zustand: "Clips: Pop-up des Ort-Filters aus der Pille (Alle Orte und jeder Ort mit Zahl), Seite dahinter unscharf und abgedunkelt", modus: .dunkel) {
-                Geruest(ort: .videos, videos: ArchivStart(art: .clips, ortOffen: true))
-            },
-            eintrag("archiv_clips_ort_gewaehlt", seite: "Archiv", zustand: "Clips: Ort „Werkstatt“ gewählt, nur noch deren Tätigkeits-Ordner", modus: .dunkel) {
-                Geruest(ort: .videos, videos: ArchivStart(art: .clips, ort: "Werkstatt"))
-            },
-            eintrag("archiv_clips_ort_hell", seite: "Archiv", zustand: "Clips: Pop-up des Ort-Filters offen, „Werkstatt“ mit Haken, hell", modus: .hell) {
-                Geruest(ort: .videos, videos: ArchivStart(art: .clips, ort: "Werkstatt", ortOffen: true))
             },
         ]
     }

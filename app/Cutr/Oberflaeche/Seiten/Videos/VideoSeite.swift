@@ -13,6 +13,7 @@ import DrehKern
 /// Die Leiste mit den Tabs ist hier nicht zu sehen (`Ziel.zeigtLeiste`).
 struct VideoSeite: View {
     @Environment(AppZustand.self) private var zustand
+    @Environment(\.dismiss) private var zurueck
     let videoId: Kennung
     /// Öffnet eine Seite tiefer (Plan, Plan erstellen, Schneiden) im Stapel des Tabs.
     let oeffne: (Ziel) -> Void
@@ -32,6 +33,7 @@ struct VideoSeite: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Abstand.normal) {
                 if let video {
+                    AbgelehntHinweis()
                     seite(video)
                 }
             }
@@ -85,6 +87,36 @@ struct VideoSeite: View {
         }
         if inhalt.karte == .zahlen {
             Karte { VideoHookBlock(kurve: inhalt.kurve) }
+        }
+        aendernKarte(video)
+    }
+
+    // MARK: - Ändern und Papierkorb (Auftrag E09)
+
+    /// „Video ändern“ öffnet das Blatt; „In den Papierkorb“ legt das Video hinein (nichts wird gelöscht, 5 Sekunden „Rückgängig“)
+    /// und geht zurück zur Liste. Der Satz darunter sagt, was passiert.
+    private func aendernKarte(_ video: Video) -> some View {
+        Karte {
+            Taste(haptik: .leicht, stil: .zeile, aktion: { zustand.zeigeAendern(.videoAendern(video.id)) }) {
+                Zeile("Video ändern", hinten: {
+                    ZeilenPfeil()
+                })
+            }
+            .accessibilityIdentifier(Bedienkennung.videoAendern)
+            Taste(haptik: .leicht, stil: .zeile, aktion: { inDenPapierkorb(video) }) {
+                Zeile(PapierkorbText.knopf, unten: {
+                    Nebentext(PapierkorbText.erklaerung)
+                })
+            }
+            .accessibilityIdentifier(Bedienkennung.papierkorbHinein)
+        }
+    }
+
+    private func inDenPapierkorb(_ video: Video) {
+        Task {
+            if await zustand.papierkorb(video, hinein: true) == .gespeichert {
+                zurueck()
+            }
         }
     }
 

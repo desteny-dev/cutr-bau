@@ -35,12 +35,20 @@ env:
   CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
 
 jobs:
+  # Bilder in 4 Teilen gleichzeitig (20.12.: ein Job schafft nur ~8 Bloecke à 20 Seiten in 75 min, Lauf 50608798024).
+  # Teil T zeichnet die Bloecke T, T+4, T+8 … (app/ci.sh). Kostenlose Mac-Plaetze: 5 = 4 Teile + TestFlight.
   pruefen:
-    name: App bauen, Bilder, Start
+    name: App bauen, Bilder, Start (Teil ${{ matrix.teil }})
     runs-on: macos-26-intel
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        teil: [0, 1, 2, 3]
     env:
       BILDER: ${{ inputs.bilder }}
+      BILDER_TEIL: ${{ matrix.teil }}
+      BILDER_TEILE: 4
     steps:
       - uses: actions/checkout@v4
       - name: Xcode-Projekt erzeugen
@@ -52,6 +60,7 @@ jobs:
         if: env.BILDER == 'true'
         run: bash app/ci.sh bilder 2>&1 | perl -pe 'BEGIN{$|=1} s/:\x20error:/ FEHLER:/'
       - name: Start im Simulator
+        if: matrix.teil == 0
         run: bash app/ci.sh start
       - name: Ergebnisse verschluesselt ablegen
         if: always()
@@ -66,7 +75,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ergebnis
+          name: ergebnis-${{ matrix.teil }}
           path: ergebnis.tgz.enc
           retention-days: 3
 

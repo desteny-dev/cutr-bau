@@ -18,7 +18,7 @@ struct DrehAnfang: Equatable, Sendable {
 /// · im Kalender der geöffnete Tag: so viele Videos, wie Platz haben (Regel im Kern: `DrehFlaeche.tagesZeilen`); was nicht passt,
 ///   steht als „+ 2 weitere“ in der letzten Zeile und öffnet ein Blatt mit allen Videos des Tags. Ein leerer Tag (heute oder
 ///   später) ist selbst der Eingang „Video für diesen Tag“;
-/// · unten fest: „Neues Video“ · „Probe“ · „Geräte“.
+/// · unten fest: „Neues Video“ · „Geräte“.
 /// Der Rhythmus steht seit D10 nur noch auf dem Dashboard; seitliches Wischen über den Kalender gibt es nicht mehr (die Pfeile
 /// blättern). Passt die Fläche nicht (Monat auf dem kleinen iPhone, größte Schrift), rollt dieselbe Fläche, statt etwas
 /// abzuschneiden. Die Seite rechnet nichts: Zahlen, Zeichen, Zeilen und alle Texte kommen aus dem Kern (`DrehUebersicht`,
@@ -296,18 +296,13 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
 
     // MARK: - Unten fest
 
-    /// „Neues Video“ (Hauptknopf, nimmt den Platz), daneben „Probe“ und „Geräte“ so breit wie ihr Wort.
+    /// „Neues Video“ (Hauptknopf, nimmt den Platz), daneben „Geräte“ so breit wie sein Wort. Die Probe hat hier keinen Knopf mehr (E09): Sie liegt nur noch hinter dem Schalter in den iOS-Einstellungen.
     private var knoepfe: some View {
         HStack(spacing: Abstand.mittel) {
             Knopf("Neues Video", symbol: "plus", kompakt: true) {
                 neuesOffen = true
             }
             .accessibilityIdentifier(Bedienkennung.drehTab("neu"))
-            Knopf("Probe", art: .neben, kompakt: true) {
-                oeffne(.probe)
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            .accessibilityIdentifier(Bedienkennung.drehTab("probe"))
             Knopf("Geräte", art: .neben, kompakt: true) {
                 oeffne(.geraete)
             }

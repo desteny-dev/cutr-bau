@@ -14,6 +14,9 @@ public struct NichtUebernommen: Codable, Hashable, Sendable {
         case abgelehnt(status: Int, text: String)
         /// Der Server antwortet bei genau diesem Schritt mehrmals mit einem Fehler (5xx), obwohl er sonst antwortet (FKA, H2).
         case serverFehler(status: Int, text: String)
+        /// E09: Jemand anderes (zum Beispiel Claude) hat dasselbe Feld inzwischen anders geändert; der Stand des Servers gilt.
+        /// `was` ist das Wort für das Feld („Der Takt“), `name` der Name des Kanals, Formats oder Videos.
+        case inzwischenGeaendert(was: String, name: String)
     }
 
     public var schritt: Schritt
@@ -199,7 +202,7 @@ public struct Abgleichstand: Hashable, Sendable {
         if schlange.erledigt.count > Schlange.erledigtGrenze {
             schlange.erledigt.removeFirst(schlange.erledigt.count - Schlange.erledigtGrenze)
         }
-        if neuereSchonDa { neuAnwenden(sendung.adresse, jetzt: jetzt) }
+        if neuereSchonDa { neuAnwenden(sendung.adresse, vorher: nil, jetzt: jetzt) }
         return [sendung.adresse]
     }
 
@@ -219,12 +222,13 @@ public struct Abgleichstand: Hashable, Sendable {
             return gespeichert(sendung, version: version, jetzt: jetzt)
         }
         let bekannt = basis[sendung.adresse]?.version ?? 0
+        let vorher = basis[sendung.adresse]?.dokument
         if let dokument, version > 0 {
             if version > bekannt { basis[sendung.adresse] = Basis(version: version, dokument: dokument.mitVersion(version)) }
         } else if bekannt <= sendung.basisVersion {
             basis[sendung.adresse] = nil
         }
-        neuAnwenden(sendung.adresse, jetzt: jetzt)
+        neuAnwenden(sendung.adresse, vorher: vorher, jetzt: jetzt)
         return [sendung.adresse]
     }
 
@@ -245,11 +249,13 @@ public struct Abgleichstand: Hashable, Sendable {
     @discardableResult
     public mutating func uebernehmen(_ neu: [Basis], bis: Int, jetzt: Zeitpunkt) -> [DokumentAdresse] {
         var geaendert: [DokumentAdresse] = []
+        var vorher: [DokumentAdresse: Dokument] = [:]
         for b in neu where (basis[b.adresse]?.version ?? 0) < b.version {
+            vorher[b.adresse] = basis[b.adresse]?.dokument
             basis[b.adresse] = Basis(version: b.version, dokument: b.dokument.mitVersion(b.version))
             geaendert.append(b.adresse)
         }
-        for adresse in geaendert { neuAnwenden(adresse, jetzt: jetzt) }
+        for adresse in geaendert { neuAnwenden(adresse, vorher: vorher[adresse], jetzt: jetzt) }
         schlange.bis = max(schlange.bis, bis)
         return geaendert
     }
@@ -262,11 +268,18 @@ public struct Abgleichstand: Hashable, Sendable {
     // MARK: intern
 
     /// Wendet die wartenden Schritte eines Dokuments der Reihe nach auf die Basis an; was nicht mehr geht, fliegt raus.
-    private mutating func neuAnwenden(_ adresse: DokumentAdresse, jetzt: Zeitpunkt) {
-        var dokument = basis[adresse]?.dokument
+    /// `vorher` ist der Stand der Basis davor (nil = unbekannt): Hat jemand anderes dasselbe Feld inzwischen anders geändert (E09),
+    /// fliegt der Schritt raus und wird als „inzwischen geändert“ gemeldet.
+    private mutating func neuAnwenden(_ adresse: DokumentAdresse, vorher: Dokument?, jetzt: Zeitpunkt) {
+        let neu = basis[adresse]?.dokument
+        var dokument = neu
         var behalten: [Schritt] = []
         for s in schlange.schritte {
             guard s.adresse == adresse else { behalten.append(s); continue }
+            if let grund = s.inzwischenGeaendert(alt: vorher, neu: neu) {
+                melden(s, grund, jetzt)
+                continue
+            }
             switch s.anwenden(auf: dokument) {
             case .neu(let d):
                 dokument = d

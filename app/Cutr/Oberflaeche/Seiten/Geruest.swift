@@ -13,8 +13,7 @@ enum Ziel: Hashable {
     case format(Kennung?)
     /// Die Seite „Kanal hinzufügen“ (früher ein Blatt).
     case kanalAnlegen
-    /// Die Probe (Hör-Probe) und die Geräte (Kopplung): beide öffnet der Tab Dreh; die Aufnahme-Seite füllt den ganzen Bildschirm.
-    case probe
+    /// Die Geräte (Kopplung): öffnet der Tab Dreh; die Aufnahme-Seite füllt den ganzen Bildschirm. Die Probe hat keinen Weg mehr aus der App (E09).
     case geraete
     /// Die Plan-Seite eines Videos (D10): Kapitel → Szene → Abschnitt mit Text, Dauer, Kamera-Wunsch und Stand.
     case plan(Kennung)
@@ -28,11 +27,13 @@ enum Ziel: Hashable {
     case takes(Kennung)
     /// Die Liste „Bitte prüfen“ eines Videos (DA14); mit Knoten nur die Stellen dieser Szene oder dieses Kapitels.
     case takesPruefen(Kennung, Kennung?)
+    /// Der Papierkorb des Kanals (E09): Videos, die man hineingelegt hat, mit „Zurückholen“.
+    case papierkorb
 
     /// Auf der Seite eines Videos und auf der Seite „Kanal hinzufügen“ (Tastatur, Hauptknopf) ist die Leiste mit den Tabs nicht zu sehen (Vorgabe §7).
     var zeigtLeiste: Bool {
         switch self {
-        case .video, .kanalAnlegen, .probe, .geraete, .plan, .planErstellen, .schneiden, .filmSichern, .takes, .takesPruefen: return false
+        case .video, .kanalAnlegen, .geraete, .plan, .planErstellen, .schneiden, .filmSichern, .takes, .takesPruefen, .papierkorb: return false
         default: return true
         }
     }
@@ -119,6 +120,10 @@ struct Geruest: View {
             .rueckgaengigHinweis(Binding(get: { zustand.geraete.rueckgaengig }, set: { zustand.geraete.rueckgaengig = $0 })) { _ in
                 Task { await zustand.geraete.rolleZurueck() }
             }
+            // Auftrag E09: Ein Video in den Papierkorb gelegt oder zurückgeholt: 5 Sekunden „Rückgängig“.
+            .rueckgaengigHinweis(Binding(get: { zustand.papierkorbHinweis }, set: { zustand.papierkorbHinweis = $0 })) { _ in
+                Task { await zustand.papierkorbRueckgaengig() }
+            }
             .onChange(of: szene) { _, neu in
                 switch neu {
                 case .active: zustand.anmeldung?.vordergrund()
@@ -198,6 +203,14 @@ struct Geruest: View {
             case .kanal: EmptyView()
             case .format: FormatAnlegenBlatt()
             case .video(let formatId, let weg): VideoAnlegenBlatt(formatId: formatId, weg: weg)
+            case .kanalAendern(let id):
+                if let kanal = zustand.kanaele.first(where: { $0.id == id }) { KanalAendernBlatt(kanal: kanal) }
+            case .formatAendern(let id):
+                if let format = zustand.formate.first(where: { $0.id == id }) { FormatAendernBlatt(format: format) }
+            case .videoAendern(let id):
+                if let video = zustand.video(kennung: id) {
+                    VideoAendernBlatt(video: video, vorgabe: zustand.sprechArtVorgabe)
+                }
             }
         }
         // „Kanal hinzufügen“ ist eine Seite (von rechts), kein Blatt: Der Zustand fragt, das Gerüst öffnet sie im Tab, in dem man ist.
@@ -449,8 +462,6 @@ struct TabStapel: View {
                             .safeAreaPadding(.bottom, platzUnten)
                     case .kanalAnlegen:
                         KanalAnlegenSeite()
-                    case .probe:
-                        ProbeWurzel(seite: .hoeren)
                     case .geraete:
                         GeraeteSeite(dienst: zustand.geraete)
                     case .plan(let videoId):
@@ -465,6 +476,8 @@ struct TabStapel: View {
                         TakesSeite(videoId: videoId, oeffne: { pfad.append($0) })
                     case .takesPruefen(let videoId, let knotenId):
                         TakesPruefenSeite(videoId: videoId, knotenId: knotenId, oeffne: { pfad.append($0) })
+                    case .papierkorb:
+                        PapierkorbSeite()
                     case .format(let formatId):
                         FormatSeite(
                             formatId: formatId, oeffne: { pfad.append($0) },

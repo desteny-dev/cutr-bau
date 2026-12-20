@@ -50,9 +50,13 @@ public struct ErkennungsEingang: Hashable, Sendable {
     public var startBereichId: Kennung?
     public var art: ErkennungsArt
     public var sprache: String
+    /// Gemessene Stille der Aufnahme in ms im Dreh (`Pegel.stille(abMs:)` mit dem Beginn der Aufnahme im Dreh, Auftrag DA16):
+    /// Grenzen an Wörtern rasten daran ein (`Einrasten`). Leer = ohne Pegel, wie vor DA16.
+    public var stille: [DrehSpanne]
 
     public init(bereiche: [TeilText], woerter: [Wort], aufnahme: BelegungAufnahme, tipps: [ErkennungsTipp] = [],
-                startBereichId: Kennung? = nil, art: ErkennungsArt = .ablesen, sprache: String = "en") {
+                startBereichId: Kennung? = nil, art: ErkennungsArt = .ablesen, sprache: String = "en",
+                stille: [DrehSpanne] = []) {
         self.bereiche = bereiche
         self.woerter = woerter
         self.aufnahme = aufnahme
@@ -60,6 +64,7 @@ public struct ErkennungsEingang: Hashable, Sendable {
         self.startBereichId = startBereichId
         self.art = art
         self.sprache = sprache
+        self.stille = stille
     }
 }
 
@@ -71,7 +76,8 @@ public struct ErkennungsEingang: Hashable, Sendable {
 /// - B: Ein Lauf endet am nächsten Bereich, an einem neuen Ansatz (Sprung zurück an einen Satzanfang), wenn die Stelle verloren
 ///   ist (`AbgleichRegeln.verlorenMs` ohne passendes Wort oder mehr als `fremdeWoerter` fremde Wörter am Stück), am Ende und an
 ///   jedem Tipp.
-/// - C: Grenzen erstes Wort − `randMs`, letztes Wort + `randMs`; zu dicht: Mitte der Pause. Danach durch die `Belegung`.
+/// - C: Grenzen erstes Wort − `randMs`, letztes Wort + `randMs`; zu dicht: Mitte der Pause. Mit Pegel ab dem eingerasteten Punkt
+///   (`Einrasten`, DA16). Danach durch die `Belegung`.
 /// - D: Sicher ab `AbgleichRegeln.neustartWoerter` passenden Wörtern, 1 s Länge, `sicherAb` % erkannt und ohne zweiten Bereich,
 ///   der ebenso gut passt; sonst ein Prüf-Stück mit Vorschlag.
 /// - E: Wörter in keinem Take: „Sonst gesagt“ (unter `sehrKurzUnter` Wörtern sehr kurz).
@@ -404,7 +410,7 @@ public enum Erkennung {
 
         // C · Grenzen
         stuecke.sort { $0.ersteMs < $1.ersteMs }
-        grenzenSetzen(&stuecke, aufnahme: e.aufnahme)
+        grenzenSetzen(&stuecke, aufnahme: e.aufnahme, stille: e.stille)
 
         // Bereiche ohne Text: aus Tipps (von Tipp zu Tipp) oder aus der Lücke zwischen zwei Takes.
         ohneText(&stuecke, e: e)
@@ -593,19 +599,32 @@ public enum Erkennung {
     }
 
     /// C · Grenzen: erstes Wort − Rand, letztes Wort + Rand, in der Aufnahme; zu dicht: Mitte der Pause. `stuecke` nach Beginn sortiert.
-    static func grenzenSetzen(_ stuecke: inout [Stueck], aufnahme: BelegungAufnahme) {
+    /// Mit gemessener Stille (`stille`, DA16) zählen Rand und Mitte ab dem eingerasteten Beginn und Ende des Sprechens
+    /// (`Einrasten`, nie über das Wort des Nachbarn hinweg); feste Grenzen (von Tipps) bleiben.
+    static func grenzenSetzen(_ stuecke: inout [Stueck], aufnahme: BelegungAufnahme, stille: [DrehSpanne] = []) {
+        // Beginn und Ende des Sprechens je Stück.
+        var anfang = stuecke.map { $0.ersteMs }
+        var ende = stuecke.map { $0.letzteMs }
+        if !stille.isEmpty {
+            for i in stuecke.indices where !stuecke[i].fest {
+                let davor = i > 0 ? stuecke[i - 1].letzteMs : nil
+                let danach = i + 1 < stuecke.count ? stuecke[i + 1].ersteMs : nil
+                anfang[i] = Einrasten.sprechAnfang(vorWort: stuecke[i].ersteMs, stille: stille, fruehestens: davor)
+                ende[i] = Einrasten.sprechEnde(nachWort: stuecke[i].letzteMs, stille: stille, spaetestens: danach)
+            }
+        }
         for i in stuecke.indices where !stuecke[i].fest {
-            stuecke[i].vonMs = max(aufnahme.startMs, stuecke[i].ersteMs - randMs)
-            stuecke[i].bisMs = min(aufnahme.endeMs, stuecke[i].letzteMs + randMs)
+            stuecke[i].vonMs = max(aufnahme.startMs, anfang[i] - randMs)
+            stuecke[i].bisMs = min(aufnahme.endeMs, ende[i] + randMs)
         }
         guard stuecke.count > 1 else { return }
         for i in 0..<(stuecke.count - 1) {
             let a = stuecke[i]
             let b = stuecke[i + 1]
             guard a.bisMs > b.vonMs else { continue }
-            let mitte = (a.letzteMs + b.ersteMs) / 2
-            stuecke[i].bisMs = max(min(a.bisMs, mitte), a.letzteMs)
-            stuecke[i + 1].vonMs = min(max(b.vonMs, mitte), b.ersteMs)
+            let mitte = (ende[i] + anfang[i + 1]) / 2
+            stuecke[i].bisMs = max(min(a.bisMs, mitte), ende[i])
+            stuecke[i + 1].vonMs = min(max(b.vonMs, mitte), anfang[i + 1])
         }
     }
 
@@ -697,7 +716,7 @@ public enum Erkennung {
             }
         }
         anWoertern.sort { $0.ersteMs < $1.ersteMs }
-        grenzenSetzen(&anWoertern, aufnahme: e.aufnahme)
+        grenzenSetzen(&anWoertern, aufnahme: e.aufnahme, stille: e.stille)
         for i in anWoertern.indices {
             for f in vonGrenzeZuGrenze {
                 if f.bisMs <= anWoertern[i].ersteMs { anWoertern[i].vonMs = max(anWoertern[i].vonMs, f.bisMs) }

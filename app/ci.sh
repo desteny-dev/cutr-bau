@@ -177,13 +177,21 @@ case "${1:-}" in
     BILDER_START=$SECONDS
     LETZTER_BLOCK=0
     GESCHEITERT=""
-    xcodebuild_versuch bilder_test -project app/Cutr.xcodeproj -scheme Cutr -configuration Debug \
-        -destination "id=$UDID" -derivedDataPath "$ABGELEITET" -parallel-testing-enabled NO \
-        -skip-testing:CutrVorfuehrung -skip-testing:CutrBilderTests/BilderTests/testSeitenBlock \
-        test-without-building || GESCHEITERT="$GESCHEITERT übrige-Tests"
-    zeit "bilder-test (ohne Seiten) fertig"
-    BLOECKE=1
-    BLOCK=0
+    # Teile (20.12.): Ein Job schafft in 75 min nur etwa 8 Blöcke; der Katalog wächst darüber hinaus. Darum können mehrere Jobs
+    # gleichzeitig zeichnen: Teil T von N zeichnet die Blöcke T, T+N, T+2N … (`BILDER_TEIL`, `BILDER_TEILE`, Standard 0 von 1).
+    # Die übrigen Tests laufen nur in Teil 0. Kapazität wächst mit N, die Zeit-Grenze unten schützt weiterhin jeden Job.
+    TEIL=${BILDER_TEIL:-0}
+    TEILE=${BILDER_TEILE:-1}
+    echo "Teil $TEIL von $TEILE"
+    if [ "$TEIL" -eq 0 ]; then
+      xcodebuild_versuch bilder_test -project app/Cutr.xcodeproj -scheme Cutr -configuration Debug \
+          -destination "id=$UDID" -derivedDataPath "$ABGELEITET" -parallel-testing-enabled NO \
+          -skip-testing:CutrVorfuehrung -skip-testing:CutrBilderTests/BilderTests/testSeitenBlock \
+          test-without-building || GESCHEITERT="$GESCHEITERT übrige-Tests"
+      zeit "bilder-test (ohne Seiten) fertig"
+    fi
+    BLOECKE=$((TEIL + 1))
+    BLOCK=$TEIL
     while [ "$BLOCK" -lt "$BLOECKE" ]; do
       BISHER=$((VORHER + SECONDS - BILDER_START))
       if [ $((BISHER + LETZTER_BLOCK + RESERVE)) -gt "$JOB_GRENZE" ]; then
@@ -202,13 +210,14 @@ case "${1:-}" in
       if [ -n "$GEMELDET" ]; then
         BLOECKE=$GEMELDET
         if [ "$BLOECKE" -lt 1 ]; then BLOECKE=1; fi
+        if [ "$BLOCK" -ge "$BLOECKE" ]; then echo "Teil $TEIL: Block $BLOCK liegt hinter dem letzten Block ($BLOECKE), nichts zu zeichnen"; fi
       else
         echo "WARNUNG: Block $BLOCK meldete keine Zeile „CUTR_BILDER block=$BLOCK“; die Zahl der Blöcke bleibt $BLOECKE"
         GESCHEITERT="$GESCHEITERT block_${BLOCK}-ohne-Meldung"
       fi
       LETZTER_BLOCK=$((SECONDS - BLOCK_START))
       zeit "bilder-block $BLOCK von $BLOECKE fertig"
-      BLOCK=$((BLOCK + 1))
+      BLOCK=$((BLOCK + TEILE))
     done
     zeit "bilder-test fertig"
     grep -h "CUTR_BILDER block=" "$LAUF"/logs/bilder_block_*.log || echo "WARNUNG: keine Zeile „CUTR_BILDER block=“ im Log"
@@ -216,7 +225,7 @@ case "${1:-}" in
     grep -h "Seite ‚.*fehlgeschlagen" "$LAUF"/logs/bilder_block_*.log | sort -u || true
     echo "Bilder:"; find "$LAUF/bilder" -type f | sort
     ANZAHL=$(find "$LAUF/bilder" -maxdepth 1 -name '*__*.png' | wc -l | tr -d ' ')
-    if [ "$ANZAHL" -lt 3 ]; then echo "FEHLER: nur $ANZAHL Bilder entstanden"; exit 1; fi
+    if [ "$TEIL" -eq 0 ] && [ "$ANZAHL" -lt 3 ]; then echo "FEHLER: nur $ANZAHL Bilder entstanden"; exit 1; fi
     if [ -n "$GESCHEITERT" ]; then echo "FEHLER: gescheitert sind:$GESCHEITERT (Logs: _lauf/logs/bilder_*.log)"; exit 1; fi
     ;;
   start)

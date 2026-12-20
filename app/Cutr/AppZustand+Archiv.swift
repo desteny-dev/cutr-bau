@@ -13,8 +13,8 @@ extension AppZustand {
             tempo: gewaehlterKanal?.tempoWoerterProMinute, jetzt: jetzt)
     }
 
-    /// Alle Einträge einer Art (Clips und Sounds sind erfunden, bis das Modell sie kennt).
+    /// Alle Einträge einer Art. Clips und Sounds kennt das Modell noch nicht: Sie sind leer (E09: keine erfundenen Einträge mehr).
     func archivEintraege(_ art: ArchivArt) -> [ArchivEintrag] {
-        art == .videos ? archivVideos : EntwurfBibliothek.eintraege(art)
+        art == .videos ? archivVideos : []
     }
 }

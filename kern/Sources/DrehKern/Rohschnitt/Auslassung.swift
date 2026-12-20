@@ -9,6 +9,8 @@ import Foundation
 //    auch die Lautstärke). Eine Lücke länger als die Grenze wird übersprungen; vor und nach dem Sprechen bleibt der Rand
 //    stehen. Am Anfang und Ende des Stücks ebenso (ab dem Rand des Stücks). Ohne Sprechstelle im Stück: keine Stille.
 //    Abschaltbar je Video (`Video.stilleAuslassen`); die Grenze hängt davon ab, wie gesprochen wird (Ablesen · Frei).
+//    Mit gemessener Stille (Pegel der Aufnahme, DA16) rasten Beginn und Ende des Sprechens an der echten Stille ein
+//    (`Einrasten`); Lücke und Rand zählen dann ab dort. Die Auslassung bleibt Stille (keine neue Herkunft).
 // 2. Weitere gerechnete Spannen (z. B. das Stück vor „Nochmal“, `Erkennung.nochmalAuslassungen`): wie Stille.
 // 3. Im Schnitt-Dokument (Korrektur `auslassen`): je Kette die neueste (`Korrektur.wirksameAuslassungen`).
 //    „gilt“ wird übersprungen (von Hand und von der KI). Ein „vorschlag“ ändert nichts. „abgelehnt“ holt die
@@ -233,8 +235,10 @@ public enum Auslassungen {
     }
 
     /// Die Stille in einem Stück `[vonMs, bisMs]` (Regel 1). Sprechstellen außerhalb zählen nicht; Spannen in der
-    /// Reihenfolge, ohne Überlappung.
-    public static func stille(_ sprechen: [Sprechstelle], vonMs: Int, bisMs: Int, einstellung: StilleEinstellung) -> [DrehSpanne] {
+    /// Reihenfolge, ohne Überlappung. `gemessen`: gemessene Stille der Aufnahme in Dreh-Zeit (`Pegel.stille(abMs:)`, DA16);
+    /// leer = wie vor DA16.
+    public static func stille(_ sprechen: [Sprechstelle], vonMs: Int, bisMs: Int, einstellung: StilleEinstellung,
+                              gemessen: [DrehSpanne] = []) -> [DrehSpanne] {
         guard einstellung.an, bisMs > vonMs else { return [] }
         let drin = sprechen
             .filter { $0.bisMs > $0.vonMs && $0.bisMs > vonMs && $0.vonMs < bisMs }
@@ -244,11 +248,16 @@ public enum Auslassungen {
         let grenze = einstellung.grenzeMs
         let rand = einstellung.randMs
         var aus: [DrehSpanne] = []
-        if erste.vonMs - vonMs > grenze { aus.append(DrehSpanne(vonMs: vonMs, bisMs: erste.vonMs - rand)) }
-        for (vorher, danach) in zip(gesprochen, gesprochen.dropFirst()) where danach.vonMs - vorher.bisMs > grenze {
-            aus.append(DrehSpanne(vonMs: vorher.bisMs + rand, bisMs: danach.vonMs - rand))
+        let anfang = Einrasten.sprechAnfang(vorWort: erste.vonMs, stille: gemessen, fruehestens: vonMs)
+        if anfang - vonMs > grenze { aus.append(DrehSpanne(vonMs: vonMs, bisMs: anfang - rand)) }
+        for (vorher, danach) in zip(gesprochen, gesprochen.dropFirst()) {
+            let ende = Einrasten.sprechEnde(nachWort: vorher.bisMs, stille: gemessen, spaetestens: danach.vonMs)
+            let weiter = Einrasten.sprechAnfang(vorWort: danach.vonMs, stille: gemessen, fruehestens: ende)
+            guard weiter - ende > grenze else { continue }
+            aus.append(DrehSpanne(vonMs: ende + rand, bisMs: weiter - rand))
         }
-        if bisMs - letzte.bisMs > grenze { aus.append(DrehSpanne(vonMs: letzte.bisMs + rand, bisMs: bisMs)) }
+        let schluss = Einrasten.sprechEnde(nachWort: letzte.bisMs, stille: gemessen, spaetestens: bisMs)
+        if bisMs - schluss > grenze { aus.append(DrehSpanne(vonMs: schluss + rand, bisMs: bisMs)) }
         return aus.filter { $0.bisMs > $0.vonMs }
     }
 

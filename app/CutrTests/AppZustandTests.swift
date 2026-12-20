@@ -177,8 +177,8 @@ final class AppZustandTests: XCTestCase {
             let treffer = Archiv.filtern(archiv, gruppe: gruppe.name)
             XCTAssertEqual(treffer.count, gruppe.anzahl, gruppe.name)
         }
-        XCTAssertFalse(zustand.archivEintraege(.clips).isEmpty)
-        XCTAssertFalse(zustand.archivEintraege(.sounds).isEmpty)
+        XCTAssertTrue(zustand.archivEintraege(.clips).isEmpty, "Clips: keine erfundenen Einträge (E09)")
+        XCTAssertTrue(zustand.archivEintraege(.sounds).isEmpty, "Sounds: keine erfundenen Einträge (E09)")
     }
 
     func testKachelnGebenJedesVideoEinmalUndAuchLeereFormate() {

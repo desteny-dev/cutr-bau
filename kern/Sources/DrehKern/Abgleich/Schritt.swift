@@ -33,6 +33,8 @@ public enum VideoFeld: Codable, Hashable, Sendable {
     case termin(Kalendertag?)
     /// Die Sprech-Art bei diesem Video (E01); nil = es gilt die Vorgabe des Nutzers.
     case drehText(DrehTextModus?)
+    /// Stille überspringen bei diesem Video (DA20, Schalter im Schnitt, SC1); nil = es gilt die Vorgabe.
+    case stilleAuslassen(Bool?)
 }
 
 /// Ein Feld eines Abschnitts mit neuem Wert.
@@ -225,6 +227,7 @@ extension Schritt {
             case .originalId(let w): v.originalId = w
             case .termin(let w): v.termin = w
             case .drehText(let w): v.drehText = w
+            case .stilleAuslassen(let w): v.stilleAuslassen = w
             }
             return .neu(.video(v))
 

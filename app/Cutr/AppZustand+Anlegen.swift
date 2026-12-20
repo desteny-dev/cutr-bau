@@ -13,6 +13,10 @@ enum AnlegeBlatt: Hashable, Identifiable, Sendable {
     case format
     /// Ein neues Video im Format (`nil` = Einzeln). `weg`: „Direkt drehen“ oder „Erst planen“ (Auftrag E01); nil = die Seite des Videos.
     case video(formatId: Kennung?, weg: NeuesVideoWeg? = nil)
+    /// Auftrag E09: Kanal, Format oder Video ändern (Name, Sprache, Takt, Länge, Termin …).
+    case kanalAendern(Kennung)
+    case formatAendern(Kennung)
+    case videoAendern(Kennung)
 
     var id: Self { self }
 
@@ -22,6 +26,9 @@ enum AnlegeBlatt: Hashable, Identifiable, Sendable {
         case .kanal: return "Kanal hinzufügen"
         case .format: return "Neues Format"
         case .video: return "Neues Video"
+        case .kanalAendern: return "Kanal ändern"
+        case .formatAendern: return "Format ändern"
+        case .videoAendern: return "Video ändern"
         }
     }
 }
@@ -49,10 +56,26 @@ enum AnlegeSaetze {
     static let allgemein = AnmeldeSaetze.allgemein
 
     /// Der Satz zu einem Schritt, den der Server abgelehnt hat, wenn er ein Satz ist, den man zeigen darf; sonst nil.
+    /// Auftrag E09: Hat jemand anderes (zum Beispiel Claude) dasselbe Feld inzwischen anders geändert, sagt der Kern es in einem Satz.
     static func satz(_ nichtUebernommen: NichtUebernommen) -> String? {
+        if let inzwischen = nichtUebernommen.inzwischenSatz { return inzwischen }
         guard case .abgelehnt(_, let text) = nichtUebernommen.grund else { return nil }
         return AnmeldeSaetze.serverSatz(text)
     }
+}
+
+/// Was beim Ändern herauskam.
+enum AendernErgebnis: Equatable, Sendable {
+    /// Gespeichert (auch wenn nichts anders war): Das Blatt schließt.
+    case gespeichert
+    /// Die Eingabe gilt nicht (oder es ging nicht): Diese Sätze stehen im Blatt, die Eingabe bleibt.
+    case saetze([String])
+}
+
+/// Was „Rückgängig“ nach dem Papierkorb tut: das Video wieder herausholen (`hinein` war wahr) oder wieder hineinlegen.
+struct PapierkorbWende: Equatable, Sendable {
+    let video: Kennung
+    let hinein: Bool
 }
 
 /// Startwerte neuer Kanäle und Formate (Kern nachziehen: Der Kern hat dafür keine Regel, siehe `berichte/BERICHT_VA2.md`).
@@ -128,6 +151,67 @@ extension AppZustand {
         }
     }
 
+    /// Öffnet ein Blatt zum Ändern (Auftrag E09).
+    func zeigeAendern(_ blatt: AnlegeBlatt) {
+        anlegeBlatt = blatt
+    }
+
+    /// Ändert Name und Sprache des Kanals. Nur was sich ändert, geht als Schritt los (Regeln und Sätze: `Bearbeiten` im Kern).
+    func aendereKanal(_ alt: Kanal, eingabe: KanalEingabe) async -> AendernErgebnis {
+        await aendere(Bearbeiten.schritte(kanal: alt, eingabe: eingabe), saetze: Bearbeiten.saetze(kanal: alt, eingabe: eingabe))
+    }
+
+    /// Ändert Name, Takt, Länge und Hoch/Quer eines Formats.
+    func aendereFormat(_ alt: Format, eingabe: FormatEingabe) async -> AendernErgebnis {
+        await aendere(Bearbeiten.schritte(format: alt, eingabe: eingabe), saetze: Bearbeiten.saetze(format: alt, eingabe: eingabe))
+    }
+
+    /// Ändert Name, Termin und Sprech-Art eines Videos.
+    func aendereVideo(_ alt: Video, eingabe: VideoEingabe) async -> AendernErgebnis {
+        let vorgabe = sprechArtVorgabe
+        return await aendere(
+            Bearbeiten.schritte(video: alt, eingabe: eingabe, vorgabe: vorgabe),
+            saetze: Bearbeiten.saetze(video: alt, eingabe: eingabe, vorgabe: vorgabe))
+    }
+
+    /// Was beim Konto als Sprech-Art eingestellt ist (gilt für Videos ohne eigene Angabe).
+    var sprechArtVorgabe: DrehTextModus {
+        daten.nutzer?.drehText ?? .ablesen
+    }
+
+    /// Legt ein Video in den Papierkorb (nichts wird gelöscht; `holeAusPapierkorb` holt es zurück).
+    func legeInPapierkorb(_ video: Video) async -> AendernErgebnis {
+        await aendere([PapierkorbText.hineinlegen(video, am: jetzt)], saetze: [])
+    }
+
+    /// Holt ein Video aus dem Papierkorb zurück.
+    func holeAusPapierkorb(_ video: Video) async -> AendernErgebnis {
+        await aendere([PapierkorbText.holen(video)], saetze: [])
+    }
+
+    /// Legt ein Video in den Papierkorb (`hinein`) oder holt es zurück und zeigt dazu den Hinweis mit „Rückgängig“ (5 s).
+    func papierkorb(_ video: Video, hinein: Bool) async -> AendernErgebnis {
+        let ergebnis = hinein ? await legeInPapierkorb(video) : await holeAusPapierkorb(video)
+        if ergebnis == .gespeichert {
+            papierkorbWende = PapierkorbWende(video: video.id, hinein: hinein)
+            let text = hinein ? PapierkorbText.hineingelegt(video.titel) : PapierkorbText.zurueckgeholt(video.titel)
+            papierkorbHinweis = RueckgaengigEintrag(text: text)
+        }
+        return ergebnis
+    }
+
+    /// „Rückgängig“ im Hinweis: das Video geht den Weg zurück.
+    func papierkorbRueckgaengig() async {
+        guard let wende = papierkorbWende, let video = daten.videos.first(where: { $0.id == wende.video }) else { return }
+        papierkorbWende = nil
+        _ = wende.hinein ? await holeAusPapierkorb(video) : await legeInPapierkorb(video)
+    }
+
+    /// Die Videos des gewählten Kanals im Papierkorb, zuletzt hineingelegte zuerst (Regel im Kern).
+    var videosImPapierkorb: [Video] {
+        PapierkorbText.videos(daten.videos, kanalId: gewaehlteKanalId)
+    }
+
     /// „Gelesen“ unter dem Satz zu einem abgelehnten Schritt: Die Liste „nicht übernommen“ wird geleert.
     func abgelehntGelesen() async {
         if let anmeldung {
@@ -147,14 +231,14 @@ extension AppZustand {
         if let anmeldung {
             return await anmeldung.ausfuehren(schritt)
         }
-        guard case .neu(let dokument) = schritt.anwenden(auf: nil) else { return .fehler }
+        guard case .neu(let dokument) = schritt.anwenden(auf: dokumentInDaten(schritt.adresse)) else { return .fehler }
         let maengel = dokument.maengel
         guard maengel.isEmpty else { return .saetze(maengel.map(\.text)) }
         var neu = daten
         switch dokument {
-        case .kanal(let kanal): neu.kanaele.append(kanal)
-        case .format(let format): neu.formate.append(format)
-        case .video(let video): neu.videos.append(video)
+        case .kanal(let kanal): Self.setze(kanal, in: &neu.kanaele) { $0.id == kanal.id }
+        case .format(let format): Self.setze(format, in: &neu.formate) { $0.id == format.id }
+        case .video(let video): Self.setze(video, in: &neu.videos) { $0.id == video.id }
         case .plan(let plan): neu.plaene.append(plan)
         case .dreh(let dreh): neu.drehs.append(DrehMitEreignissen(dreh: dreh, ereignisse: []))
         case .schnitt(let schnitt): neu.schnitte.append(schnitt)
@@ -162,6 +246,38 @@ extension AppZustand {
         }
         uebernehmen(neu)
         return .vorgemerkt
+    }
+
+    /// Alle Schritte nacheinander ausführen; der erste, der nicht geht, bricht ab (seine Sätze stehen im Blatt).
+    private func aendere(_ schritte: [Schritt], saetze: [String]) async -> AendernErgebnis {
+        guard saetze.isEmpty else { return .saetze(saetze) }
+        for schritt in schritte {
+            switch await fuehreAus(schritt) {
+            case .vorgemerkt: continue
+            case .saetze(let neu): return .saetze(neu)
+            case .fehler: return .saetze([AnlegeSaetze.allgemein])
+            }
+        }
+        return .gespeichert
+    }
+
+    /// Das Dokument zu einer Adresse, wie es in den Daten steht (Beispiel-Modus); nil, wenn es das nicht gibt.
+    private func dokumentInDaten(_ adresse: DokumentAdresse) -> Dokument? {
+        switch adresse.art {
+        case .kanal: return daten.kanaele.first { $0.id == adresse.id }.map { Dokument.kanal($0) }
+        case .format: return daten.formate.first { $0.id == adresse.id }.map { Dokument.format($0) }
+        case .video: return daten.videos.first { $0.id == adresse.id }.map { Dokument.video($0) }
+        default: return nil
+        }
+    }
+
+    /// Ersetzt das Dokument, das `passt`, oder hängt es an, wenn es neu ist.
+    private static func setze<T>(_ wert: T, in liste: inout [T], passt: (T) -> Bool) {
+        if let stelle = liste.firstIndex(where: passt) {
+            liste[stelle] = wert
+        } else {
+            liste.append(wert)
+        }
     }
 
     private static func getrimmt(_ text: String) -> String {
