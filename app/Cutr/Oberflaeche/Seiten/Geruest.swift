@@ -106,6 +106,11 @@ struct Geruest: View {
         wurzel
             .tint(Farbe.akzent.wert)
             .task { await zustand.anmeldung?.starten() }
+            .task { await zustand.geraete.appStart() }
+            // Auftrag E05: Nach dem Wechsel der Rolle steht hier eine andere Wurzel; der Hinweis „Rückgängig“ hängt darum hier.
+            .rueckgaengigHinweis(Binding(get: { zustand.geraete.rueckgaengig }, set: { zustand.geraete.rueckgaengig = $0 })) { _ in
+                Task { await zustand.geraete.rolleZurueck() }
+            }
             .onChange(of: szene) { _, neu in
                 switch neu {
                 case .active: zustand.anmeldung?.vordergrund()
@@ -115,17 +120,24 @@ struct Geruest: View {
             }
     }
 
+    /// Auftrag E05: Ist dieses iPhone Kamera, zeigt es nur die Seite „Geräte“ der Kamera (ohne Anmeldung).
     @ViewBuilder
     private var wurzel: some View {
-        switch zustand.anmeldung?.phase ?? .app {
-        case .start:
-            Farbe.hintergrund.wert.ignoresSafeArea()
-        case .anmelden:
-            if let anmeldung = zustand.anmeldung {
-                AnmeldeSeite(anmeldung: anmeldung)
+        if zustand.geraete.rolle == .kamera {
+            GeraeteKameraSeite(dienst: zustand.geraete)
+        } else {
+            switch zustand.anmeldung?.phase ?? .app {
+            case .start:
+                Farbe.hintergrund.wert.ignoresSafeArea()
+            case .anmelden:
+                if let anmeldung = zustand.anmeldung {
+                    AnmeldeSeite(anmeldung: anmeldung, kameraWerden: {
+                        Task { await zustand.geraete.rolleWechseln(.kamera) }
+                    })
+                }
+            case .app:
+                appInhalt
             }
-        case .app:
-            appInhalt
         }
     }
 
@@ -422,7 +434,7 @@ struct TabStapel: View {
                     case .probe:
                         ProbeWurzel(seite: .hoeren)
                     case .geraete:
-                        ProbeWurzel(seite: .kopplung)
+                        GeraeteSeite(dienst: zustand.geraete)
                     case .plan(let videoId):
                         PlanSeiteAnsicht(videoId: videoId, oeffne: { pfad.append($0) })
                     case .planErstellen(let videoId):

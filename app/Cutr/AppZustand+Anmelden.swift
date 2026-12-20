@@ -474,11 +474,13 @@ final class AnmeldeZustand {
         guard let dienst else { return }
         let dokumente = await dienst.dokumente
         let abgelehnt = await dienst.nichtUebernommen
+        let drehs = await dienst.drehsMitEreignissen()
         let auftraege = await dienst.auftraege
         wartend = await dienst.wartend.count
         app?.uebernehmen(
             AppDaten.aus(
-                dokumente: dokumente, nutzer: Nutzer(email: kontoEmail ?? ""), abgelehnt: abgelehnt, auftraege: auftraege))
+                dokumente: dokumente, nutzer: Nutzer(email: kontoEmail ?? ""), abgelehnt: abgelehnt, auftraege: auftraege,
+                drehs: drehs))
     }
 
     // MARK: Schritte (Auftrag VA2)

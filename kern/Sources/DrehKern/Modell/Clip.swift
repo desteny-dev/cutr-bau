@@ -71,3 +71,12 @@ public struct Clip: Codable, Hashable, Sendable {
         case vorschauDateiname = "vorschau_dateiname"
     }
 }
+
+extension Clip {
+    /// Auftrag E03: der Eintrag zu einer fertigen Aufnahme (`Kamera.stoppen`): Name der Datei, Uhrzeit des ersten Bildes, Dauer,
+    /// Bildrate. `startDrehMs` bleibt leer: Es kommt aus der Dreh-Zeit (`DrehZeit`, `RegieAblauf.eigenerClip`), nie von hier.
+    public init(id: Kennung = Kennung(), drehId: Kennung, geraetId: Kennung, aufnahme: KameraClip, ziel: ClipZiel = .video) {
+        self.init(id: id, drehId: drehId, geraetId: geraetId, dateiname: aufnahme.datei.lastPathComponent,
+                  start: aufnahme.start, dauerMs: aufnahme.dauerMs, bildrate: aufnahme.bildrate, ziel: ziel)
+    }
+}

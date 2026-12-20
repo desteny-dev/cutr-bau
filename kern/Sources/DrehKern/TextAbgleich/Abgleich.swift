@@ -20,6 +20,9 @@ public struct AbgleichRegeln: Hashable, Sendable {
     public var neustartWoerter = 3
     /// So viele Fehlgriffe darf ein Neustart unter seinen ersten Wörtern haben (sonst ist es freies Reden).
     public var neustartFehler = 1
+    /// Höchstens so viel Speicher (Bytes) für die Rückweg-Tabelle im Nachhinein (Konzept DA 3.5); darüber rechnet der Weg
+    /// in Blöcken (gleiches Ergebnis, ein zweiter Durchgang). nil = ohne Grenze (nur zum Messen).
+    public var wegGrenzeBytes: Int? = 16 * 1024 * 1024
 
     public init() {}
 
@@ -207,29 +210,74 @@ struct WegSchritt: Sendable {
 }
 
 /// Abgleich im Nachhinein: der beste Weg durch alle gehörten Wörter.
+///
+/// Speicher (Konzept DA 3.5, Auftrag DA03): Der Rückweg braucht je gehörtem Wort und Zustand Herkunft und Art (5 Byte).
+/// Bei 20 Minuten (rund 3000 Wörter gegen rund 3000 Wörter Text) wären das gut 45 MB. Passt die Tabelle nicht in
+/// `AbgleichRegeln.wegGrenzeBytes`, merkt sich der Weg den Abgleicher nur alle paar Wörter und rechnet die Tabelle
+/// Block für Block von hinten neu. Das Ergebnis ist dasselbe, es kostet einen zweiten Durchgang.
 enum Nachhinein {
-    static func weg(folge: TextFolge, woerter: [Wort], regeln: AbgleichRegeln = .standard) -> [WegSchritt] {
+    /// Bytes der Rückweg-Tabelle je gehörtem Wort und Zustand (Herkunft `Int32` und Art `UInt8`).
+    static let bytesJeZelle = 5
+
+    /// Wie viele gehörte Wörter ein Block hat: alle, wenn die ganze Tabelle in die Grenze passt (oder keine Grenze gilt);
+    /// sonst so viele, dass ein Block die halbe Grenze füllt (die andere Hälfte bleibt für die gemerkten Abgleicher).
+    static func blockWoerter(woerter: Int, zustaende: Int, grenzeBytes: Int?) -> Int {
+        guard let grenze = grenzeBytes else { return max(woerter, 1) }
+        let jeWort = zustaende * bytesJeZelle
+        if woerter * jeWort <= grenze { return max(woerter, 1) }
+        return max(1, grenze / 2 / jeWort)
+    }
+
+    /// `blockWoerter` nur für Tests: erzwingt eine Blockgröße (gleiches Ergebnis wie ohne Blöcke).
+    static func weg(folge: TextFolge, woerter: [Wort], regeln: AbgleichRegeln = .standard,
+                    blockWoerter erzwungen: Int? = nil) -> [WegSchritt] {
         guard folge.anzahl > 0 else { return [] }
+        let gehoert = woerter.flatMap { folge.gehoert($0) }
+        guard !gehoert.isEmpty else { return [] }
+        let block = erzwungen.map { max(1, $0) }
+            ?? blockWoerter(woerter: gehoert.count, zustaende: folge.anzahl + 1, grenzeBytes: regeln.wegGrenzeBytes)
+
+        // Vorwärts: alle `block` Wörter den Abgleicher merken (ein Wert-Typ; die Kopie ist der ganze Stand).
         var a = Abgleicher(folge: folge, regeln: regeln)
-        var gehoert: [GehoerteMarke] = []
+        var gemerkt: [Abgleicher] = []
         var herkuenfte: [[Int32]] = []
         var arten: [[SchrittArt]] = []
-        for w in woerter {
-            for h in folge.gehoert(w) {
+        let einBlock = block >= gehoert.count
+        for (j, h) in gehoert.enumerated() {
+            if einBlock {
                 let r = a.schritt(h)
-                gehoert.append(h)
                 herkuenfte.append(r.herkunft)
                 arten.append(r.art)
+            } else {
+                if j % block == 0 { gemerkt.append(a) }
+                a.schritt(h)
             }
         }
-        guard !gehoert.isEmpty else { return [] }
+
+        // Rückwärts: Block für Block (vom letzten an) die Tabelle neu rechnen und den Weg zurückgehen.
         var schritte: [WegSchritt] = []
         schritte.reserveCapacity(gehoert.count)
         var s = a.bester
-        for j in stride(from: gehoert.count - 1, through: 0, by: -1) {
-            let von = Int(herkuenfte[j][s])
-            schritte.append(WegSchritt(gehoert: gehoert[j], zustand: s, von: von, art: arten[j][s]))
-            s = von
+        let bloecke = einBlock ? 1 : gemerkt.count
+        for k in stride(from: bloecke - 1, through: 0, by: -1) {
+            let anfang = einBlock ? 0 : k * block
+            let ende = einBlock ? gehoert.count : min(gehoert.count, anfang + block)
+            if !einBlock {
+                var b = gemerkt[k]
+                herkuenfte = []
+                arten = []
+                for j in anfang..<ende {
+                    let r = b.schritt(gehoert[j])
+                    herkuenfte.append(r.herkunft)
+                    arten.append(r.art)
+                }
+                gemerkt.removeLast()
+            }
+            for j in stride(from: ende - 1, through: anfang, by: -1) {
+                let von = Int(herkuenfte[j - anfang][s])
+                schritte.append(WegSchritt(gehoert: gehoert[j], zustand: s, von: von, art: arten[j - anfang][s]))
+                s = von
+            }
         }
         return schritte.reversed()
     }

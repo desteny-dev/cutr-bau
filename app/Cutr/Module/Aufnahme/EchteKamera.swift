@@ -3,7 +3,8 @@
 import Foundation
 import DrehKern
 
-/// Die echte Frontkamera (Auftrag VG1): fortlaufend aufnehmen, Ziel 4K · 25 Bilder/s · HEVC.
+/// Die echte Kamera (Auftrag VG1): fortlaufend aufnehmen, Ziel 4K · 25 Bilder/s · HEVC.
+/// E03: Seite (vorn/hinten) und Lage des Bildes (hoch/quer) kommen aus der `AufnahmeVorgabe` des Kerns (Standard: vorn, hoch).
 /// Was das Gerät wirklich kann, wird bei `bereitmachen()` bestimmt (`format()`, `moeglichkeiten`).
 /// Der Ton der Aufnahme wird, solange aufgenommen wird, an `tonEmpfaenger` weitergegeben (Weg A der Probe).
 /// Läuft nur auf einem echten iPhone; im Simulator gibt es `SimulatorKamera`.
@@ -36,6 +37,8 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
     private let filmAusgabe = AVCaptureMovieFileOutput()
     private let tonAusgabe = AVCaptureAudioDataOutput()
     private let uhrMs: @Sendable () -> Int
+    /// Welche Kamera und wie das Bild in der Datei steht (E03); gilt ab `bereitmachen()`.
+    let vorgabe: AufnahmeVorgabe
     private let sperre = NSLock()
 
     // Alles unter `sperre`:
@@ -49,9 +52,12 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
     private var tonLeitetWeiter = false
     private var beobachter: [any NSObjectProtocol] = []
 
-    /// - Parameter ordner: wohin die Aufnahme geschrieben wird (muss es geben).
-    init(ordner: URL, uhrMs: @escaping @Sendable () -> Int = GeraetWerte.uhrMs) {
+    /// - Parameters:
+    ///   - ordner: wohin die Aufnahme geschrieben wird (muss es geben).
+    ///   - vorgabe: Seite und Lage (E03, `AufnahmeVorgabe.aus(format:)`); Standard vorn und hoch wie bisher.
+    init(ordner: URL, vorgabe: AufnahmeVorgabe = AufnahmeVorgabe(), uhrMs: @escaping @Sendable () -> Int = GeraetWerte.uhrMs) {
         self.ordnerWert = ordner
+        self.vorgabe = vorgabe
         self.uhrMs = uhrMs
         super.init()
         beobachten()
@@ -115,7 +121,8 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
 
     /// Läuft auf der Warteschlange der Sitzung.
     private func konfigurieren() throws -> Gewaehlt {
-        guard let geraet = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) else {
+        let seite: AVCaptureDevice.Position = vorgabe.seite == .vorn ? .front : .back
+        guard let geraet = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: seite) else {
             throw KameraFehlerMeldung.keineKamera
         }
         guard let mikrofon = AVCaptureDevice.default(for: .audio) else {
@@ -179,8 +186,9 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
             } else {
                 codec = "h264"
             }
-            if verbindung.isVideoRotationAngleSupported(90) {
-                verbindung.videoRotationAngle = 90
+            let drehung = CGFloat(vorgabe.drehungGrad)
+            if verbindung.isVideoRotationAngleSupported(drehung) {
+                verbindung.videoRotationAngle = drehung
             }
         }
 

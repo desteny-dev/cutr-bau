@@ -1,4 +1,5 @@
 // drehkern-messen <ordner> [--text <probetext.txt>] [--texte <ordner mit probetext_<sprache>.txt>] [--aus <tabelle.md>]
+//                 [--ohne-grenze]
 //
 // Misst den Text-Abgleich und gibt eine Markdown-Tabelle aus:
 // Anteil der Zeit mit richtiger Stelle (±1 Satz), erkannte und verpasste Neustarts, falsche Neustarts je 10 min.
@@ -12,6 +13,9 @@
 // E02: Steht im Durchgang eine messung.json mit "modus": "frei" oder "lang" (Sprechen ohne Text), gibt es keinen
 // Text-Abgleich, nur die Sprech-Auswertung (Wörter je Minute, Pausen, unplausible Zeiten). Für "ablesen" (und
 // Durchgänge ohne messung.json) kommen beide Tabellen.
+//
+// DA03: Proben mit Dreh-Art "dynamisch" messen die Erkennung danach (Takes und Prüf-Stücke, eigene Tabelle).
+// --ohne-grenze: der Weg im Nachhinein ohne Speichergrenze (nur zum Vergleich von Speicher und Zeit).
 import DrehKern
 import Foundation
 
@@ -31,8 +35,14 @@ var argumente = Array(CommandLine.arguments.dropFirst())
 let textDatei = wert("--text", &argumente)
 let texteOrdner = wert("--texte", &argumente)
 let ausDatei = wert("--aus", &argumente)
+var regeln = AbgleichRegeln.standard
+if let i = argumente.firstIndex(of: "--ohne-grenze") {
+    argumente.remove(at: i)
+    regeln.wegGrenzeBytes = nil
+}
 guard argumente.count == 1 else {
-    beenden("Aufruf: drehkern-messen <ordner> [--text <probetext.txt>] [--texte <ordner>] [--aus <tabelle.md>]", code: 2)
+    beenden("Aufruf: drehkern-messen <ordner> [--text <probetext.txt>] [--texte <ordner>] [--aus <tabelle.md>] [--ohne-grenze]",
+            code: 2)
 }
 
 // Echte Pfade ohne Verknüpfungen: Der Durchlauf liefert unter macOS /private/var/…, der Aufruf /var/…; sonst passt der
@@ -104,7 +114,7 @@ do {
         beenden("Keine Proben (*.probe) und keine Durchgänge (transkript.json) in \(ordner.path)", code: 1)
     }
     var teile: [String] = []
-    if !proben.isEmpty { teile.append(Messung.tabelle(proben.map { Messung.messen($0) })) }
+    if !proben.isEmpty { teile.append(Messung.tabelle(proben.map { Messung.messen($0, regeln: regeln) })) }
     if !sprechen.isEmpty { teile.append(Sprechauswertung.tabelle(sprechen)) }
     let tabelle = teile.joined(separator: "\n\n")
     print(tabelle)

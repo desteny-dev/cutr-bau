@@ -9,10 +9,13 @@ struct AnmeldeSeite: View {
     let anmeldung: AnmeldeZustand
     /// Nur für die Bilder: so viel Platz nimmt die Tastatur (nil = es gilt die echte Tastatur, und das Feld nimmt sie beim Erscheinen).
     let tastaturPlatz: CGFloat?
+    /// Auftrag E05: „Dieses iPhone ist Kamera“ (Kamera ohne Anmeldung); nil = kein Verweis.
+    let kameraWerden: (() -> Void)?
 
-    init(anmeldung: AnmeldeZustand, tastaturPlatz: CGFloat? = nil) {
+    init(anmeldung: AnmeldeZustand, tastaturPlatz: CGFloat? = nil, kameraWerden: (() -> Void)? = nil) {
         self.anmeldung = anmeldung
         self.tastaturPlatz = tastaturPlatz
+        self.kameraWerden = kameraWerden
     }
 
     var body: some View {
@@ -146,6 +149,9 @@ struct AnmeldeSeite: View {
             }
             Knopf(knopfTitel) { weiter() }
                 .accessibilityIdentifier(Bedienkennung.anmeldenWeiter)
+            if let kameraWerden, anmeldung.schritt == .server {
+                TextVerweis(GeraeteSaetze.istKamera, kennung: Bedienkennung.geraete("kamera_werden"), aktion: kameraWerden)
+            }
         }
         .padding(.horizontal, Abstand.seite)
         .padding(.top, Abstand.mittel)

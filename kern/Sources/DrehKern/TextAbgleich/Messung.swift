@@ -52,7 +52,18 @@ public struct Probe: Codable, Hashable, Sendable {
         public var teil: Int
         public var vonMs: Int
         public var bisMs: Int
-        enum CodingKeys: String, CodingKey { case teil, vonMs = "von_ms", bisMs = "bis_ms" }
+        /// Erkennung danach: alle Sätze des Bereichs gesagt (nil = nicht geprüft).
+        public var ganz: Bool?
+        enum CodingKeys: String, CodingKey { case teil, vonMs = "von_ms", bisMs = "bis_ms", ganz }
+    }
+
+    /// Erkennung danach: ein Prüf-Stück, wie es sein soll (Vorschlag als Teile ab 0, Reihenfolge egal).
+    public struct PruefSoll: Codable, Hashable, Sendable {
+        public var vonMs: Int
+        public var bisMs: Int
+        public var grund: PruefGrund
+        public var vorschlag: [Int]
+        enum CodingKeys: String, CodingKey { case vonMs = "von_ms", bisMs = "bis_ms", grund, vorschlag }
     }
 
     public struct Wahrheit: Codable, Hashable, Sendable {
@@ -61,6 +72,8 @@ public struct Probe: Codable, Hashable, Sendable {
         /// Freies Reden, lange Pausen: dort zählt „verloren“ als richtig.
         public var frei: [Spanne]
         public var takes: [TakeSoll]
+        /// Erkennung danach (Dreh-Art `dynamisch`): die Prüf-Stücke; nil bei den anderen Proben.
+        public var pruefen: [PruefSoll]? = nil
     }
 
     public var name: String
@@ -107,18 +120,31 @@ public struct MessErgebnis: Hashable, Sendable {
     public var knopfNochmalErkannt = 0
     /// Wahrheit aus dem Abgleich im Nachhinein (echte Aufnahme ohne erfundene Wahrheit).
     public var nachhinein = false
+    /// Erkennung danach (Probe mit Dreh-Art `dynamisch`): Takes und Prüf-Stücke statt der Stelle (`takesSoll`/`takesRichtig`
+    /// zählen dann die Takes der Erkennung). Zählt nicht in `gesamt`, sondern in `gesamtErkennung`.
+    public var erkennung = false
+    public var takesIst = 0
+    public var pruefSoll = 0
+    public var pruefRichtig = 0
+    public var pruefIst = 0
+    /// Was nicht passt (fehlt / zu viel), je eine Zeile.
+    public var abweichungen: [String] = []
 
     public var anteilRichtig: Double { proben == 0 ? 0 : Double(richtig) / Double(proben) }
     public var anteilVerloren: Double { proben == 0 ? 0 : Double(verloren) / Double(proben) }
     public var neustartsVerpasst: Int { neustartsSoll - neustartsErkannt }
     public var falscheJe10Min: Double { dauerMs == 0 ? 0 : Double(neustartsFalsch) / (Double(dauerMs) / 600_000) }
+    /// Erkennung danach: jeder Take und jedes Prüf-Stück wie in der Wahrheit, nichts zu viel.
+    public var trifft: Bool {
+        takesRichtig == takesSoll && takesIst == takesSoll && pruefRichtig == pruefSoll && pruefIst == pruefSoll
+    }
 
     public init(name: String) { self.name = name }
 
-    /// Alle Ergebnisse zusammen (Anteile nach Zeit gewichtet).
+    /// Alle Ergebnisse zusammen (Anteile nach Zeit gewichtet), ohne die Erkennung danach.
     public static func gesamt(_ alle: [MessErgebnis]) -> MessErgebnis {
         var g = MessErgebnis(name: "Gesamt")
-        for e in alle {
+        for e in alle where !e.erkennung {
             g.dauerMs += e.dauerMs
             g.proben += e.proben
             g.richtig += e.richtig
@@ -131,6 +157,22 @@ public struct MessErgebnis: Hashable, Sendable {
             g.knopfNochmal += e.knopfNochmal
             g.knopfNochmalErkannt += e.knopfNochmalErkannt
             g.nachhinein = g.nachhinein || e.nachhinein
+        }
+        return g
+    }
+
+    /// Die Ergebnisse der Erkennung danach zusammen.
+    public static func gesamtErkennung(_ alle: [MessErgebnis]) -> MessErgebnis {
+        var g = MessErgebnis(name: "Gesamt")
+        g.erkennung = true
+        for e in alle where e.erkennung {
+            g.dauerMs += e.dauerMs
+            g.takesSoll += e.takesSoll
+            g.takesRichtig += e.takesRichtig
+            g.takesIst += e.takesIst
+            g.pruefSoll += e.pruefSoll
+            g.pruefRichtig += e.pruefRichtig
+            g.pruefIst += e.pruefIst
         }
         return g
     }
@@ -147,7 +189,13 @@ public enum Messung {
     public static let zielRichtig = 0.95
     public static let zielFalscheJe10Min = 1.0
 
+    /// Erkennung danach: Ein Take trifft bei gleichem Teil, beiden Grenzen so nahe und gleichem „ganz“.
+    public static let takeToleranzMs = 500
+    /// Erkennung danach: Ein Prüf-Stück trifft bei gleichem Grund, gleichem Vorschlag und beiden Grenzen so nahe.
+    public static let pruefToleranzMs = 1000
+
     public static func messen(_ probe: Probe, regeln: AbgleichRegeln = .standard) -> MessErgebnis {
+        if probe.art == .dynamisch { return messenErkennung(probe, regeln: regeln) }
         var e = MessErgebnis(name: probe.name)
         let teile = probe.teilTexte
         let woerter = probe.woerter.sorted { $0.vonMs < $1.vonMs }
@@ -228,6 +276,69 @@ public enum Messung {
         return e
     }
 
+    /// Erkennung danach (Auftrag DA03): alle Aufnahmen der Probe auswerten und mit den Takes und Prüf-Stücken der Wahrheit vergleichen.
+    static func messenErkennung(_ probe: Probe, regeln: AbgleichRegeln) -> MessErgebnis {
+        var e = MessErgebnis(name: probe.name)
+        e.erkennung = true
+        let teile = probe.teilTexte
+        let woerter = probe.woerter.sorted { $0.vonMs < $1.vonMs }
+        var takes: [ErkannterTake] = []
+        var pruefen: [PruefStueck] = []
+        var clip = 1
+        while let eingang = Erkennung.eingang(bereiche: teile, woerter: woerter, ereignisse: probe.ereignisse, clip: clip,
+                                              sprache: probe.sprache) {
+            let ergebnis = Erkennung.erkennen(eingang, regeln: regeln)
+            takes += ergebnis.takes
+            pruefen += ergebnis.pruefen
+            e.dauerMs += eingang.aufnahme.endeMs - eingang.aufnahme.startMs
+            clip += 1
+        }
+        let index = Dictionary(teile.enumerated().map { ($1.teilId, $0) }, uniquingKeysWith: { a, _ in a })
+        let wahrheit = probe.wahrheit ?? Probe.Wahrheit(saetze: [], neustarts: [], frei: [], takes: [])
+        func zeit(_ von: Int, _ bis: Int) -> String { "\(von)–\(bis)" }
+
+        var offen = takes
+        e.takesSoll = wahrheit.takes.count
+        e.takesIst = takes.count
+        for soll in wahrheit.takes {
+            if let i = offen.firstIndex(where: { t in
+                index[t.bereichId] == soll.teil && abs(t.vonMs - soll.vonMs) <= takeToleranzMs
+                    && abs(t.bisMs - soll.bisMs) <= takeToleranzMs && (soll.ganz == nil || t.ganz == soll.ganz)
+            }) {
+                e.takesRichtig += 1
+                offen.remove(at: i)
+            } else {
+                e.abweichungen.append("fehlt Take Teil \(soll.teil) \(zeit(soll.vonMs, soll.bisMs))"
+                    + (soll.ganz.map { $0 ? " ganz" : " nicht ganz" } ?? ""))
+            }
+        }
+        for t in offen {
+            e.abweichungen.append("zu viel Take Teil \(index[t.bereichId] ?? -1) \(zeit(t.vonMs, t.bisMs))"
+                + (t.ganz.map { $0 ? " ganz" : " nicht ganz" } ?? ""))
+        }
+
+        var offenePruef = pruefen
+        let pruefSoll = wahrheit.pruefen ?? []
+        e.pruefSoll = pruefSoll.count
+        e.pruefIst = pruefen.count
+        for soll in pruefSoll {
+            if let i = offenePruef.firstIndex(where: { p in
+                p.grund == soll.grund && Set(p.vorschlag.compactMap { index[$0] }) == Set(soll.vorschlag)
+                    && abs(p.vonMs - soll.vonMs) <= pruefToleranzMs && abs(p.bisMs - soll.bisMs) <= pruefToleranzMs
+            }) {
+                e.pruefRichtig += 1
+                offenePruef.remove(at: i)
+            } else {
+                e.abweichungen.append("fehlt Prüf-Stück \(soll.grund.rawValue) \(soll.vorschlag) \(zeit(soll.vonMs, soll.bisMs))")
+            }
+        }
+        for p in offenePruef {
+            let vorschlag = p.vorschlag.map { index[$0] ?? -1 }
+            e.abweichungen.append("zu viel Prüf-Stück \(p.grund.rawValue) \(vorschlag) \(zeit(p.vonMs, p.bisMs))")
+        }
+        return e
+    }
+
     /// Wahrheit aus dem Abgleich im Nachhinein (für echte Aufnahmen; kein unabhängiger Beweis).
     static func nachhineinWahrheit(_ probe: Probe, regeln: AbgleichRegeln) -> Probe.Wahrheit {
         let teile = probe.teilTexte
@@ -279,12 +390,15 @@ public enum Messung {
                 + "\(e.neustartsErkannt)/\(e.neustartsSoll) | \(e.neustartsVerpasst) | \(e.neustartsFalsch) | "
                 + String(format: "%.2f", e.falscheJe10Min) + " | \(takes) | \(knopf) |"
         }
-        let g = MessErgebnis.gesamt(alle)
+        let erkennung = alle.filter { $0.erkennung }
+        let stelle = alle.filter { !$0.erkennung }
+        guard !stelle.isEmpty else { return tabelleErkennung(erkennung) }
+        let g = MessErgebnis.gesamt(stelle)
         var zeilen = [
             "| Probe | Dauer | Stelle richtig (±1 Satz) | verloren | Neustarts erkannt | verpasst | falsche | falsche je 10 min | Takes richtig | Nochmal-Knopf erkannt |",
             "|---|---|---|---|---|---|---|---|---|---|",
         ]
-        zeilen += alle.map(zeile)
+        zeilen += stelle.map(zeile)
         zeilen.append(zeile(g).replacingOccurrences(of: "| Gesamt |", with: "| **Gesamt** |"))
         if g.nachhinein {
             zeilen.append("")
@@ -296,6 +410,34 @@ public enum Messung {
             + "Neustarts erkannt: \(prozent(neustartQuote)) · "
             + "falsche Neustarts ≤ 1 je 10 min: \(g.falscheJe10Min <= zielFalscheJe10Min ? "erreicht" : "verfehlt") ("
             + String(format: "%.2f", g.falscheJe10Min) + ")")
+        if !erkennung.isEmpty {
+            zeilen.append("")
+            zeilen.append(tabelleErkennung(erkennung))
+        }
+        return zeilen.joined(separator: "\n")
+    }
+
+    /// Die Tabelle der Erkennung danach (Auftrag DA03), darunter je Probe, was nicht passt.
+    static func tabelleErkennung(_ alle: [MessErgebnis]) -> String {
+        func zeile(_ e: MessErgebnis, trifft: String) -> String {
+            "| \(e.name) | \(DauerText.uhr(ms: e.dauerMs)) | \(e.takesRichtig)/\(e.takesSoll) | \(e.takesIst - e.takesRichtig) | "
+                + "\(e.pruefRichtig)/\(e.pruefSoll) | \(e.pruefIst - e.pruefRichtig) | \(trifft) |"
+        }
+        var zeilen = [
+            "Erkennung danach (Takes ±\(takeToleranzMs) ms, Prüf-Stücke ±\(pruefToleranzMs) ms):",
+            "",
+            "| Probe | Dauer | Takes richtig | Takes zu viel | Prüf-Stücke richtig | Prüf-Stücke zu viel | trifft |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        zeilen += alle.map { zeile($0, trifft: $0.trifft ? "ja" : "nein") }
+        let g = MessErgebnis.gesamtErkennung(alle)
+        let treffer = alle.filter { $0.trifft }.count
+        zeilen.append(zeile(g, trifft: "\(treffer)/\(alle.count)").replacingOccurrences(of: "| Gesamt |", with: "| **Gesamt** |"))
+        let falsch = alle.filter { !$0.abweichungen.isEmpty }
+        if !falsch.isEmpty {
+            zeilen.append("")
+            for e in falsch { zeilen.append("- \(e.name): " + e.abweichungen.joined(separator: "; ")) }
+        }
         return zeilen.joined(separator: "\n")
     }
 }

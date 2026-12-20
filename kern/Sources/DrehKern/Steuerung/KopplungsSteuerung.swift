@@ -461,9 +461,7 @@ public actor KopplungsSteuerung {
             case .gestoppt(let clipId, let kameraClip):
                 await regieEingeben(.eigeneKamera(.gestoppt))
                 guard let k = kameraClip else { continue }
-                let clip = Clip(id: clipId, drehId: regie.drehId, geraetId: regie.eigeneId,
-                                dateiname: k.datei.lastPathComponent, start: k.start, dauerMs: k.dauerMs,
-                                bildrate: k.bildrate)
+                let clip = Clip(id: clipId, drehId: regie.drehId, geraetId: regie.eigeneId, aufnahme: k)
                 let fertig = regie.eigenerClip(clip)
                 eigeneClips.append(fertig)
                 await clipSenke?(fertig)

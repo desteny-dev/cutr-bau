@@ -218,6 +218,20 @@ public actor AbgleichDienst {
         try speicher.ereignisseAnhaengen(ereignisse, dreh: dreh)
     }
 
+    /// Auftrag E03: die Ereignisse eines Drehs aus seiner Ereignis-Datei (kaputte oder abgeschnittene Zeilen übersprungen).
+    public func ereignisse(dreh: Kennung) throws -> [Ereignis] {
+        try speicher.ereignisDateiLesen(dreh: dreh).ereignisse
+    }
+
+    /// Auftrag E03: jeder Dreh (Dokument) mit seinen Ereignissen aus der Ereignis-Datei, in der Reihenfolge der Dokumente.
+    /// Ist die Datei eines Drehs nicht lesbar, steht er ohne Ereignisse da (er hält die anderen nicht auf).
+    public func drehsMitEreignissen() -> [DrehMitEreignissen] {
+        dokumente.compactMap { dokument -> DrehMitEreignissen? in
+            guard case .dreh(let dreh) = dokument else { return nil }
+            return DrehMitEreignissen(dreh: dreh, ereignisse: (try? ereignisse(dreh: dreh.id)) ?? [])
+        }
+    }
+
     /// Wie viele Ereignisse eines Drehs der Server abgelehnt hat (zum Melden).
     public func ereignisseAbgelehnt(dreh: Kennung) -> Int {
         stand.schlange.ereignisseAbgelehnt[dreh.text] ?? 0

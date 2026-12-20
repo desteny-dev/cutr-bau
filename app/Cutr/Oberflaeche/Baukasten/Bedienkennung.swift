@@ -210,4 +210,7 @@ enum Bedienkennung {
     static let tabSeiten = "tab_seiten"
     /// Die Pille, die zum Pop-up wächst, und das Pop-up selbst; `ort` = „archiv_ort“ …
     static func popupPille(_ ort: String) -> String { "popup_pille_" + ort }
+
+    /// Auftrag E05: die Seite „Geräte“ (Regie und Kamera). Die Stelle schreibt die Seite selbst („koppeln“, „code“, „zeile_B“ …).
+    static func geraete(_ stelle: String) -> String { "geraete_" + stelle }
 }

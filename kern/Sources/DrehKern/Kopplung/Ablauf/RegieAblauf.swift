@@ -262,6 +262,31 @@ public struct RegieAblauf: Sendable {
         }
     }
 
+    /// Auftrag E05 (Seite „Geräte“, außerhalb eines Drehs): Regie mit den gekoppelten Kameras, die sie aus dem Gedächtnis kennt.
+    /// Diese stehen mit ihrem Buchstaben in der Liste, gelten aber als nicht erreichbar, bis eine Nachricht von ihnen kommt
+    /// (nach einem Neustart der Regie-App findet die Kamera-Leitung die Regie von selbst wieder). Dann ist das Gerät wieder da
+    /// (`geraet_da`); an den Uhr-Fragen erkennt die Kamera die neue Regie und sagt `hallo` neu (wie bei `init(wiederherstellen:…)`).
+    /// Kennungen ohne Eintrag im Gedächtnis oder mit einer anderen Rolle als Kamera bleiben weg: Sie bekommen ihren Buchstaben,
+    /// sobald sie `hallo` sagen.
+    public init(eigeneId: Kennung, name: String, drehId: Kennung, kennungen: KennungQuelle = .zufall, gedaechtnis: [Geraet],
+                bekannteKameras: [Kennung], jetztMs: Int) {
+        self.init(eigeneId: eigeneId, name: name, drehId: drehId, kennungen: kennungen, gedaechtnis: gedaechtnis)
+        self.jetztMs = jetztMs
+        for id in bekannteKameras where id != eigeneId && index(id) == nil {
+            guard let bekannt = gedaechtnis.first(where: { $0.id == id }), bekannt.rolle == .kamera,
+                  let neueListe = try? GeraeteListe.hinzufuegen(liste, id: id, name: bekannt.name, rolle: .kamera,
+                                                                gedaechtnis: gedaechtnis),
+                  let eintrag = neueListe.last
+            else { continue }
+            liste = neueListe
+            // Halbe Sentinel wie beim Herstellen: Das nächste `hallo` gilt als Neustart des Geräts (Buchstabe bleibt).
+            var g = RegieGeraet(id: id, buchstabe: eintrag.buchstabe, halloZeitMs: Int.min, halloNr: Int.min, jetztMs: jetztMs)
+            g.da = false
+            g.schnellRest = 0
+            kameras.append(g)
+        }
+    }
+
     /// Der Dreh-Befehl, der zum Stand des Dreh-Ablaufs passt (für `init(wiederherstellen:…)`): nil vor dem Start.
     public static func befehl(fuer zustand: DrehZustand) -> Befehl? {
         switch zustand {

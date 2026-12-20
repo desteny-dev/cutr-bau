@@ -28,50 +28,27 @@ public enum EreignisDatei {
         public var uebersprungen: Int { kaputteZeilen + (abgeschnitten ? 1 : 0) }
     }
 
-    /// Eine Zeile zum Anhängen (JSON ohne Umbruch, Schlüssel sortiert, dann `\n`).
+    /// Eine Zeile zum Anhängen (JSON ohne Umbruch, Schlüssel sortiert, dann Zeilenumbruch; `ZeilenDatei`).
     public static func zeile(_ ereignis: Ereignis) throws -> Data {
-        let kodierer = JSONEncoder()
-        kodierer.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        var daten = try kodierer.encode(ereignis)
-        daten.append(0x0A)
-        return daten
+        try ZeilenDatei.zeile(ereignis)
     }
 
     /// Mehrere Ereignisse als ganze Datei.
     public static func schreiben(_ ereignisse: [Ereignis]) throws -> Data {
-        var daten = Data()
-        for e in ereignisse { daten.append(try zeile(e)) }
-        return daten
+        try ZeilenDatei.schreiben(ereignisse)
     }
 
     /// Was an eine vorhandene Datei angehängt wird. `letztesByte` ist das letzte Byte der Datei (`nil` = leer oder neu).
     /// Endet die Datei nicht mit einem Zeilenumbruch (abgeschnittener Rest), kommt zuerst ein Zeilenumbruch: so wird der
     /// Rest eine eigene (kaputte) Zeile und das erste neue Ereignis bleibt heil.
     public static func anhaengen(_ ereignisse: [Ereignis], letztesByte: UInt8?) throws -> Data {
-        guard !ereignisse.isEmpty else { return Data() }
-        var daten = Data()
-        if let letztesByte, letztesByte != 0x0A { daten.append(0x0A) }
-        daten.append(try schreiben(ereignisse))
-        return daten
+        try ZeilenDatei.anhaengen(ereignisse, letztesByte: letztesByte)
     }
 
     /// Liest eine Datei. Leere Zeilen zählen nicht; eine kaputte Zeile wird übersprungen und gezählt;
     /// eine abgeschnittene letzte Zeile wird übersprungen (`abgeschnitten`).
     public static func lesen(_ daten: Data) throws -> Gelesen {
-        // Zeilen teilen: LF und CRLF gleich (`Zeilen`, D8F).
-        let geteilt = Zeilen.teilen(daten: daten)
-        var ereignisse: [Ereignis] = []
-        var kaputt = 0
-        let dekodierer = JSONDecoder()
-        for zeile in geteilt.zeilen {
-            if zeile.allSatisfy({ $0 == 0x20 || $0 == 0x09 }) { continue }
-            if let ereignis = try? dekodierer.decode(Ereignis.self, from: zeile) {
-                ereignisse.append(ereignis)
-            } else {
-                kaputt += 1
-            }
-        }
-        let abgeschnitten = !geteilt.rest.allSatisfy({ $0 == 0x20 || $0 == 0x09 || $0 == 0x0D })
-        return Gelesen(ereignisse: ereignisse, abgeschnitten: abgeschnitten, kaputteZeilen: kaputt)
+        let gelesen = ZeilenDatei.lesen(Ereignis.self, aus: daten)
+        return Gelesen(ereignisse: gelesen.werte, abgeschnitten: gelesen.abgeschnitten, kaputteZeilen: gelesen.kaputteZeilen)
     }
 }

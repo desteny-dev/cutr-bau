@@ -51,53 +51,57 @@ public struct KopplungsAnsicht: Hashable, Sendable {
     public var alleErreichbar: Bool
 
     /// Baut die Ansicht aus der Dreh-Ansicht, dem Stand des `RegieAblauf` und dem Zustand der eigenen Kamera.
-    /// Hier steht, wie eine Zeile entsteht: einmal, für alle Seiten.
+    /// Hier steht, wie eine Zeile entsteht: einmal, für alle Seiten (auch die Seite „Geräte“, E05, über `zeile`).
     static func bauen(drehen: SteuerungsAnsicht, regie: RegieAblauf, eigenerZustand: GeraetZustand?,
                       hinweis: String?) -> KopplungsAnsicht {
         var geraete: [KopplungsGeraet] = []
         var ersterWeg: String?
         var alle = true
         for g in regie.liste where g.ein {
-            let name = GeraeteListe.anzeigeName(g)
-            if g.id == regie.eigeneId {
-                let stand: KopplungsGeraetStand = drehen.aufnahmeLaeuft ? .nimmtAuf : .bereit
-                let wort = drehen.aufnahmeLaeuft ? KopplungsSaetze.nimmtAuf : KopplungsSaetze.bereit
-                geraete.append(KopplungsGeraet(id: g.id, buchstabe: g.buchstabe, name: name, geraetName: g.name,
-                                               istRegie: true, stand: stand,
-                                               zeile: name + " · " + KopplungsSaetze.regie + " · " + wort,
-                                               zustand: eigenerZustand, fehler: eigenerZustand?.fehler))
-                continue
-            }
-            if g.rolle == .fremd {
-                geraete.append(KopplungsGeraet(id: g.id, buchstabe: g.buchstabe, name: name, geraetName: g.name,
-                                               istRegie: false, stand: .bereit, zeile: name + " · " + Bereit.sonyText,
-                                               zustand: nil, fehler: nil))
-                continue
-            }
-            let zustand = regie.zustand(g.id)
-            if let weg = regie.anzeige(g.id) {
+            let z = zeile(g, regie: regie, aufnahmeLaeuft: drehen.aufnahmeLaeuft, eigenerZustand: eigenerZustand)
+            if z.stand == .nichtErreichbar || z.stand == .nichtErreichbarNimmtAuf {
                 alle = false
-                if ersterWeg == nil { ersterWeg = weg }
-                let stand: KopplungsGeraetStand = zustand?.nimmtAuf == true ? .nichtErreichbarNimmtAuf : .nichtErreichbar
-                geraete.append(KopplungsGeraet(id: g.id, buchstabe: g.buchstabe, name: name, geraetName: g.name,
-                                               istRegie: false, stand: stand, zeile: weg, zustand: zustand,
-                                               fehler: zustand?.fehler, bild: regie.bildStand(g.id)))
-                continue
+                if ersterWeg == nil { ersterWeg = z.zeile }
             }
-            guard let z = zustand else {
-                geraete.append(KopplungsGeraet(id: g.id, buchstabe: g.buchstabe, name: name, geraetName: g.name,
-                                               istRegie: false, stand: .verbindet,
-                                               zeile: name + " · " + KopplungsSaetze.verbindet,
-                                               zustand: nil, fehler: nil, bild: regie.bildStand(g.id)))
-                continue
-            }
-            var zeile = name + " · " + (z.nimmtAuf ? KopplungsSaetze.nimmtAuf : KopplungsSaetze.bereit)
-            if let f = z.fehler { zeile += " · " + KopplungsSaetze.fehlerText(f) }
-            geraete.append(KopplungsGeraet(id: g.id, buchstabe: g.buchstabe, name: name, geraetName: g.name,
-                                           istRegie: false, stand: z.nimmtAuf ? .nimmtAuf : .bereit, zeile: zeile,
-                                           zustand: z, fehler: z.fehler, bild: regie.bildStand(g.id)))
+            geraete.append(z)
         }
         return KopplungsAnsicht(drehen: drehen, geraete: geraete, hinweis: ersterWeg ?? hinweis, alleErreichbar: alle)
+    }
+
+    /// Die Zeile eines Geräts der Liste: Regie, fremde Kamera (Sony) oder Kamera der Kopplung.
+    static func zeile(_ g: Geraet, regie: RegieAblauf, aufnahmeLaeuft: Bool, eigenerZustand: GeraetZustand?) -> KopplungsGeraet {
+        let name = GeraeteListe.anzeigeName(g)
+        if g.id == regie.eigeneId {
+            let stand: KopplungsGeraetStand = aufnahmeLaeuft ? .nimmtAuf : .bereit
+            let wort = aufnahmeLaeuft ? KopplungsSaetze.nimmtAuf : KopplungsSaetze.bereit
+            return KopplungsGeraet(id: g.id, buchstabe: g.buchstabe, name: name, geraetName: g.name,
+                                   istRegie: true, stand: stand,
+                                   zeile: name + " · " + KopplungsSaetze.regie + " · " + wort,
+                                   zustand: eigenerZustand, fehler: eigenerZustand?.fehler)
+        }
+        if g.rolle == .fremd {
+            return KopplungsGeraet(id: g.id, buchstabe: g.buchstabe, name: name, geraetName: g.name,
+                                   istRegie: false, stand: .bereit, zeile: name + " · " + Bereit.sonyText,
+                                   zustand: nil, fehler: nil)
+        }
+        let zustand = regie.zustand(g.id)
+        if let weg = regie.anzeige(g.id) {
+            let stand: KopplungsGeraetStand = zustand?.nimmtAuf == true ? .nichtErreichbarNimmtAuf : .nichtErreichbar
+            return KopplungsGeraet(id: g.id, buchstabe: g.buchstabe, name: name, geraetName: g.name,
+                                   istRegie: false, stand: stand, zeile: weg, zustand: zustand,
+                                   fehler: zustand?.fehler, bild: regie.bildStand(g.id))
+        }
+        guard let z = zustand else {
+            return KopplungsGeraet(id: g.id, buchstabe: g.buchstabe, name: name, geraetName: g.name,
+                                   istRegie: false, stand: .verbindet,
+                                   zeile: name + " · " + KopplungsSaetze.verbindet,
+                                   zustand: nil, fehler: nil, bild: regie.bildStand(g.id))
+        }
+        var zeile = name + " · " + (z.nimmtAuf ? KopplungsSaetze.nimmtAuf : KopplungsSaetze.bereit)
+        if let f = z.fehler { zeile += " · " + KopplungsSaetze.fehlerText(f) }
+        return KopplungsGeraet(id: g.id, buchstabe: g.buchstabe, name: name, geraetName: g.name,
+                               istRegie: false, stand: z.nimmtAuf ? .nimmtAuf : .bereit, zeile: zeile,
+                               zustand: z, fehler: z.fehler, bild: regie.bildStand(g.id))
     }
 }
 

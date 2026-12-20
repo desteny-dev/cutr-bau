@@ -30,12 +30,14 @@ struct AppDaten: Sendable {
         Bestand(videos: videos, plaene: plaene, drehs: drehs, blaetter: postblaetter, laeufe: postlaeufe)
     }
 
-    /// Die Daten aus den Dokumenten des Abgleichs (`AbgleichDienst.dokumente`, Auftrag 11). Die Ereignisse der Drehs liefert der
-    /// Abgleich noch nicht (Kern nachziehen, siehe `berichte/BERICHT_VA2.md`): Drehs zählen hier ohne Ereignisse.
+    /// Die Daten aus den Dokumenten des Abgleichs (`AbgleichDienst.dokumente`, Auftrag 11). Die Drehs mit ihren Ereignissen
+    /// kommen aus `AbgleichDienst.drehsMitEreignissen()` (Auftrag E03); ohne sie zählen Drehs ohne Ereignisse.
+    /// - Parameter drehs: die Drehs samt Ereignissen aus der Ereignis-Datei; nil = Drehs aus den Dokumenten, ohne Ereignisse.
     /// - Parameter abgelehnt: die Schritte, die der Server abgelehnt hat (`AbgleichDienst.nichtUebernommen`); gezeigt werden nur die
     ///   mit einem Satz, den man zeigen darf.
     static func aus(
-        dokumente: [Dokument], nutzer: Nutzer?, abgelehnt: [NichtUebernommen] = [], auftraege: [AuftragStand] = []
+        dokumente: [Dokument], nutzer: Nutzer?, abgelehnt: [NichtUebernommen] = [], auftraege: [AuftragStand] = [],
+        drehs: [DrehMitEreignissen]? = nil
     ) -> AppDaten {
         var daten = AppDaten(nutzer: nutzer, kanaele: [], formate: [], videos: [], plaene: [])
         for dokument in dokumente {
@@ -48,6 +50,7 @@ struct AppDaten: Sendable {
             case .schnitt, .postblatt: break
             }
         }
+        if let drehs { daten.drehs = drehs }
         daten.abgelehnt = abgelehnt.compactMap(AnlegeSaetze.satz)
         daten.auftraege = auftraege
         return daten
@@ -90,6 +93,8 @@ final class AppZustand {
     /// Anmeldung und Abgleich (Auftrag VA1). Nur auf dem iPhone; im Beispiel-Modus (`-beispiel`) und in den Bildern nil:
     /// Dort gibt es nie eine Anmeldung.
     var anmeldung: AnmeldeZustand?
+    /// Auftrag E05: die Seite „Geräte“ (Rolle, Kopplung, Verbindung). In Bildern und im Beispiel-Modus nur ein Bild-Dienst ohne Netz.
+    var geraete: GeraeteDienst
 
     // MARK: Ansichten (nur Darstellung, nichts davon wird gespeichert)
 
@@ -129,6 +134,7 @@ final class AppZustand {
         self.festesJetzt = festesJetzt
         self.mitBeispielZahlen = mitBeispielZahlen
         self.gewaehlteKanalId = daten.kanaele.first(where: { $0.geloeschtAm == nil })?.id
+        self.geraete = GeraeteDienst(bild: .regie)
     }
 
     /// Jetzt. Der Kern liest nie die Uhr; die Seiten geben ihm diesen Zeitpunkt mit.
@@ -532,6 +538,7 @@ extension AppZustand {
     static func geraet(umgebung: AnmeldeUmgebung = .geraet) -> AppZustand {
         let zustand = AppZustand(daten: .leer)
         zustand.anmeldung = AnmeldeZustand(umgebung: umgebung, app: zustand)
+        zustand.geraete = GeraeteDienst()
         return zustand
     }
 

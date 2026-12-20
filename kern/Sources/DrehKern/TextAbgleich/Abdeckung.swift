@@ -18,7 +18,19 @@ public enum Abdeckung {
 
     /// Abdeckung eines Teils der Folge aus den getroffenen Marken (nil bei Teil ohne Text).
     static func prozent(folge: TextFolge, teil: Int, getroffen: Set<Int>) -> Int? {
+        prozent(folge: folge, marken: folge.teilBereiche[teil], getroffen: getroffen)
+    }
+
+    /// Abdeckung eines Satzes eines Teils der Folge (nil, wenn der Satz keine Marken hat). Gleich gezählt wie der ganze Teil.
+    static func prozent(folge: TextFolge, teil: Int, satz: Int, getroffen: Set<Int>) -> Int? {
         let bereich = folge.teilBereiche[teil]
+        let imSatz = bereich.filter { folge.marken[$0].satz == satz }
+        guard let erste = imSatz.first, let letzte = imSatz.last else { return nil }
+        return prozent(folge: folge, marken: erste..<(letzte + 1), getroffen: getroffen)
+    }
+
+    /// Abdeckung über die Marken `bereich` der Folge (nil, wenn leer).
+    static func prozent(folge: TextFolge, marken bereich: Range<Int>, getroffen: Set<Int>) -> Int? {
         guard !bereich.isEmpty else { return nil }
         // Marken je Wort (Satz, Wort im Satz) zählen.
         var jeWort: [Int: (alle: Int, gesagt: Int)] = [:]
