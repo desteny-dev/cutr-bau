@@ -1,23 +1,28 @@
 import SwiftUI
 import DrehKern
 
-/// Katalog-Einträge Dashboard (Auftrag D9): Plattform-Wahl in zwei Fassungen (Jonathan wählt) (der Rhythmus mit Kugeln steht in `dashboard_unten`).
-/// A: Kapsel, die Auswahl füllt ihr Feld bis an den Rand (gleicher Innenabstand rundum). B: etwas höher, Box mit runden Ecken,
-/// Eckradius der Auswahl = äußerer Radius minus Innenabstand, größere Zeichen. Die Fassung kommt über `\.segmentFassung`.
+/// Katalog-Einträge Dashboard (Auftrag D10): der Rhythmus als Woche und als Monat (Umschalter in der Rhythmus-Box; ohne Wahl
+/// gilt der Vorschlag des Kerns, er steht klein daneben). Die Plattform-Wahl hat seit D10 nur noch die Kapsel (Fassung A);
+/// sie steht in `dashboard`.
 enum KatalogDashboard {
     @MainActor
     static var eintraege: [KatalogEintrag] {
         [
-            eintrag("dashboard_segment_a", seite: "Dashboard", zustand: "Plattform-Wahl Fassung A: Kapsel, Auswahl bis an den Rand", modus: .dunkel) {
-                Geruest(ort: .dashboard).environment(\.segmentFassung, .a)
+            eintrag("dashboard_rhythmus_woche", seite: "Dashboard", zustand: "Rhythmus als Woche gewählt: Diese Woche · KW, je Format das Ziel der Woche, Rest bis Sonntag", modus: .dunkel) {
+                Geruest(ort: .dashboard, dashboard: DashboardAnfang(unten: true)).environment(mitTakt(.woche))
             },
-            eintrag("dashboard_segment_b", seite: "Dashboard", zustand: "Plattform-Wahl Fassung B: höhere Box, Ecken gleich laufend", modus: .dunkel) {
-                Geruest(ort: .dashboard).environment(\.segmentFassung, .b)
-            },
-            eintrag("dashboard_segment_b_hell", seite: "Dashboard", zustand: "Plattform-Wahl Fassung B, hell", modus: .hell) {
-                Geruest(ort: .dashboard).environment(\.segmentFassung, .b)
+            eintrag("dashboard_rhythmus_monat", seite: "Dashboard", zustand: "Rhythmus als Monat gewählt: Monat, Ziele auf den Monat umgerechnet, Rest bis Monatsende", modus: .dunkel) {
+                Geruest(ort: .dashboard, dashboard: DashboardAnfang(unten: true)).environment(mitTakt(.monat))
             },
         ]
+    }
+
+    /// Beispiel-Zustand mit gewähltem Rhythmus-Zeitraum.
+    @MainActor
+    private static func mitTakt(_ zeitraum: Zeitraum) -> AppZustand {
+        let zustand = AppZustand.beispiel()
+        zustand.waehle(rhythmusTakt: zeitraum)
+        return zustand
     }
 
     @MainActor

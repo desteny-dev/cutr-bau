@@ -14,11 +14,17 @@ enum Ziel: Hashable {
     /// Die Probe (Hör-Probe) und die Geräte (Kopplung): beide öffnet der Tab Dreh; die Aufnahme-Seite füllt den ganzen Bildschirm.
     case probe
     case geraete
+    /// Die Plan-Seite eines Videos (D10): Kapitel → Szene → Abschnitt mit Text, Dauer, Kamera-Wunsch und Stand.
+    case plan(Kennung)
+    /// Die Seite „Plan erstellen“ eines Videos (D10): Claude plant lassen, Sprech-Art wählen.
+    case planErstellen(Kennung)
+    /// Der Platzhalter „Schneiden“ eines Videos (D10; der Schnitt kommt mit D11).
+    case schneiden(Kennung)
 
     /// Auf der Seite eines Videos und auf der Seite „Kanal hinzufügen“ (Tastatur, Hauptknopf) ist die Leiste mit den Tabs nicht zu sehen (Vorgabe §7).
     var zeigtLeiste: Bool {
         switch self {
-        case .video, .kanalAnlegen, .probe, .geraete: return false
+        case .video, .kanalAnlegen, .probe, .geraete, .plan, .planErstellen, .schneiden: return false
         default: return true
         }
     }
@@ -30,9 +36,15 @@ enum Ziel: Hashable {
 /// Kanal-Pille (Kanal hinzufügen). Ein neues Video legt der Kern an (`NeuesVideo`) und öffnet gleich seine Seite.
 /// Drei Arten, Neues zu öffnen: tiefer = Seite von rechts (`Ziel`),
 /// bearbeiten = Blatt von unten (`.blatt`), drehen = Vollbild, dunkel (`.drehVollbild`).
+/// D10: Die vier Tabs liegen als Seiten nebeneinander (`tabSeiten`). Wischen wechselt zum Nachbar-Tab; ein Tipp auf die Leiste
+/// gleitet mit derselben Bewegung hin. Wischreihen in einer Seite (Ring-Reihe) haben Vorrang, weil sie selbst Rollflächen sind;
+/// erst an ihrem Ende nimmt die Fläche der Tabs das Wischen. Ist eine Seite tiefer offen oder die Kanal-Pille auf, steht die
+/// Fläche still. Die Leiste ist durchscheinend: Der Inhalt läuft unter der Glas-Kapsel weiter (`WeicherRand` unten leicht).
 struct Geruest: View {
     @Environment(AppZustand.self) private var zustand
     @State private var ort: TabOrt
+    /// Welcher Tab auf der Fläche der Tabs gerade steht (folgt dem Wischen; ein Tipp auf die Leiste setzt ihn mit Bewegung).
+    @State private var seitenOrt: TabOrt?
     /// Der Weg in die Tiefe je Ort. Jeder Ort behält seinen Weg, wenn man den Tab wechselt.
     @State private var pfade: [TabOrt: [Ziel]]
     @State private var kanalOffen = false
@@ -44,6 +56,8 @@ struct Geruest: View {
     private let dreh: DrehAnfang
     private let kanal: KanalAnfang
     private let videos: ArchivStart?
+    /// Nur für die Bilder: Die Fläche steht mitten im Gleiten zum nächsten Tab (0–1 Anteil des Wegs); nil = steht.
+    private let gleiten: CGFloat?
 
     /// - Parameters:
     ///   - ort: der Tab, der beim Öffnen gewählt ist.
@@ -53,6 +67,7 @@ struct Geruest: View {
     ///   - kanal: Anfangs-Zustand der Seite Kanal (für die Bilder).
     ///   - videos: Art und Filter, mit denen das Archiv startet (für die Bilder); nil = Videos, alle.
     ///   - kanalOffen: Die Kanal-Pille ist beim Öffnen aufgeklappt (für die Bilder).
+    ///   - gleiten: Die Fläche der Tabs steht mitten im Gleiten zum rechten Nachbarn (für die Bilder).
     init(
         ort: TabOrt = .dashboard,
         pfad: [Ziel] = [],
@@ -60,9 +75,12 @@ struct Geruest: View {
         dreh: DrehAnfang = DrehAnfang(),
         kanal: KanalAnfang = KanalAnfang(),
         videos: ArchivStart? = nil,
-        kanalOffen: Bool = false
+        kanalOffen: Bool = false,
+        gleiten: CGFloat? = nil
     ) {
         _ort = State(initialValue: ort)
+        _seitenOrt = State(initialValue: ort)
+        self.gleiten = gleiten
         _pfade = State(initialValue: [ort: pfad])
         _kanalOffen = State(initialValue: kanalOffen)
         self.dashboard = dashboard
@@ -110,23 +128,7 @@ struct Geruest: View {
     }
 
     private var appInhalt: some View {
-        ZStack {
-            ForEach(TabOrt.allCases) { platz in
-                let sichtbar = platz == ort
-                TabStapel(
-                    ort: platz,
-                    pfad: pfad(platz),
-                    dashboard: dashboard,
-                    dreh: dreh,
-                    kanal: kanal,
-                    videos: videos,
-                    platzUnten: leisteHoehe
-                )
-                .opacity(sichtbar ? 1 : 0)
-                .allowsHitTesting(sichtbar)
-                .accessibilityHidden(!sichtbar)
-            }
-        }
+        tabSeiten
         .hinterUeberlagerung(kopfSichtbar && kanalOffen)
         // Die Schließ-Fläche und der Kopf sind zwei getrennte Überlagerungen: Läge die Fläche (sie reicht bis unter die
         // Statusleiste) im selben Stapel wie der Kopf, würde dieser mit hochgezogen (Bau 11: Pille in der Statusleiste).
@@ -191,6 +193,79 @@ struct Geruest: View {
             pfade[ort, default: []].append(.video(neu))
         }
         .tint(Farbe.akzent.wert)
+    }
+
+    /// Ein Tab mit seinem Navigations-Stapel.
+    private func stapel(_ platz: TabOrt) -> some View {
+        TabStapel(
+            ort: platz,
+            pfad: pfad(platz),
+            dashboard: dashboard,
+            dreh: dreh,
+            kanal: kanal,
+            videos: videos,
+            platzUnten: leisteHoehe
+        )
+        .accessibilityHidden(platz != ort)
+    }
+
+    /// Die Fläche der Tabs (D10): vier Seiten nebeneinander, blättert seitenweise. Am Anfang steht sie beim gewählten Tab
+    /// (`defaultScrollAnchor`: der Anteil des Wegs ist die Stelle des Tabs, das trifft genau eine Seite). Wischen setzt
+    /// `seitenOrt` und damit den Tab; ein Tipp auf die Leiste setzt `ort`, die Fläche gleitet mit der Bewegung `wechsel` hin.
+    @ViewBuilder
+    private var tabSeiten: some View {
+        if let gleiten {
+            gleitBild(gleiten)
+        } else {
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    ForEach(TabOrt.allCases, id: \.self) { platz in
+                        stapel(platz)
+                            .containerRelativeFrame(.horizontal)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $seitenOrt)
+            .defaultScrollAnchor(Self.anker(ort), for: .initialOffset)
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            // Tiefer in einem Tab (Zurück wischt von links) und bei offener Kanal-Pille steht die Fläche still.
+            .scrollDisabled(!kopfSichtbar || kanalOffen)
+            .onChange(of: seitenOrt) { _, neu in
+                guard let neu, neu != ort else { return }
+                kanalOffen = false
+                ort = neu
+            }
+            .onChange(of: ort) { _, neu in
+                guard seitenOrt != neu else { return }
+                Bewegung.mit(.wechsel) { seitenOrt = neu }
+            }
+            .accessibilityIdentifier(Bedienkennung.tabSeiten)
+        }
+    }
+
+    /// Anfangs-Stelle der Fläche für einen Tab: Anteil des Wegs von der ersten bis zur letzten Seite.
+    private static func anker(_ platz: TabOrt) -> UnitPoint {
+        let alle = TabOrt.allCases
+        let stelle = alle.firstIndex(of: platz) ?? 0
+        let letzte = max(alle.count - 1, 1)
+        return UnitPoint(x: CGFloat(stelle) / CGFloat(letzte), y: 0)
+    }
+
+    /// Für die Bilder: die Fläche mitten im Gleiten vom gewählten Tab zum rechten Nachbarn (ohne Rollfläche, damit das Bild fest ist).
+    private func gleitBild(_ anteil: CGFloat) -> some View {
+        GeometryReader { flaeche in
+            let stelle = CGFloat(TabOrt.allCases.firstIndex(of: ort) ?? 0)
+            HStack(spacing: 0) {
+                ForEach(TabOrt.allCases, id: \.self) { platz in
+                    stapel(platz)
+                        .frame(width: flaeche.size.width)
+                }
+            }
+            .offset(x: -flaeche.size.width * (stelle + anteil))
+        }
     }
 
     /// Das Blatt zum Anlegen; „Kanal hinzufügen“ ist kein Blatt, sondern eine Seite (`Ziel.kanalAnlegen`).
@@ -297,6 +372,8 @@ struct TabStapel: View {
                 .safeAreaPadding(.top, Mass.kopfPlatz)
                 .safeAreaPadding(.bottom, platzUnten)
                 .background(Farbe.hintergrund.wert)
+                // D10: Rollflächen laufen oben unter dem Kopf und unten unter der Leiste unscharf aus (weicher Rand des Systems).
+                .scrollEdgeEffectStyle(.soft, for: .vertical)
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: Ziel.self) { ziel in
                     switch ziel {
@@ -305,7 +382,7 @@ struct TabStapel: View {
                             .safeAreaPadding(.bottom, platzUnten)
                     case .video(let videoId):
                         // Hier ist die Leiste nicht zu sehen (`Ziel.zeigtLeiste`), also kein Platz dafür.
-                        VideoSeite(videoId: videoId)
+                        VideoSeite(videoId: videoId, oeffne: { pfad.append($0) })
                     case .verlauf:
                         VerlaufSeite()
                             .safeAreaPadding(.bottom, platzUnten)
@@ -315,6 +392,12 @@ struct TabStapel: View {
                         ProbeWurzel(seite: .hoeren)
                     case .geraete:
                         ProbeWurzel(seite: .kopplung)
+                    case .plan(let videoId):
+                        PlanSeiteAnsicht(videoId: videoId, oeffne: { pfad.append($0) })
+                    case .planErstellen(let videoId):
+                        PlanErstellenSeite(videoId: videoId, oeffne: { pfad.append($0) })
+                    case .schneiden(let videoId):
+                        SchneidenSeite(videoId: videoId)
                     case .format(let formatId):
                         FormatSeite(
                             formatId: formatId, oeffne: { pfad.append($0) },

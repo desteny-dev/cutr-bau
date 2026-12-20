@@ -38,10 +38,12 @@ enum TabOrt: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Weicher Rand (Version 3): Oben und unten läuft der Inhalt unscharf und blasser in den Hintergrund aus.
-/// Darüber schweben unten die Tab-Leiste und oben die Kanal-Pille und der Konto-Knopf; die Beschriftung auf dem Glas
-/// bleibt lesbar, und es stehen keine halben Wörter neben dem Glas. Reicht bis zum Rand des Bildschirms, nimmt keine Tipps an.
-/// Der Rand liegt als Hintergrund hinter dem Kopf bzw. der Leiste und ragt `Mass.randAuslauf` über deren Fläche hinaus.
+/// Weicher Rand (Version 3, D10 ohne Material): Oben und unten blendet der Inhalt in den Hintergrund aus, nie heller (Material hellte
+/// im Dunkeln auf). Unten bleibt der Auslauf leicht: Der Inhalt läuft sichtbar unter der Tab-Leiste weiter, die Glas-Kapsel macht
+/// ihn dort unscharf (D10: durchscheinende Leiste). Oben deckt er stärker, damit neben Kanal-Pille und Konto keine halben Wörter
+/// stehen. Die Unschärfe beim Rollen gibt der weiche Rand des Systems dazu (`scrollEdgeEffectStyle(.soft)` in `TabStapel`).
+/// Reicht bis zum Rand des Bildschirms, nimmt keine Tipps an. Liegt hinter dem Kopf bzw. der Leiste und ragt `Mass.randAuslauf`
+/// über deren Fläche hinaus.
 struct WeicherRand: View {
     enum Seite {
         case oben
@@ -50,41 +52,42 @@ struct WeicherRand: View {
 
     let seite: Seite
 
-    var body: some View {
+    private var stufen: [Gradient.Stop] {
         let grund = Farbe.hintergrund.wert
-        let zumInhalt: UnitPoint = seite == .oben ? .bottom : .top
-        let zumRand: UnitPoint = seite == .oben ? .top : .bottom
-        ZStack {
-            // Unschärfe: voll am Rand, nach innen ausgeblendet.
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .mask(
-                    LinearGradient(
-                        stops: [
-                            Gradient.Stop(color: .clear, location: 0),
-                            Gradient.Stop(color: .black, location: 0.5),
-                            Gradient.Stop(color: .black, location: 1)
-                        ],
-                        startPoint: zumInhalt,
-                        endPoint: zumRand
-                    )
-                )
-            // Ausblenden: der Hintergrund deckt am Rand fast ganz.
-            LinearGradient(
-                stops: [
-                    Gradient.Stop(color: grund.opacity(0), location: 0),
-                    Gradient.Stop(color: grund.opacity(0.75), location: 0.6),
-                    Gradient.Stop(color: grund.opacity(0.95), location: 1)
-                ],
-                startPoint: zumInhalt,
-                endPoint: zumRand
-            )
+        switch seite {
+        case .oben:
+            return [
+                Gradient.Stop(color: grund.opacity(0), location: 0),
+                Gradient.Stop(color: grund.opacity(0.75), location: 0.6),
+                Gradient.Stop(color: grund.opacity(0.95), location: 1),
+            ]
+        case .unten:
+            return [
+                Gradient.Stop(color: grund.opacity(0), location: 0),
+                Gradient.Stop(color: grund.opacity(Mass.randUntenMitte), location: 0.6),
+                Gradient.Stop(color: grund.opacity(Mass.randUntenRand), location: 1),
+            ]
         }
+    }
+
+    var body: some View {
+        LinearGradient(
+            stops: stufen,
+            startPoint: seite == .oben ? .bottom : .top,
+            endPoint: seite == .oben ? .top : .bottom
+        )
         .padding(seite == .oben ? .bottom : .top, -Mass.randAuslauf)
         .ignoresSafeArea(edges: seite == .oben ? .top : .bottom)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
+}
+
+extension Mass {
+    /// Unterer Rand (D10): so stark deckt der Hintergrund in der Mitte des Auslaufs und ganz am Rand. Leicht, damit der Inhalt
+    /// unter der Tab-Leiste zu sehen bleibt.
+    static let randUntenMitte: Double = 0.3
+    static let randUntenRand: Double = 0.7
 }
 
 extension View {

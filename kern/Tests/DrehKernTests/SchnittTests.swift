@@ -81,6 +81,8 @@ struct SchnittDokumentTests {
             .neuerEffekt("Wackler", stelleMs: 0, teil: K.teil1, am: K.spaeter(7)),
             .neuerUebergang("Blende", teil: K.teil1, am: K.spaeter(8)),
             .neueKritzelei([K.strich], stelleMs: 0, dauerMs: 1_000, teil: K.teil1, am: K.spaeter(9)),
+            .neueAuslassung(dreh: RohBau.dreh1, clip: 1, vonMs: 4_000, bisMs: 5_500, quelle: .ki, zustand: .vorschlag,
+                            grund: "versprecher", am: K.spaeter(10)),
         ]
         let d = K.dokument(alle)
         let zurueck = try Kodierung.lesen(SchnittDokument.self, aus: Kodierung.schreiben(d))

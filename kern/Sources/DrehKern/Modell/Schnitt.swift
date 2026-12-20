@@ -15,6 +15,26 @@ public enum KorrekturArt: String, Codable, Hashable, Sendable, CaseIterable {
     case effekt
     case uebergang
     case kritzelei
+    /// Format 2 (DA17): eine Spanne in einer Aufnahme, die der Rohschnitt überspringt. Gehört zu keinem Teil.
+    case auslassen
+}
+
+/// Woher eine Auslassung kommt (nur die gespeicherten; gerechnete Auslassungen stehen nicht im Dokument).
+public enum AuslassenQuelle: String, Codable, Hashable, Sendable, CaseIterable {
+    /// Vom Nutzer.
+    case hand
+    /// Von einer KI (später).
+    case ki
+}
+
+/// Zustand einer Auslassung (Konzept 2.11).
+public enum AuslassenZustand: String, Codable, Hashable, Sendable, CaseIterable {
+    /// Nur von einer KI vorgeschlagen; ändert den Film nicht.
+    case vorschlag
+    /// Der Rohschnitt überspringt die Spanne.
+    case gilt
+    /// Der Nutzer will die Spanne behalten; hebt auch eine gerechnete Auslassung auf.
+    case abgelehnt
 }
 
 /// Was eine B-Roll-Korrektur tut.
@@ -53,18 +73,20 @@ public struct Strich: Codable, Hashable, Sendable {
 /// `neue…`-Funktionen unten, dann stimmt das immer. Zeiten in ms ab dem Beginn des Stücks dieses Teils im Film.
 public struct Korrektur: Codable, Hashable, Sendable, Identifiable {
     public var id: Kennung
-    public var teilId: Kennung
+    /// Der Teil, zu dem die Korrektur gehört. Nur `auslassen` hat keinen (nil); alle anderen Arten verlangen ihn.
+    public var teilId: Kennung?
     public var art: KorrekturArt
     public var angelegtAm: Zeitpunkt
     /// kamera
     public var kamera: KameraBuchstabe?
-    /// take: Dreh und Nummer des Takes (Nummer je Teil über alle Drehs, wie `Take.nummer`).
+    /// take: Dreh und Nummer des Takes (Nummer je Teil über alle Drehs, wie `Take.nummer`). auslassen: der Dreh der Aufnahme.
     public var drehId: Kennung?
     public var takeNummer: Int?
     /// schnitt: Verschiebung von Anfang und Ende im Material, Schritte von 500 ms, höchstens ±2000. Negativ = früher.
     public var anfangMs: Int?
     public var endeMs: Int?
     /// overlay_text, b_roll (tauschen, entfernen): die Zugabe (`Dazu.kennung`) oder eine frühere b_roll-Korrektur.
+    /// auslassen: die frühere Auslassung, deren Zustand diese Korrektur ersetzt.
     public var dazuId: Kennung?
     /// overlay_text
     public var text: String?
@@ -72,7 +94,7 @@ public struct Korrektur: Codable, Hashable, Sendable, Identifiable {
     public var aktion: BRollAktion?
     /// b_roll (tauschen, hinzufuegen), sound
     public var materialId: Kennung?
-    /// b_roll: Beginn und Dauer im Stück.
+    /// b_roll: Beginn und Dauer im Stück. auslassen: Beginn der Spanne in Dreh-Zeit (ms ab Start des Drehs).
     public var vonMs: Int?
     /// b_roll, kritzelei
     public var dauerMs: Int?
@@ -82,12 +104,24 @@ public struct Korrektur: Codable, Hashable, Sendable, Identifiable {
     public var name: String?
     /// kritzelei
     public var striche: [Strich]?
+    /// auslassen: Nummer der Aufnahme im Dreh (ab 1, wie bei `takes_erkannt`).
+    public var clip: Int?
+    /// auslassen: Ende der Spanne in Dreh-Zeit.
+    public var bisMs: Int?
+    /// auslassen
+    public var quelle: AuslassenQuelle?
+    /// auslassen: ein kurzes Wort, z. B. `versprecher`, `stoerung`, `nicht_zum_thema`.
+    public var grund: String?
+    /// auslassen
+    public var zustand: AuslassenZustand?
 
-    public init(id: Kennung = Kennung(), teilId: Kennung, art: KorrekturArt, angelegtAm: Zeitpunkt,
+    public init(id: Kennung = Kennung(), teilId: Kennung?, art: KorrekturArt, angelegtAm: Zeitpunkt,
                 kamera: KameraBuchstabe? = nil, drehId: Kennung? = nil, takeNummer: Int? = nil,
                 anfangMs: Int? = nil, endeMs: Int? = nil, dazuId: Kennung? = nil, text: String? = nil,
                 aktion: BRollAktion? = nil, materialId: Kennung? = nil, vonMs: Int? = nil, dauerMs: Int? = nil,
-                stelleMs: Int? = nil, name: String? = nil, striche: [Strich]? = nil) {
+                stelleMs: Int? = nil, name: String? = nil, striche: [Strich]? = nil,
+                clip: Int? = nil, bisMs: Int? = nil, quelle: AuslassenQuelle? = nil, grund: String? = nil,
+                zustand: AuslassenZustand? = nil) {
         self.id = id
         self.teilId = teilId
         self.art = art
@@ -106,6 +140,11 @@ public struct Korrektur: Codable, Hashable, Sendable, Identifiable {
         self.stelleMs = stelleMs
         self.name = name
         self.striche = striche
+        self.clip = clip
+        self.bisMs = bisMs
+        self.quelle = quelle
+        self.grund = grund
+        self.zustand = zustand
     }
 
     enum CodingKeys: String, CodingKey {
@@ -127,6 +166,11 @@ public struct Korrektur: Codable, Hashable, Sendable, Identifiable {
         case stelleMs = "stelle_ms"
         case name
         case striche
+        case clip
+        case bisMs = "bis_ms"
+        case quelle
+        case grund
+        case zustand
     }
 
     // MARK: Anlegen je Art
@@ -302,16 +346,24 @@ extension SchnittDokument {
         case .effekt: erlaubt = ["name", "stelle_ms"]
         case .uebergang: erlaubt = ["name"]
         case .kritzelei: erlaubt = ["stelle_ms", "dauer_ms", "striche"]
+        case .auslassen: erlaubt = ["dreh_id", "clip", "von_ms", "bis_ms", "quelle", "grund", "zustand", "dazu_id"]
         }
         let gesetzt: [(String, Bool)] = [
             ("kamera", k.kamera != nil), ("dreh_id", k.drehId != nil), ("take_nummer", k.takeNummer != nil),
             ("anfang_ms", k.anfangMs != nil), ("ende_ms", k.endeMs != nil), ("dazu_id", k.dazuId != nil),
             ("text", k.text != nil), ("aktion", k.aktion != nil), ("material_id", k.materialId != nil),
             ("von_ms", k.vonMs != nil), ("dauer_ms", k.dauerMs != nil), ("stelle_ms", k.stelleMs != nil),
-            ("name", k.name != nil), ("striche", k.striche != nil),
+            ("name", k.name != nil), ("striche", k.striche != nil), ("clip", k.clip != nil), ("bis_ms", k.bisMs != nil),
+            ("quelle", k.quelle != nil), ("grund", k.grund != nil), ("zustand", k.zustand != nil),
         ]
         for (feld, da) in gesetzt where da && !erlaubt.contains(feld) {
             m.wenn(true, p + "/" + feld, "Eine Korrektur „\(k.art.rawValue)“ hat ein fremdes Feld: \(feld).")
+        }
+        // Der Teil: jede Art hat einen, nur `auslassen` gehört zu keinem.
+        if k.art == .auslassen {
+            m.wenn(k.teilId != nil, p + "/teil_id", "Eine Auslassung gehört zu keinem Teil.")
+        } else {
+            m.wenn(k.teilId == nil, p + "/teil_id", "Einer Korrektur „\(k.art.rawValue)“ fehlt teil_id.")
         }
         func pflicht(_ feld: String, _ da: Bool) {
             m.wenn(!da, p + "/" + feld, "Einer Korrektur „\(k.art.rawValue)“ fehlt \(feld).")
@@ -371,6 +423,25 @@ extension SchnittDokument {
             stelle("stelle_ms", k.stelleMs)
         case .uebergang:
             name(k.name)
+        case .auslassen:
+            pflicht("dreh_id", k.drehId != nil)
+            pflicht("clip", k.clip != nil)
+            pflicht("von_ms", k.vonMs != nil)
+            pflicht("bis_ms", k.bisMs != nil)
+            pflicht("quelle", k.quelle != nil)
+            pflicht("zustand", k.zustand != nil)
+            m.wenn((k.clip ?? 1) < 1, p + "/clip", "Die Nummer der Aufnahme beginnt bei 1.")
+            m.wenn((k.vonMs ?? 0) < 0, p + "/von_ms", "Der Beginn der Spanne liegt vor dem Start des Drehs.")
+            if let von = k.vonMs, let bis = k.bisMs {
+                m.wenn(bis <= von, p + "/bis_ms", "Das Ende der Spanne muss nach ihrem Beginn liegen.")
+            }
+            m.wenn(k.quelle == .hand && k.zustand == .vorschlag, p + "/zustand",
+                   "Ein Vorschlag kommt nur von einer KI; von Hand gilt oder wird abgelehnt.")
+            if let g = k.grund {
+                let z = Array(g.utf8)
+                m.wenn(z.isEmpty || z.count > 30 || !z.allSatisfy({ ($0 >= 97 && $0 <= 122) || $0 == 95 }), p + "/grund",
+                       "Der Grund ist ein kurzes Wort aus a–z und _ (höchstens 30 Zeichen).")
+            }
         case .kritzelei:
             stelle("stelle_ms", k.stelleMs)
             dauer(k.dauerMs)

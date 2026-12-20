@@ -23,7 +23,7 @@ final class ProbeTests: XCTestCase {
         let woerter = ProbeText.simulatorWoerter(saetze: saetze)
         return ProbeAusruestung(
             kamera: kamera,
-            neuerZuhoerer: { _ in TestZuhoerer(woerter: woerter, echtzeit: true) },
+            neuerZuhoerer: { _, _ in TestZuhoerer(woerter: woerter, echtzeit: true) },
             ordnerSetzen: { await kamera.ordnerSetzen($0) },
             bereitmachen: {},
             vorschau: .keine,
@@ -95,7 +95,7 @@ final class ProbeTests: XCTestCase {
         // transkript.json: so viele Wörter, wie der Ablauf gehört hat.
         let transkript = try Kodierung.lesen(Transkript.self, aus: Data(contentsOf: ordner.appendingPathComponent(ProbeOrdner.transkript)))
         XCTAssertEqual(transkript.woerter.count, ablauf.gehoerteWoerter)
-        XCTAssertEqual(transkript.sprache, ProbeText.sprache)
+        XCTAssertEqual(transkript.sprache, ProbeSprache.englisch.code)
 
         // messung.json: Weg und Dateiname stimmen, die Zahlen sind nicht negativ.
         let messung = try Kodierung.lesen(ProbeMessung.self, aus: Data(contentsOf: ordner.appendingPathComponent(ProbeOrdner.messung)))
@@ -104,6 +104,56 @@ final class ProbeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(messung.verloreneBilder, 0)
         XCTAssertGreaterThan(messung.dateigroesseBytes, 0)
         XCTAssertFalse(messung.hitze.isEmpty)
+    }
+
+    /// E02: Deutsch und „Frei“: kein Text auf der Seite, das Transkript trägt „de“, die Messung die Art und die Pausen.
+    func testFreiDeutschSchreibtSpracheArtUndPausen() async throws {
+        let basis = try tempOrdner()
+        defer { try? FileManager.default.removeItem(at: basis) }
+        // Zwei Wörter mit einer Lücke von 600 ms dazwischen (erfundene Wörter).
+        let woerter = [
+            Wort(wort: "Heute", vonMs: 0, bisMs: 200),
+            Wort(wort: "geht", vonMs: 800, bisMs: 1000),
+        ]
+        let kamera = SimulatorKamera(ordner: basis)
+        let ausruestung = ProbeAusruestung(
+            kamera: kamera,
+            neuerZuhoerer: { _, _ in TestZuhoerer(woerter: woerter, echtzeit: false) },
+            ordnerSetzen: { await kamera.ordnerSetzen($0) },
+            bereitmachen: {},
+            vorschau: .keine,
+            dateiname: "clip.mp4",
+            moeglichkeiten: { "Test" },
+            piep: {},
+            piepWartenMs: 0,
+            uhrMs: GeraetWerte.uhrMs,
+            basisOrdner: basis)
+        let ablauf = ProbeAblauf(ausruestung: ausruestung, texte: { _ in ["Ein Satz."] })
+        XCTAssertEqual(ablauf.sprache, ProbeSprache.kanal)
+        XCTAssertEqual(ablauf.art, .ablesen)
+        XCTAssertFalse(ablauf.saetze.isEmpty)
+        ablauf.waehlen(art: .frei)
+        XCTAssertTrue(ablauf.saetze.isEmpty, "beim freien Sprechen steht kein Text auf der Seite")
+        await ablauf.vorbereiten()
+        await ablauf.starten()
+        XCTAssertEqual(ablauf.phase, .laeuft)
+        // Während des Durchgangs ändert die Wahl nichts.
+        ablauf.waehlen(art: .lang)
+        XCTAssertEqual(ablauf.art, .frei)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        await ablauf.stoppen()
+        XCTAssertEqual(ablauf.phase, .fertig, "Meldung: \(ablauf.meldung)")
+        XCTAssertTrue(ablauf.ordnerName.hasSuffix("_" + ProbeArt.frei.rawValue), ablauf.ordnerName)
+
+        let ordner = basis.appendingPathComponent(ablauf.ordnerName, isDirectory: true)
+        let transkript = try Kodierung.lesen(Transkript.self, aus: Data(contentsOf: ordner.appendingPathComponent(ProbeOrdner.transkript)))
+        XCTAssertEqual(transkript.sprache, ProbeSprache.deutsch.code)
+        XCTAssertEqual(transkript.woerter.count, ablauf.gehoerteWoerter)
+        let messung = try Kodierung.lesen(ProbeMessung.self, aus: Data(contentsOf: ordner.appendingPathComponent(ProbeOrdner.messung)))
+        XCTAssertEqual(messung.modus, ProbeArt.frei.rawValue)
+        XCTAssertEqual(messung.pauseSchwelleMs, ProbeArt.frei.pauseSchwelleMs)
+        let erwartetePausen = Sprechauswertung.auswerten(transkript.woerter).pausenMs
+        XCTAssertEqual(messung.pausenMs, erwartetePausen)
     }
 
     func testStartNachFertigGehtNochmal() async throws {
@@ -237,7 +287,7 @@ final class ProbeTests: XCTestCase {
         let saetze = ProbeText.saetze(ProbeText.laden())
         XCTAssertGreaterThan(saetze.count, 1)
         let woerter = ProbeText.simulatorWoerter(saetze: saetze)
-        var mitlesen = Mitlesen(teile: ProbeText.teile(saetze: saetze), sprache: ProbeText.sprache)
+        var mitlesen = Mitlesen(teile: ProbeText.teile(saetze: saetze), sprache: ProbeSprache.englisch.code)
         var satz = 0
         for wort in woerter where wort.bisMs <= 4000 {
             let schritt = mitlesen.gehoert(wort)

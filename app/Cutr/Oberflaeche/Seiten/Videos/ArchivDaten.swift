@@ -62,8 +62,10 @@ struct ArchivStart: Hashable {
     var suche: String = ""
     /// Nur Clips: der gewählte Ort; nil = alle Orte.
     var ort: String? = nil
-    /// Nur Clips: Die Liste der Orte ist aufgeklappt.
+    /// Nur Clips: Das Pop-up der Orte ist offen (D10; bis D9 eine aufgeklappte Liste).
     var ortOffen: Bool = false
     /// Der Weg durch die Ordner; leer = ganz oben.
     var pfad: [ArchivSchritt] = []
+    /// Liste oder Kacheln (D10): gilt für Videos, Clips und Sounds gleich.
+    var darstellung: ArchivDarstellung = .start
 }

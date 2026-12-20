@@ -2,9 +2,10 @@ import SwiftUI
 import DrehKern
 
 /// Katalog-Einträge der Aufnahme-Seite (Auftrag D6, Punkt 8; D8, Punkt 7): die Seite „wie DaVinci mitten im Dreh“ mit den drei Bereichen
-/// Kameras, Timeline und Text – je einer groß –, dazu das Pop-up zum Take, die Wiedergabe, das Kamera-Menü „A ▾“ und die Probe-Seite.
-/// D9: Der Kopf (Kapitel · Szene · Abschnitt · Take) steht als Kopf der Timeline unter dem Video, der Knopf „A ▾“ in der Ecke der
-/// Kamera-Box, das „!“ auf der Ecke der Buchstaben-Pille; im Menü schaltet Antippen eine Kamera an/ab (Eintrag mit nur B + C).
+/// Kameras, Timeline und Text – je einer groß –, dazu das Pop-up zum Take, die Wiedergabe, das Menü „Optionen“ und die Probe-Seite.
+/// D9: Der Kopf steht als Kopf der Timeline unter dem Video, das „!“ auf der Ecke der Buchstaben-Pille. D10: Der Kopf sind drei
+/// Bereich-Pillen (beide Fassungen der Farbstufen), zwischen den Bereichen liegen Griffe, das Menü heißt „Optionen“ (mit drei und
+/// mit einer Kamera; im Menü schaltet Antippen eine Kamera an/ab, Eintrag mit nur B + C).
 /// Es gibt im Katalog keine Kamera: Das Bild ist der Platzhalter. Alle Werte (Zeilen, Knöpfe, Warnungen, Info-Texte, Timeline,
 /// Durchlauf) baut der Kern aus erfundenen Beispiel-Werten; hier steht keine Regel.
 enum KatalogAufnahme {
@@ -18,10 +19,10 @@ enum KatalogAufnahme {
     @MainActor
     private static var seite: [KatalogEintrag] {
         [
-            eintrag("aufnahme_vor", zustand: "Vor dem Take, so wie man sie normal sieht: Kameras groß mit „A ▾“ oben rechts in der Ecke der Kamera-Box, darunter die Timeline mit ihrem Kopf „Kapitel · Szene · Abschnitt · Take 2“ fett auf der Farbe des Abschnitts, Text klein mit weichen Kanten, über dem Start die Pille „Alles am Stück“") {
+            eintrag("aufnahme_vor", zustand: "Vor dem Take, so wie man sie normal sieht: Kameras groß mit „Optionen“ oben rechts in der Ecke der Kamera-Box, darunter die Timeline mit drei Pillen Kapitel · Szene · Abschnitt in der Farbe des Kapitels und „Take 2“ klein daneben, zwischen den Bereichen je ein Griff, Text klein direkt darunter mit weichen Kanten, über dem Start die Pille „Alles am Stück“") {
                 AufnahmeSeite(daten: daten(.vor, start: AufnahmeStart(zeigerMs: 4_000), takeNummer: 2))
             },
-            eintrag("aufnahme_klein", zustand: "Alles klein, während des Takes: Kopf der Timeline und Zeit in einer Zeile, dünne Pillen je Ebene mit Zeiger, der Text mit der aktuellen Zeile groß und den Nachbarn klein und grau; drei Kameras als 2 + 1, B mit „!“ auf der Ecke der Buchstaben-Pille, „Alle ▾“ mit „!“ in der Ecke der Kamera-Box") {
+            eintrag("aufnahme_klein", zustand: "Alles klein, während des Takes: Kopf der Timeline und Zeit in einer Zeile, dünne Pillen je Ebene mit Zeiger, der Text mit der aktuellen Zeile groß und den Nachbarn klein und grau; drei Kameras als 2 + 1, B mit „!“ auf der Ecke der Buchstaben-Pille, „Optionen“ mit „!“ in der Ecke der Kamera-Box") {
                 AufnahmeSeite(
                     daten: daten(
                         .waehrend, start: AufnahmeStart(gross: .kameras, zeigerMs: elonZweiterSatzMs(), kameras: [.a, .b, .c]),
@@ -52,13 +53,36 @@ enum KatalogAufnahme {
                 AufnahmeSeite(
                     daten: daten(.waehrend, start: AufnahmeStart(gross: .text, zeigerMs: elonZweiterSatzMs()), takeNummer: 2))
             },
-            eintrag("aufnahme_kamera_menue", zustand: "Menü „A ▾“: Kameras mit Vorschau, antippen = an/ab (A im Bild mit Haken), Kamera-Daten als Raster Akku · Speicher · Temperatur · Verbindung (B mit „!“ am Akku, kein Satz „Akku knapp“) und die Bildhilfen Schärfe, Zebra, Gitter; Gitter ist an") {
+            eintrag("aufnahme_kopf_familie", zustand: "Timeline groß, Farbstufen „Familie“: Kopf mit drei gefüllten Pillen in der Farbe des Kapitels, kräftig (Kapitel) bis zart (Abschnitt), „Take 2“ klein daneben; die Pillen der drei Ebenen darunter in denselben Stufen") {
+                AufnahmeSeite(
+                    daten: daten(
+                        .vor, start: AufnahmeStart(gross: .timeline, zeigerMs: 4_000, ebenenFassung: .familie), takeNummer: 2))
+            },
+            eintrag("aufnahme_kopf_klar", zustand: "Timeline groß, Farbstufen „Klar“: Kapitel gefüllt, Szene nur mit Rand in der Farbe, Abschnitt nur Text mit Farbpunkt; „Take 2“ klein daneben") {
+                AufnahmeSeite(
+                    daten: daten(
+                        .vor, start: AufnahmeStart(gross: .timeline, zeigerMs: 4_000, ebenenFassung: .klar), takeNummer: 2))
+            },
+            eintrag("aufnahme_griffe", zustand: "Griffe gezogen: Video kleiner, Timeline etwas kleiner, der Text bekommt den Platz; zwischen den Bereichen nur die kleinen Griff-Striche, keine Lücke") {
+                AufnahmeSeite(
+                    daten: daten(
+                        .waehrend,
+                        start: AufnahmeStart(
+                            zeigerMs: elonZweiterSatzMs(), gezogen: [.videoTimeline: -160, .timelineText: -200]),
+                        takeNummer: 2))
+            },
+            eintrag("aufnahme_optionen", zustand: "Menü „Optionen“ mit drei Kameras: oben „Achtung“ (B nah: Akku knapp), dann Kameras mit Vorschau (A im Bild mit Haken), Bildhilfen Schärfe · Zebra · Gitter (Gitter an), Kamera-Daten als Raster, unten „Dreh beenden“") {
                 AufnahmeSeite(
                     daten: daten(
                         .vor, start: AufnahmeStart(zeigerMs: 4_000, kameraMenueOffen: true, bildHilfen: [.gitter]),
                         takeNummer: 2))
             },
-            eintrag("aufnahme_kamera_menue_bc", zustand: "Menü „A ▾“ nach dem Antippen von A, B und C: nur B + C im Bild (Haken und Rahmen), A ohne; hinter dem Menü zeigt die Kamera-Box B und C") {
+            eintrag("aufnahme_optionen_eine_kamera", zustand: "Menü „Optionen“ mit nur einer Kamera ohne Warnung: kein „Achtung“, keine Kamera-Wahl; nur Bildhilfen, Kamera-Daten und „Dreh beenden“") {
+                AufnahmeSeite(
+                    daten: daten(
+                        .vor, start: AufnahmeStart(zeigerMs: 4_000, kameraMenueOffen: true), takeNummer: 2, nurRegie: true))
+            },
+            eintrag("aufnahme_kamera_menue", zustand: "Menü „Optionen“ nach dem Antippen von A, B und C: nur B + C im Bild (Haken und Rahmen), A ohne; hinter dem Menü zeigt die Kamera-Box B und C") {
                 AufnahmeSeite(
                     daten: daten(
                         .vor, start: AufnahmeStart(zeigerMs: 4_000, kameras: [.b, .c], kameraMenueOffen: true),
@@ -70,8 +94,14 @@ enum KatalogAufnahme {
     @MainActor
     private static var probe: [KatalogEintrag] {
         [
-            eintrag("probe_seite", zustand: "Probe-Seite auf der Aufnahme-Seite (ohne Plan, ohne Timeline): Weg und Schrift vor dem Start") {
+            eintrag("probe_seite", zustand: "Probe-Seite auf der Aufnahme-Seite (ohne Plan, ohne Timeline): Art „Ablesen“, Sprache Deutsch, Weg, Schrift und die drei Schritte vor dem Start") {
                 ProbeSeite(ablauf: probeAblauf())
+            },
+            eintrag("probe_seite_frei", zustand: "Probe-Seite, Art „Frei“ (ohne Lese-Text), Sprache Deutsch: Auswahl und die drei Schritte vor dem Start") {
+                ProbeSeite(ablauf: probeAblauf(art: .frei))
+            },
+            eintrag("probe_seite_lang", zustand: "Probe-Seite, Art „12 Minuten“ am Stück (ohne Lese-Text), Sprache Englisch") {
+                ProbeSeite(ablauf: probeAblauf(sprache: .englisch, art: .lang))
             },
         ]
     }
@@ -87,13 +117,16 @@ enum KatalogAufnahme {
         "Zum Schluss gibt es eine kleine Aufgabe.",
     ]
 
-    /// Drei Kameras: A ist die Regie, B hat einen schwachen Akku (ein „!“ auf der Ecke ihrer Pille, am Menü-Knopf und am Akku), C ist warm.
-    private static func geraete() -> [AufnahmeGeraet] {
+    /// Drei Kameras: A ist die Regie, B hat einen schwachen Akku (ein „!“ auf der Ecke ihrer Pille, am Knopf „Optionen“ und am Akku),
+    /// C ist warm. `nurRegie`: nur A.
+    private static func geraete(nurRegie: Bool = false) -> [AufnahmeGeraet] {
         let regie = geraetZustand(akku: 82, laedt: true, freiGB: 90, hitze: .normal)
         let nah = geraetZustand(akku: 14, laedt: false, freiGB: 41, hitze: .normal)
         let weit = geraetZustand(akku: 61, laedt: false, freiGB: 64, hitze: .warm)
+        let a = AufnahmeGeraet(buchstabe: .a, name: "A Regie", istRegie: true, stand: .bereit, zustand: regie, bildGewaehlt: true)
+        if nurRegie { return [a] }
         return [
-            AufnahmeGeraet(buchstabe: .a, name: "A Regie", istRegie: true, stand: .bereit, zustand: regie, bildGewaehlt: true),
+            a,
             AufnahmeGeraet(buchstabe: .b, name: "B nah", istRegie: false, stand: .bereit, zustand: nah),
             AufnahmeGeraet(buchstabe: .c, name: "C weit", istRegie: false, stand: .bereit, zustand: weit),
         ]
@@ -108,8 +141,8 @@ enum KatalogAufnahme {
     }
 
     /// Die Ansicht in einem Zustand; die Kameras nehmen während des Takes auf.
-    private static func ansicht(_ zustand: AufnahmeZustand) -> AufnahmeAnsicht {
-        var kameras = geraete()
+    private static func ansicht(_ zustand: AufnahmeZustand, nurRegie: Bool = false) -> AufnahmeAnsicht {
+        var kameras = geraete(nurRegie: nurRegie)
         let phase: SteuerungsPhase
         var satz: Int?
         var zeit = "0:00"
@@ -129,11 +162,14 @@ enum KatalogAufnahme {
             vonVornMoeglich: false, bilanzText: "1:30 aufgenommen · 4 Takes in 3 Teilen", geraete: kameras, gewaehlt: nil)
     }
 
-    private static func daten(_ zustand: AufnahmeZustand, start: AufnahmeStart, takeNummer: Int?) -> AufnahmeSeiteDaten {
+    /// Die Daten der Seite; „Dreh beenden“ hat im Bild einen Weg zurück (er tut nichts), damit der Teil im Menü steht.
+    private static func daten(
+        _ zustand: AufnahmeZustand, start: AufnahmeStart, takeNummer: Int?, nurRegie: Bool = false
+    ) -> AufnahmeSeiteDaten {
         AufnahmeSeiteDaten(
-            ansicht: ansicht(zustand), bild: AnyView(AufnahmeBildPlatzhalter()),
+            ansicht: ansicht(zustand, nurRegie: nurRegie), bild: AnyView(AufnahmeBildPlatzhalter()),
             plan: AufnahmePlanDaten(plan: Beispiel.plan, tempo: nil, takes: Beispiel.takes),
-            takeNummer: takeNummer, start: start)
+            takeNummer: takeNummer, start: start, beenden: {})
     }
 
     /// Wo die Teile im Beispiel-Plan beginnen (der Kern rechnet die Stellen).
@@ -151,12 +187,11 @@ enum KatalogAufnahme {
 
     /// Die Probe mit einer Test-Kamera (keine echte Kamera, kein Mikrofon).
     @MainActor
-    private static func probeAblauf() -> ProbeAblauf {
+    private static func probeAblauf(sprache: ProbeSprache = .kanal, art: ProbeArt = .ablesen) -> ProbeAblauf {
         let ordner = FileManager.default.temporaryDirectory.appendingPathComponent("cutr-katalog-probe", isDirectory: true)
-        let probeSaetze = ProbeText.saetze(ProbeText.laden())
         let ausruestung = ProbeAusruestung(
             kamera: TestKamera(ordner: ordner),
-            neuerZuhoerer: { _ in TestZuhoerer(woerter: []) },
+            neuerZuhoerer: { _, _ in TestZuhoerer(woerter: []) },
             ordnerSetzen: { _ in },
             bereitmachen: {},
             vorschau: .keine,
@@ -166,7 +201,7 @@ enum KatalogAufnahme {
             piepWartenMs: 0,
             uhrMs: GeraetWerte.uhrMs,
             basisOrdner: ordner)
-        return ProbeAblauf(ausruestung: ausruestung, saetze: probeSaetze)
+        return ProbeAblauf(ausruestung: ausruestung, texte: { ProbeText.ausPaket($0) }, sprache: sprache, art: art)
     }
 
     // MARK: - Beispiel-Plan (erfunden)

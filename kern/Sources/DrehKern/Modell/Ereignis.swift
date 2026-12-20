@@ -38,6 +38,11 @@ public enum EreignisArt: String, Codable, Hashable, Sendable, CaseIterable {
     case pruefenGeloest = "pruefen_geloest"
     /// Welche Kamera für einen Take (oder ein Stück davon) gilt (Daten: `take_id`, `geraet_id`, wahlweise `von_ms` und `bis_ms`).
     case takeKamera = "take_kamera"
+    // Format 2 (DA17). Inhalt und Lesen: `DynamischesEreignis` (DynamischerDreh.swift), Typen in `DrehFormat2.swift`.
+    /// Ein Tipp während der Aufnahme: Nochmal, Weiter oder eine andere Pille (Daten: `tipp`, wahlweise `bereich_id`, `ziel_bereich_id`).
+    case grenze
+    /// Eine Empfehlung (App-Regel oder KI) und/oder die Bewertung des Nutzers für einen Take (Daten: `take_id`, `empfehlung`, `nutzer`).
+    case takeBewertet = "take_bewertet"
 }
 
 /// Ein Ereignis eines Drehs. Ereignisse werden nur angehängt, nie geändert.

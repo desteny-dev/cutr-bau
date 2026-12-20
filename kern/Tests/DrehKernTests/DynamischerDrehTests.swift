@@ -106,7 +106,9 @@ struct DynamischerDrehTests {
         #expect(PruefGrund.zweiStellen.mindestVorschlaege == 2)
         #expect(PruefGrund.zuWenigErkannt.mindestVorschlaege == 1)
         #expect(PruefGrund.sehrKurz.mindestVorschlaege == 0)
-        #expect(PruefGrund.allCases.count == 5)
+        #expect(PruefGrund.grenzeFehlt.gruppe == .unklar)
+        #expect(PruefGrund.grenzeFehlt.mindestVorschlaege == 1)
+        #expect(PruefGrund.allCases.count == 6)
     }
 
     // MARK: Streng gelesen
@@ -218,7 +220,7 @@ struct DynamischerDrehTests {
         var neueArten = Set<EreignisArt>()
         for e in ereignisse {
             #expect(e.maengel.isEmpty, "\(e.art.rawValue): \(e.maengel)")
-            let neu: Set<EreignisArt> = [.takesErkannt, .takeGrenzen, .takeVerworfen, .pruefenGeloest, .takeKamera]
+            let neu: Set<EreignisArt> = [.takesErkannt, .takeGrenzen, .takeVerworfen, .pruefenGeloest, .takeKamera, .grenze, .takeBewertet]
             if neu.contains(e.art) {
                 #expect(e.dynamisch != nil, "\(e.art.rawValue)")
                 neueArten.insert(e.art)
@@ -226,7 +228,7 @@ struct DynamischerDrehTests {
             // Hin und zurück: dieselbe Zeile ergibt dasselbe Ereignis.
             #expect(try Self.hinUndZurueck(e) == e)
         }
-        #expect(neueArten == [.takesErkannt, .takeGrenzen, .takeVerworfen, .pruefenGeloest, .takeKamera])
+        #expect(neueArten == [.takesErkannt, .takeGrenzen, .takeVerworfen, .pruefenGeloest, .takeKamera, .grenze, .takeBewertet])
     }
 
     @Test("Das Beispiel zeigt Takes, ein Prüf-Stück je Gruppe und Bereiche, die im Plan stehen")
@@ -245,15 +247,15 @@ struct DynamischerDrehTests {
             if case .takesErkannt(let t)? = e.dynamisch { erkannte.append(t) }
             if let b = e.aufnahmeBereichId { #expect(bereiche.contains(b)) }
         }
-        #expect(erkannte.count == 2)
-        #expect(erkannte.map(\.clip) == [1, 2])
+        #expect(erkannte.count == 3)
+        #expect(erkannte.map(\.clip) == [1, 2, 3])
         for t in erkannte {
             for take in t.takes { #expect(bereiche.contains(take.bereichId)) }
             for p in t.pruefen { for v in p.vorschlag { #expect(bereiche.contains(v)) } }
         }
         let gruppen = Set(erkannte.flatMap(\.pruefen).map { $0.grund.gruppe })
         #expect(gruppen == [.unklar, .sonstGesagt])
-        #expect(erkannte.flatMap(\.takes).contains { $0.ganz })
+        #expect(erkannte.flatMap(\.takes).contains { $0.ganz == true })
     }
 
     @Test("Plan und Video des Beispiels: Abschnitte mit Kamera-Wunsch kommen gleich zurück")
@@ -287,7 +289,7 @@ struct DynamischerDrehTests {
     func alteAbleitungUebergehtNeues() throws {
         let mit = try DrehBeispiele.mitEreignissen("dynamisch")
         let ohneNeues = DrehMitEreignissen(dreh: mit.dreh, ereignisse: mit.ereignisse.filter { e in
-            ![.takesErkannt, .takeGrenzen, .takeVerworfen, .pruefenGeloest, .takeKamera].contains(e.art)
+            ![.takesErkannt, .takeGrenzen, .takeVerworfen, .pruefenGeloest, .takeKamera, .grenze, .takeBewertet].contains(e.art)
         })
         #expect(TakeAbleitung.takes(mit) == TakeAbleitung.takes(ohneNeues))
     }

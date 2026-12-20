@@ -1,15 +1,19 @@
 import Foundation
 import DrehKern
 
-/// Der Probe-Text (`probetext_en.txt`, englisch, ca. 250 Wörter) in Sätzen, und was der Simulator daraus „spricht“.
+/// Die Probe-Texte (`probetext_en.txt`, `probetext_de.txt`, je rund 250 bis 650 Wörter) in Sätzen, und was der Simulator daraus „spricht“.
+/// Welche Sprachen es gibt, steht im Kern (`ProbeSprache`).
 enum ProbeText {
-    static let sprache = "en"
-
-    /// Der Text aus dem App-Paket; leer, wenn die Datei fehlt.
-    static func laden(bundle: Bundle = .main) -> String {
-        guard let url = bundle.url(forResource: "probetext_en", withExtension: "txt"),
+    /// Der Text der Sprache aus dem App-Paket; leer, wenn die Datei fehlt.
+    static func laden(sprache: ProbeSprache = .englisch, bundle: Bundle = .main) -> String {
+        guard let url = bundle.url(forResource: "probetext_\(sprache.code)", withExtension: "txt"),
               let text = try? String(contentsOf: url, encoding: .utf8) else { return "" }
         return text
+    }
+
+    /// Die Sätze des Textes der Sprache aus dem App-Paket.
+    static func ausPaket(_ sprache: ProbeSprache) -> [String] {
+        saetze(laden(sprache: sprache))
     }
 
     /// Die Sätze des Textes (Regel des Kerns: `Normalisieren.saetze`).

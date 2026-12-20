@@ -32,6 +32,17 @@ struct ProbeMessung: Codable, Hashable, Sendable {
     var akkuNachher: Int
     var hitze: [Hitzepunkt]
     var verloreneBilder: Int
+    // E02 (alle optional: ältere Ordner haben sie nicht)
+    /// `ablesen`, `frei` oder `lang` (siehe `ProbeArt`).
+    var modus: String?
+    /// Alle Pausen zwischen zwei Wörtern ab `Sprechauswertung.pauseMindestMs`, in ms (aus den endgültigen Wörtern).
+    var pausenMs: [Int]?
+    /// Pausen-Schwelle des Modus in ms (Frei 1,2 s, Ablesen 3 s; Startwerte, M0 misst).
+    var pauseSchwelleMs: Int?
+    /// `true`: `transkript.json` enthält nur endgültige Wörter; `false`: der Zuhörer unterscheidet nicht.
+    var endgueltig: Bool?
+    /// Wie viele Wörter der Zuhörer live gemeldet hat (zum Vergleich mit dem Transkript).
+    var woerterLive: Int?
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
@@ -51,6 +62,11 @@ struct ProbeMessung: Codable, Hashable, Sendable {
         case akkuNachher = "akku_nachher"
         case hitze
         case verloreneBilder = "verlorene_bilder"
+        case modus
+        case pausenMs = "pausen_ms"
+        case pauseSchwelleMs = "pause_schwelle_ms"
+        case endgueltig
+        case woerterLive = "woerter_live"
     }
 }
 
@@ -60,14 +76,16 @@ enum ProbeOrdner {
     static let transkript = "transkript.json"
     static let messung = "messung.json"
 
-    /// `Probe_<JJJJ-MM-TT_HHMMSS>_<Weg>`, z. B. `Probe_2026-12-11_143005_A`.
-    static func name(datum: Date, weg: ZuhoerWeg) -> String {
+    /// `Probe_<JJJJ-MM-TT_HHMMSS>_<Weg>`, z. B. `Probe_2026-12-11_143005_A`; mit `art` (E02) hängt die Art an:
+    /// `Probe_2026-12-11_143005_A_frei`, damit man die drei Ordner der Messung M0 am Namen erkennt.
+    static func name(datum: Date, weg: ZuhoerWeg, art: ProbeArt? = nil) -> String {
         let kalender = Calendar(identifier: .gregorian)
         let teile = kalender.dateComponents(in: TimeZone.current, from: datum)
         let jahr = Ziffer.vier(teile.year ?? 0)
         let rest = [teile.month, teile.day].map { Ziffer.zwei($0 ?? 0) }.joined(separator: "-")
         let zeit = [teile.hour, teile.minute, teile.second].map { Ziffer.zwei($0 ?? 0) }.joined()
-        return "Probe_\(jahr)-\(rest)_\(zeit)_\(weg.rawValue)"
+        let ende = art.map { "_" + $0.rawValue } ?? ""
+        return "Probe_\(jahr)-\(rest)_\(zeit)_\(weg.rawValue)\(ende)"
     }
 }
 

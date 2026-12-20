@@ -134,12 +134,9 @@ public struct PlanGliederung: Hashable, Sendable {
     static func abschnitte(
         von szene: Teil, szeneVon: Int, szeneBis: Int, farbe: Int, spaeter: Bool, tempo: Int?
     ) -> [PlanKnoten] {
-        guard let roh = szene.abschnitte, !roh.isEmpty, PlanRechnung.wirdGesprochen(szene) else { return [] }
+        let ohneDoppelte = gueltigeAbschnitte(von: szene)
+        guard !ohneDoppelte.isEmpty else { return [] }
         let saetze = szene.text
-        // Gültig: der Satz gibt es; nach Satz-Nummer geordnet, gleiche Anfänge nur einmal.
-        let gueltig = roh.filter { $0.abSatz >= 0 && $0.abSatz < saetze.count }.sorted { $0.abSatz < $1.abSatz }
-        var ohneDoppelte: [TeilAbschnitt] = []
-        for eintrag in gueltig where ohneDoppelte.last?.abSatz != eintrag.abSatz { ohneDoppelte.append(eintrag) }
         // Zeit am Anfang jedes Satzes: Wörter davor, wie die Timeline der Aufnahme sie rechnet.
         func anfang(satz: Int) -> Int {
             if satz <= 0 { return szeneVon }
@@ -156,6 +153,28 @@ public struct PlanGliederung: Hashable, Sendable {
                     nummer: stelle + 1, vonMs: von, bisMs: bis, farbe: farbe, szeneId: szene.id, bleibtFuerSpaeter: spaeter))
         }
         return ergebnis
+    }
+
+    /// Die Abschnitte einer Szene, die gelten, in Reihenfolge (die einzige Stelle dieser Regel): Der Satz, bei dem der Abschnitt
+    /// beginnt, gibt es; nach Satz-Nummer geordnet, gleiche Anfänge nur einmal. Szenen ohne Sprechtext haben keine.
+    /// Die Stelle in dieser Liste ist die Nummer im Namen und in der Kennung („-a0“).
+    public static func gueltigeAbschnitte(von szene: Teil) -> [TeilAbschnitt] {
+        guard let roh = szene.abschnitte, !roh.isEmpty, PlanRechnung.wirdGesprochen(szene) else { return [] }
+        let anzahl = szene.text.count
+        let gueltig = roh.filter { $0.abSatz >= 0 && $0.abSatz < anzahl }.sorted { $0.abSatz < $1.abSatz }
+        var ohneDoppelte: [TeilAbschnitt] = []
+        for eintrag in gueltig where ohneDoppelte.last?.abSatz != eintrag.abSatz { ohneDoppelte.append(eintrag) }
+        return ohneDoppelte
+    }
+
+    /// Die Sätze eines Abschnitts: von seinem Satz bis vor den nächsten Abschnitt (der letzte bis zum Ende der Szene).
+    /// `stelle` ist die Stelle in `gueltigeAbschnitte`; außerhalb leer.
+    public static func saetze(von szene: Teil, abschnitt stelle: Int) -> [String] {
+        let liste = gueltigeAbschnitte(von: szene)
+        guard stelle >= 0, stelle < liste.count else { return [] }
+        let von = liste[stelle].abSatz
+        let bis = stelle + 1 < liste.count ? liste[stelle + 1].abSatz : szene.text.count
+        return Array(szene.text[von..<bis])
     }
 }
 

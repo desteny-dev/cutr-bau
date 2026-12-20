@@ -3,7 +3,8 @@ import DrehKern
 
 /// Katalog-Einträge der Video-Seite (Auftrag D6, Punkt 7; Fassung 1 ist gelöscht): geplant (quer und hoch), im Schnitt und online.
 /// Die Beispiel-Daten bringen erfundene Zahlen mit (`mitBeispielZahlen`); „online_leer“ zeigt dasselbe Video ohne Zahlen: dort steht
-/// überall „–“. Der erste Eintrag zeigt die Seite so, wie man sie normal sieht.
+/// überall „–“. Der erste Eintrag zeigt die Seite so, wie man sie normal sieht. D10: die Seiten dahinter (Plan, Plan erstellen in
+/// drei Ständen, Schneiden) und die Video-Seite ohne Plan (Eingang „Plan erstellen“).
 enum KatalogVideoSeite {
     @MainActor
     static var eintraege: [KatalogEintrag] {
@@ -11,7 +12,7 @@ enum KatalogVideoSeite {
             eintrag("video_seite_geplant", seite: "Video-Seite", zustand: "geplant, Video im Querformat: Bild breit, nichts abgehakt außer Geplant", modus: .dunkel) {
                 Geruest(ort: .videos, pfad: [.video(geplantesVideo(quer: true))])
             },
-            eintrag("video_seite_plan_teils", seite: "Video-Seite", zustand: "im Dreh: Plan als Liste, gedreht ✓, als Nächstes gerahmt, offen", modus: .dunkel) {
+            eintrag("video_seite_plan_teils", seite: "Video-Seite", zustand: "im Dreh: Plan als Liste (nur Gliederung und Thema, Pfeil öffnet den Plan), gedreht ✓, als Nächstes gerahmt, offen; darunter Schneiden", modus: .dunkel) {
                 Geruest(ort: .videos, pfad: [.video(teilsGedrehtesVideo())])
             },
             eintrag("video_seite_geplant_hoch", seite: "Video-Seite", zustand: "geplant, Short im Hochformat: Bild schmal neben dem Titel", modus: .dunkel) {
@@ -28,6 +29,27 @@ enum KatalogVideoSeite {
             },
             eintrag("video_seite_online_hell", seite: "Video-Seite", zustand: "online, hell", modus: .hell) {
                 Geruest(ort: .videos, pfad: [.video(videoKennung(.zahlen))])
+            },
+            eintrag("video_seite_ohne_plan", seite: "Video-Seite", zustand: "geplant ohne Plan: Eingang „Plan erstellen“ statt der Plan-Karte", modus: .dunkel) {
+                Geruest(ort: .videos, pfad: [.video(geplantesVideo(quer: true))]).environment(ohnePlan(geplantesVideo(quer: true)))
+            },
+            eintrag("plan_seite", seite: "Plan", zustand: "Kapitel → Szene → Abschnitt mit Text, Dauer, Kamera-Wunsch und Stand; oben Länge und Stand", modus: .dunkel) {
+                Geruest(ort: .videos, pfad: [.video(teilsGedrehtesVideo()), .plan(teilsGedrehtesVideo())])
+            },
+            eintrag("plan_seite_hell", seite: "Plan", zustand: "Plan, hell", modus: .hell) {
+                Geruest(ort: .videos, pfad: [.video(teilsGedrehtesVideo()), .plan(teilsGedrehtesVideo())])
+            },
+            eintrag("plan_erstellen", seite: "Plan erstellen", zustand: "keine KI verbunden: was fehlt, Sprech-Art, „Claude verbinden“", modus: .dunkel) {
+                NavigationStack { PlanErstellenSeite(videoId: geplantesVideo(quer: true), stand: .keineKI) }
+            },
+            eintrag("plan_erstellen_bereit", seite: "Plan erstellen", zustand: "Claude verbunden: Sprech-Art wählen, „Planen lassen“", modus: .dunkel) {
+                NavigationStack { PlanErstellenSeite(videoId: geplantesVideo(quer: true), stand: .bereit(.claude)) }
+            },
+            eintrag("plan_erstellen_plant", seite: "Plan erstellen", zustand: "„Claude plant…“ mit Ladekreis, Sprech-Art fest", modus: .dunkel) {
+                NavigationStack { PlanErstellenSeite(videoId: geplantesVideo(quer: true), stand: .plant(.claude)) }
+            },
+            eintrag("schneiden", seite: "Schneiden", zustand: "Platzhalter: Schneiden kommt mit dem nächsten Bau", modus: .dunkel) {
+                Geruest(ort: .videos, pfad: [.video(teilsGedrehtesVideo()), .schneiden(teilsGedrehtesVideo())])
             },
         ]
     }
@@ -76,6 +98,14 @@ enum KatalogVideoSeite {
         let zustand = AppZustand.beispiel()
         let treffer = zustand.videos.first { VideoSeiteInhalt.kartenArt(stand: zustand.stand(von: $0)) == art }
         return (treffer ?? zustand.videos.first)?.id ?? Kennung()
+    }
+
+    /// Die Beispiel-Daten ohne den Plan dieses Videos: so sieht ein Video aus, das noch keinen Plan hat.
+    @MainActor
+    private static func ohnePlan(_ videoId: Kennung) -> AppZustand {
+        var daten = BeispielDaten.laden(bundle: .main)
+        daten.plaene.removeAll { $0.videoId == videoId }
+        return AppZustand(daten: daten, festesJetzt: BeispielDaten.jetzt, mitBeispielZahlen: true)
     }
 
     /// Die Beispiel-Daten ohne erfundene Zahlen und ohne Aufrufe: so sieht ein Video aus, zu dem es noch keine Zahlen gibt.

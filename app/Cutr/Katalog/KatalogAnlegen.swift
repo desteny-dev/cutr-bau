@@ -22,14 +22,14 @@ enum KatalogAnlegen {
     @MainActor
     private static var blaetter: [KatalogEintrag] {
         [
-            eintrag("dreh_neues_video", seite: "Dreh", zustand: "Blatt Neues Video: Format wählen", modus: .dunkel) {
+            eintrag("dreh_neues_video", seite: "Dreh", zustand: "Blatt Neues Video (D10): die Formate, eine andere Box „Ohne Format“ und eine „+“-Box „Neues Format“", modus: .dunkel) {
                 blatt(titel: "Neues Video") { NeuesVideoWahl() }
             },
             eintrag("dreh_neues_video_format", seite: "Dreh", zustand: "Blatt Neues Video: Format gewählt (direkt drehen · erst planen)", modus: .dunkel) {
                 blatt(titel: "Neues Video") { NeuesVideoWahl(formatPlatz: 0) }
             },
             eintrag("dreh_neues_video_hell", seite: "Dreh", zustand: "Blatt Neues Video, hell", modus: .hell) {
-                blatt(titel: "Neues Video") { NeuesVideoWahl(formatPlatz: 0) }
+                blatt(titel: "Neues Video") { NeuesVideoWahl() }
             },
             eintrag("kanal_anlegen", seite: "Kanal hinzufügen", zustand: "eigene Seite: Kreis, Name, Plattformen als eine Reihe gleich großer Kacheln (Zeichen und Name), erste Formate, Hauptknopf", modus: .dunkel) {
                 Geruest(ort: .kanal, pfad: [.kanalAnlegen])

@@ -112,11 +112,14 @@ struct RohschnittRechner {
         var ohneTeil: [Korrektur] = []
         for (i, k) in geordnet.enumerated() where reihe[k.id] == nil {
             reihe[k.id] = i
-            guard teilIds.contains(k.teilId) else {
+            // Eine Auslassung gehört zu keinem Teil. Wie sie wirkt, rechnet DA20; bis dahin ändert sie den Rohschnitt nicht.
+            // Ohne Teil bei jeder anderen Art ist ungültig (das Daten-Format nimmt es nicht an) und wird übergangen.
+            guard k.art != .auslassen, let teil = k.teilId else { continue }
+            guard teilIds.contains(teil) else {
                 ohneTeil.append(k)
                 continue
             }
-            var t = jeTeil[k.teilId] ?? TeilKorrekturen()
+            var t = jeTeil[teil] ?? TeilKorrekturen()
             switch k.art {
             case .kamera: t.kamera = k
             case .take: t.take = k
@@ -124,8 +127,9 @@ struct RohschnittRechner {
             case .uebergang: t.uebergang = k
             case .overlayText: t.overlay[k.dazuId ?? k.id] = k
             case .bRoll, .sound, .effekt, .kritzelei: t.sammeln.append(k)
+            case .auslassen: break
             }
-            jeTeil[k.teilId] = t
+            jeTeil[teil] = t
         }
         self.korrekturen = jeTeil
         self.ohneTeil = ohneTeil
@@ -148,7 +152,8 @@ struct RohschnittRechner {
         var lauf: (buchstabe: KameraBuchstabe, zahl: Int)?
         var uebersprungen: [RohschnittUebersprungen] = []
         func ueberspringen(_ k: Korrektur, _ grund: UebersprungenGrund) {
-            uebersprungen.append(RohschnittUebersprungen(korrekturId: k.id, teilId: k.teilId, grund: grund))
+            guard let teil = k.teilId else { return }
+            uebersprungen.append(RohschnittUebersprungen(korrekturId: k.id, teilId: teil, grund: grund))
         }
         for k in ohneTeil {
             ueberspringen(k, .verwaist)
@@ -405,7 +410,7 @@ struct RohschnittRechner {
                     continue
                 }
                 zusatz.append(RohschnittZusatz(art: .kritzelei, korrekturId: k.id, vonMs: stelle, dauerMs: dauer, striche: striche))
-            case .effekt, .kamera, .take, .schnitt, .overlayText, .uebergang:
+            case .effekt, .kamera, .take, .schnitt, .overlayText, .uebergang, .auslassen:
                 continue
             }
         }

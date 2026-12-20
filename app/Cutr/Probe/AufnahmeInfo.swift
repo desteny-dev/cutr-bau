@@ -1,15 +1,23 @@
 import SwiftUI
 import DrehKern
 
-// Das Kamera-Menü der Aufnahme-Seite (Auftrag D8, Punkt 7; D9): Es öffnet sich über den Knopf „A ▾“ in der Ecke der Kamera-Box als
-// Glas-Karte über der Seite; die Seite dahinter ist unscharf (`hinterUeberlagerung`). Von oben nach unten: die Kameras mit je einer
-// kleinen Vorschau (antippen = an/ab: A, A + B, A + B + C, nur B + C …; die letzte bleibt), die Daten je Kamera (Akku, Speicher,
-// Temperatur, Verbindung) und die einfachen Bildhilfen (Schärfe, Zebra, Gitter). Alles steht in einem festen Raster aus gleich
-// großen Zellen, nichts bricht um. Alle Texte, die Wahl und die Kamera-Daten kommen fertig aus dem Kern (`AufnahmeKameraAnzeige`,
-// `AufnahmeInfoZeile.werte`, `AufnahmeBildHilfe`); hier steht nur, wie sie aussehen.
+// Das Menü „Optionen“ der Aufnahme-Seite (Auftrag D8, Punkt 7; D9; D10): Es öffnet sich über den Knopf „Optionen“ in der Ecke der
+// Kamera-Box als Glas-Karte über der Seite; die Seite dahinter ist unscharf und abgedunkelt (`hinterUeberlagerung`). Welche Teile
+// in welcher Reihenfolge darin stehen, entscheidet der Kern (`AufnahmeMenueTeil.teile`, Titel `.titel`): „Achtung“ (nur wenn eine
+// Kamera warnt, dann oben), „Kameras“ (je eine kleine Vorschau; antippen = an/ab, die letzte bleibt; nur ab zwei Kameras),
+// „Bildhilfen“ (Schärfe, Zebra, Gitter), „Kamera-Daten“ (Akku, Speicher, Temperatur, Verbindung) und „Dreh beenden“. Alles steht in
+// einem festen Raster aus gleich großen Zellen, nichts bricht um. Alle Texte und Werte kommen fertig aus dem Kern
+// (`AufnahmeKamera.warnungen`, `AufnahmeInfoZeile.werte`, `AufnahmeBildHilfe`); hier steht nur, wie sie aussehen.
 
-struct AufnahmeKameraMenue: View {
+/// Das Wort auf dem Knopf und über dem Menü.
+enum AufnahmeOptionen {
+    static let wort = "Optionen"
+}
+
+struct AufnahmeOptionenMenue: View {
     let ansicht: AufnahmeAnsicht
+    /// Die Teile in ihrer Reihenfolge (vom Kern, `AufnahmeMenueTeil.teile`).
+    let teile: [AufnahmeMenueTeil]
     /// Die Kameras, die gerade im Bild stehen.
     let sichtbar: [KameraBuchstabe]
     /// Die Kamera, deren Live-Bild im Bereich oben steht.
@@ -18,9 +26,16 @@ struct AufnahmeKameraMenue: View {
     let bildHilfen: Set<AufnahmeBildHilfe>
     let kameraTipp: (KameraBuchstabe) -> Void
     let hilfeTipp: (AufnahmeBildHilfe) -> Void
+    /// „Dreh beenden“; nil = der Teil fehlt (die Seite hat keinen Weg zurück).
+    let beenden: (() -> Void)?
     let schliessen: () -> Void
 
     private let spalten = [GridItem(.flexible(), spacing: Abstand.mittel), GridItem(.flexible(), spacing: Abstand.mittel)]
+
+    /// Nur die Teile, die hier auch wirken („Dreh beenden“ nur mit einem Weg zurück).
+    private var sichtbareTeile: [AufnahmeMenueTeil] {
+        teile.filter { $0 != .beenden || beenden != nil }
+    }
 
     var body: some View {
         ZStack {
@@ -42,7 +57,7 @@ struct AufnahmeKameraMenue: View {
     private var karte: some View {
         VStack(alignment: .leading, spacing: Abstand.normal) {
             HStack {
-                Text("Kameras")
+                Text(AufnahmeOptionen.wort)
                     .font(Schrift.abschnitt.font)
                     .foregroundStyle(Farbe.text.wert)
                     .accessibilityAddTraits(.isHeader)
@@ -51,9 +66,17 @@ struct AufnahmeKameraMenue: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: Abstand.rand) {
-                    vorschauen
-                    daten
-                    hilfen
+                    ForEach(sichtbareTeile, id: \.self) { teil in
+                        VStack(alignment: .leading, spacing: Abstand.mittel) {
+                            if teil != .beenden {
+                                titel(teil.titel)
+                            }
+                            inhalt(teil)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier(Bedienkennung.aufnahmeMenue(teil.rawValue))
+                    }
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -63,11 +86,50 @@ struct AufnahmeKameraMenue: View {
         .accessibilityAddTraits(.isModal)
     }
 
+    @ViewBuilder
+    private func inhalt(_ teil: AufnahmeMenueTeil) -> some View {
+        switch teil {
+        case .warnungen: achtung
+        case .kameras: vorschauen
+        case .bildHilfen: hilfen
+        case .sprechArt: EmptyView()
+        case .kameraDaten: daten
+        case .beenden: beendenKnopf
+        }
+    }
+
     private func titel(_ text: String) -> some View {
         Text(text)
             .font(Schrift.nebentext.font)
             .foregroundStyle(Farbe.nebentext.wert)
             .accessibilityAddTraits(.isHeader)
+    }
+
+    // MARK: Achtung
+
+    /// Je Kamera mit Warnung eine Zeile: rotes „!“, Buchstabe und Name, dahinter die Sätze („Akku knapp“).
+    private var achtung: some View {
+        VStack(alignment: .leading, spacing: Abstand.mittel) {
+            ForEach(ansicht.kameras.filter { $0.hatWarnung }, id: \.buchstabe) { kamera in
+                HStack(alignment: .firstTextBaseline, spacing: Abstand.mittel) {
+                    StandPunkt(.verzug, groesse: Mass.aufnahmeWarnZeichen)
+                        .accessibilityHidden(true)
+                    Text(kamera.buchstabe.rawValue + " · " + kamera.name)
+                        .font(Schrift.beschriftung.font)
+                        .foregroundStyle(Farbe.text.wert)
+                        .lineLimit(1)
+                        .fixedSize()
+                    Text(kamera.warnungen.map { $0.satz }.joined(separator: " · "))
+                        .font(Schrift.beschriftung.font)
+                        .foregroundStyle(Farbe.text.wert)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(minHeight: Mass.tippMin)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(kamera.vorlesen)
+            }
+        }
     }
 
     // MARK: Vorschau je Kamera
@@ -136,7 +198,6 @@ struct AufnahmeKameraMenue: View {
 
     private var daten: some View {
         VStack(alignment: .leading, spacing: Abstand.rand) {
-            titel("Kamera-Daten")
             ForEach(ansicht.infoNachProblem, id: \.buchstabe) { zeile in
                 AufnahmeInfoBlock(zeile: zeile)
             }
@@ -147,7 +208,6 @@ struct AufnahmeKameraMenue: View {
 
     private var hilfen: some View {
         VStack(alignment: .leading, spacing: Abstand.mittel) {
-            titel("Bildhilfen")
             HStack(spacing: Abstand.mittel) {
                 ForEach(AufnahmeBildHilfe.allCases, id: \.self) { hilfe in
                     AufnahmeZelle(
@@ -163,6 +223,32 @@ struct AufnahmeKameraMenue: View {
                     .minimumScaleFactor(0.8)
             }
         }
+    }
+
+    // MARK: Dreh beenden
+
+    /// Eine ganze Reihe, mindestens 44 pt hoch: zurück zur Video-Seite; die Takes bleiben.
+    private var beendenKnopf: some View {
+        Taste(haptik: .mittel, aktion: {
+            schliessen()
+            beenden?()
+        }) {
+            HStack(spacing: Abstand.mittel) {
+                Image(systemName: "stop.circle")
+                    .font(Schrift.symbol.font)
+                    .accessibilityHidden(true)
+                Text(AufnahmeMenueTeil.beenden.titel)
+                    .font(Schrift.knopf.font)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Farbe.text.wert)
+            .padding(.horizontal, Abstand.rand)
+            .frame(maxWidth: .infinity, minHeight: Mass.tippMin)
+            .background(Farbe.fuellung.wert, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .accessibilityLabel(AufnahmeMenueTeil.beenden.titel)
     }
 
     private var schliessenKnopf: some View {

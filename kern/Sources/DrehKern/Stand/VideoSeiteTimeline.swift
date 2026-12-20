@@ -74,6 +74,10 @@ public struct VideoSeiteSzene: Hashable, Sendable {
     /// Die Abschnitte der Szene; leer, wenn die dritte Ebene fehlt.
     public var abschnitte: [VideoSeiteAbschnitt]
 
+    /// Auftrag D10: das Thema der Szene für die Video-Seite (dort steht der Plan-Text nicht ausgeschrieben): ihre Stichworte
+    /// hintereinander („Gründung · erste Raketen“); nil ohne Stichworte.
+    public var thema: String? = nil
+
     /// Die Namen der Abschnitte hintereinander („Einstieg · Frage“); nil ohne Abschnitte.
     public var abschnittText: String? {
         abschnitte.isEmpty ? nil : abschnitte.map(\.name).joined(separator: " · ")
@@ -182,7 +186,8 @@ public struct VideoSeiteTimeline: Hashable, Sendable {
                         anteil: anteil(knoten.dauerMs, von: gesamt, anzahl: anzahlSzenen),
                         laengenAnteil: laengenAnteil, stand: stand,
                         farbe: knoten.farbe, zaehlt: zaehlt, gedreht: gedreht,
-                        liedtext: teile[id].flatMap { liedtext($0) }, abschnitte: abschnitte))
+                        liedtext: teile[id].flatMap { liedtext($0) }, abschnitte: abschnitte,
+                        thema: teile[id].flatMap { thema($0) }))
             }
             let kap = eintrag.kapitel
             kapitelListe.append(
@@ -194,6 +199,12 @@ public struct VideoSeiteTimeline: Hashable, Sendable {
         }
         return VideoSeiteTimeline(
             kapitel: kapitelListe, gesamtMs: gesamt, laengeText: DauerText.uhr(ms: gesamt), zaehlung: zaehlung)
+    }
+
+    /// Das Thema einer Szene (D10): die Stichworte ohne leere, mit „ · “ verbunden; nil ohne Stichworte.
+    static func thema(_ szene: Teil) -> String? {
+        let worte = szene.stichworte.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        return worte.isEmpty ? nil : worte.joined(separator: " · ")
     }
 
     /// Die Zeile Text einer Szene: ihre Sätze (ohne leere) hintereinander, auf `liedtextLaenge` Zeichen gekürzt; nil ohne Text.

@@ -16,8 +16,9 @@ enum ProbeVorschauArt {
 /// Der `ProbeAblauf` kennt nur diese Schnittstellen.
 struct ProbeAusruestung {
     var kamera: any Kamera
-    /// Ein frischer Zuhörer für den Weg (jeder Durchgang bekommt einen).
-    var neuerZuhoerer: (ZuhoerWeg) -> any Zuhoerer
+    /// Ein frischer Zuhörer für den Weg (jeder Durchgang bekommt einen). Die Sprache braucht nur der Simulator: Er „spricht“
+    /// den Probe-Text dieser Sprache; der echte Zuhörer bekommt sie erst bei `starten(sprache:)`.
+    var neuerZuhoerer: (ZuhoerWeg, ProbeSprache) -> any Zuhoerer
     /// Wohin die nächste Aufnahme kommt.
     var ordnerSetzen: (URL) async -> Void
     /// Fragt Erlaubnisse und bereitet die Kamera vor. Wirft mit einem Satz, wenn etwas fehlt.
@@ -43,9 +44,9 @@ struct ProbeAusruestung {
     }
 
     /// Auf dem iPhone die echte, im Simulator die nachgebaute Ausrüstung.
-    static func standard(saetze: [String]) -> ProbeAusruestung {
+    static func standard() -> ProbeAusruestung {
         #if targetEnvironment(simulator)
-        return simulator(saetze: saetze)
+        return simulator()
         #else
         return echt()
         #endif
@@ -58,7 +59,7 @@ struct ProbeAusruestung {
         let piep = PiepSpieler()
         return ProbeAusruestung(
             kamera: kamera,
-            neuerZuhoerer: { weg in
+            neuerZuhoerer: { weg, _ in
                 let zuhoerer = EchterZuhoerer(weg: weg)
                 switch weg {
                 case .a:
@@ -81,14 +82,15 @@ struct ProbeAusruestung {
     }
 
     /// Im Simulator: das Test-Video als Kamera, ein Test-Zuhörer, der den Probe-Text in Echtzeit „spricht“.
-    static func simulator(saetze: [String]) -> ProbeAusruestung {
+    static func simulator() -> ProbeAusruestung {
         let basis = dokumente()
         let kamera = SimulatorKamera(ordner: basis)
-        let woerter = ProbeText.simulatorWoerter(saetze: saetze)
         let piep = PiepSpieler()
         return ProbeAusruestung(
             kamera: kamera,
-            neuerZuhoerer: { _ in TestZuhoerer(woerter: woerter, echtzeit: true) },
+            neuerZuhoerer: { _, sprache in
+                TestZuhoerer(woerter: ProbeText.simulatorWoerter(saetze: ProbeText.ausPaket(sprache)), echtzeit: true)
+            },
             ordnerSetzen: { await kamera.ordnerSetzen($0) },
             bereitmachen: {
                 _ = try? AudioSitzung.vorbereiten()

@@ -455,3 +455,34 @@ struct BaukastenPlattformen: View {
         .tint(Farbe.akzent.wert)
     }
 }
+
+/// Bild-Test der Plattform-Zeichen (Auftrag D10): YouTube, Instagram, TikTok und Pinterest groß nebeneinander, darunter dieselben
+/// in normaler Größe. Alle vier haben dieselbe Strichstärke (`Mass.plattformStrich`) und wirken gleich schwer; erkennbar, aber
+/// keine Logos.
+struct BaukastenPlattformZeichen: View {
+    private let arten: [PlattformArt] = [.youtube, .instagram, .tiktok, .pinterest]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Abstand.bereich) {
+            HStack(spacing: 0) {
+                ForEach(arten, id: \.self) { art in
+                    PlattformZeichen(art: art, groesse: Mass.plattformZeichen * 3)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel(art.name)
+                }
+            }
+            HStack(spacing: 0) {
+                ForEach(arten, id: \.self) { art in
+                    PlattformZeichen(art: art)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel(art.name)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Abstand.seite)
+        .padding(.top, Abstand.bereich)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Farbe.hintergrund.wert)
+    }
+}

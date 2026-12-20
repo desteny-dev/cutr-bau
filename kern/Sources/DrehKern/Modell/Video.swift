@@ -44,6 +44,8 @@ public struct Video: Codable, Hashable, Sendable {
     public var kurztitel: String?
     public var art: VideoArt
     public var zielLaengeMs: Int?
+    /// Format 2 (DA17): wie bei diesem Video gesprochen wird, Ablesen oder Frei. nil = es gilt die Vorgabe des Nutzers.
+    public var drehText: DrehTextModus?
     /// Folge-Nummer im Format (Day 13 → 13); ohne Format die laufende Nummer (E1, E2 …).
     public var folgeNummer: Int?
     /// Bei Shorts: das Langvideo, aus dem der Short stammt.
@@ -65,6 +67,7 @@ public struct Video: Codable, Hashable, Sendable {
         kurztitel: String? = nil,
         art: VideoArt = .langvideo,
         zielLaengeMs: Int? = nil,
+        drehText: DrehTextModus? = nil,
         folgeNummer: Int? = nil,
         originalId: Kennung? = nil,
         termin: Kalendertag? = nil,
@@ -83,6 +86,7 @@ public struct Video: Codable, Hashable, Sendable {
         self.kurztitel = kurztitel
         self.art = art
         self.zielLaengeMs = zielLaengeMs
+        self.drehText = drehText
         self.folgeNummer = folgeNummer
         self.originalId = originalId
         self.termin = termin
@@ -113,6 +117,7 @@ public struct Video: Codable, Hashable, Sendable {
         case kurztitel
         case art
         case zielLaengeMs = "ziel_laenge_ms"
+        case drehText = "dreh_text"
         case folgeNummer = "folge_nummer"
         case originalId = "original_id"
         case termin

@@ -5,12 +5,15 @@ import DrehKern
 // einem kleinen ⓘ-Knopf (`InfoKnopf`). Er öffnet ein Pop-up (`.infoFenster`) mit einer Liste von oben nach unten: Zeichen und
 // kurze Bedeutung, in der Reihenfolge des Ablaufs. Die Liste der Stände ist `StandLegende` (Wörter und Reihenfolge aus dem Kern).
 
-/// Der kleine ⓘ-Knopf (Tippfläche 44 × 44). Öffnet und schließt das Pop-up.
+/// Der kleine ⓘ-Knopf (Tippfläche 44 × 44). Öffnet und schließt das Pop-up. Mit `raum` wächst das Pop-up aus dem Knopf
+/// (D10, wie bei `PopupPille`): Die Fläche des Knopfs und die Karte teilen sich `matchedGeometryEffect`.
 struct InfoKnopf: View {
     @Binding var offen: Bool
     /// Was VoiceOver sagt („Was die Zeichen bedeuten“).
     var vorlesetext: String = "Was die Zeichen bedeuten"
     let kennung: String
+    /// Namensraum, in dem das Pop-up aus dem Knopf wächst; nil = das Pop-up kommt von unten.
+    var raum: Namespace.ID? = nil
 
     var body: some View {
         Taste(haptik: .leicht, aktion: {
@@ -20,6 +23,13 @@ struct InfoKnopf: View {
                 .font(Schrift.knopf.font)
                 .foregroundStyle(Farbe.nebentext.wert)
                 .frame(width: Mass.tippMin, height: Mass.tippMin)
+                .background {
+                    if let raum, !offen {
+                        Circle()
+                            .fill(Color.clear)
+                            .matchedGeometryEffect(id: kennung, in: raum)
+                    }
+                }
                 .contentShape(Circle())
         }
         .accessibilityLabel(vorlesetext)
@@ -28,11 +38,15 @@ struct InfoKnopf: View {
 }
 
 extension View {
-    /// Zeigt über dieser Ansicht das Pop-up des ⓘ-Knopfs (Grund leicht unscharf; ein Tipp daneben oder auf ✕ schließt).
+    /// Zeigt über dieser Ansicht das Pop-up des ⓘ-Knopfs (Grund unscharf und abgedunkelt; ein Tipp daneben oder auf ✕ schließt).
+    /// - Parameters:
+    ///   - raum: mit `wachsenAus` zusammen: Das Pop-up wächst aus dem Knopf bzw. der Pille mit dieser Kennung (D10).
+    ///   - wachsenAus: die Kennung des Knopfs (`InfoKnopf.kennung`) bzw. der Pille (`PopupPille.kennung`).
     func infoFenster<Inhalt: View>(
-        offen: Binding<Bool>, titel: String, @ViewBuilder inhalt: @escaping () -> Inhalt
+        offen: Binding<Bool>, titel: String, raum: Namespace.ID? = nil, wachsenAus: String? = nil,
+        @ViewBuilder inhalt: @escaping () -> Inhalt
     ) -> some View {
-        modifier(InfoFensterStil(offen: offen, titel: titel, inhalt: inhalt))
+        modifier(InfoFensterStil(offen: offen, titel: titel, raum: raum, wachsenAus: wachsenAus, inhalt: inhalt))
     }
 }
 
@@ -40,7 +54,12 @@ extension View {
 struct InfoFensterStil<Inhalt: View>: ViewModifier {
     @Binding var offen: Bool
     let titel: String
+    let raum: Namespace.ID?
+    let wachsenAus: String?
     let inhalt: () -> Inhalt
+
+    /// Wächst das Pop-up aus einer Pille oder einem Knopf? Dann blendet der Inhalt nur ein, die Karte selbst wächst.
+    private var waechst: Bool { raum != nil && wachsenAus != nil }
 
     private var form: RoundedRectangle {
         RoundedRectangle(cornerRadius: Radius.karte, style: .continuous)
@@ -59,7 +78,7 @@ struct InfoFensterStil<Inhalt: View>: ViewModifier {
                         fenster
                             .padding(.horizontal, Abstand.seite)
                             .padding(.top, Mass.infoFensterOben)
-                            .transition(Bewegung.vonUnten)
+                            .transition(waechst ? Bewegung.einblenden : Bewegung.vonUnten)
                     }
                 }
             }
@@ -88,7 +107,14 @@ struct InfoFensterStil<Inhalt: View>: ViewModifier {
         .padding(.leading, Abstand.rand)
         .padding(.trailing, Abstand.mittel)
         .padding(.vertical, Abstand.normal)
-        .background(Farbe.karte.wert, in: form)
+        .background {
+            if let raum, let wachsenAus {
+                form.fill(Farbe.karte.wert)
+                    .matchedGeometryEffect(id: wachsenAus, in: raum)
+            } else {
+                form.fill(Farbe.karte.wert)
+            }
+        }
         .overlay { form.strokeBorder(Farbe.kartenKante.wert, lineWidth: Mass.haarlinie) }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)

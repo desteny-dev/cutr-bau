@@ -1,12 +1,17 @@
-// drehkern-messen <ordner> [--text <probetext.txt>] [--aus <tabelle.md>]
+// drehkern-messen <ordner> [--text <probetext.txt>] [--texte <ordner mit probetext_<sprache>.txt>] [--aus <tabelle.md>]
 //
 // Misst den Text-Abgleich und gibt eine Markdown-Tabelle aus:
 // Anteil der Zeit mit richtiger Stelle (±1 Satz), erkannte und verpasste Neustarts, falsche Neustarts je 10 min.
 //
 // <ordner> enthält entweder Proben (*.probe, z. B. beispiele/stimme/) oder echte Durchgänge (T1):
 // je Durchgang ein Ordner mit transkript.json (Clip-Zeit) und ereignisse.jsonl. Der Text kommt aus --text,
-// sonst aus probetext_en.txt bzw. text.txt im Durchgang oder in <ordner>. Ohne erfundene Wahrheit misst
-// das Programm gegen den Abgleich im Nachhinein (das steht dann unter der Tabelle).
+// sonst aus probetext_<sprache>.txt (Sprache aus dem Transkript, z. B. probetext_de.txt), probetext_en.txt bzw. text.txt
+// im Durchgang, in <ordner> oder in --texte. Ohne erfundene Wahrheit misst das Programm gegen den Abgleich im
+// Nachhinein (das steht dann unter der Tabelle).
+//
+// E02: Steht im Durchgang eine messung.json mit "modus": "frei" oder "lang" (Sprechen ohne Text), gibt es keinen
+// Text-Abgleich, nur die Sprech-Auswertung (Wörter je Minute, Pausen, unplausible Zeiten). Für "ablesen" (und
+// Durchgänge ohne messung.json) kommen beide Tabellen.
 import DrehKern
 import Foundation
 
@@ -24,9 +29,10 @@ func wert(_ schalter: String, _ argumente: inout [String]) -> String? {
 }
 var argumente = Array(CommandLine.arguments.dropFirst())
 let textDatei = wert("--text", &argumente)
+let texteOrdner = wert("--texte", &argumente)
 let ausDatei = wert("--aus", &argumente)
 guard argumente.count == 1 else {
-    beenden("Aufruf: drehkern-messen <ordner> [--text <probetext.txt>] [--aus <tabelle.md>]", code: 2)
+    beenden("Aufruf: drehkern-messen <ordner> [--text <probetext.txt>] [--texte <ordner>] [--aus <tabelle.md>]", code: 2)
 }
 
 // Echte Pfade ohne Verknüpfungen: Der Durchlauf liefert unter macOS /private/var/…, der Aufruf /var/…; sonst passt der
@@ -39,18 +45,33 @@ func alleDateien(_ ordner: URL) -> [URL] {
     return liste.compactMap { ($0 as? URL)?.resolvingSymlinksInPath() }.sorted { $0.path < $1.path }
 }
 
-func textLesen(fuer durchgang: URL, ordner: URL, textDatei: String?) throws -> String {
+/// Die Art des Durchgangs aus messung.json („ablesen“, „frei“, „lang“); nil, wenn die Datei fehlt oder nichts sagt.
+func modusLesen(_ durchgang: URL) -> String? {
+    let datei = durchgang.appendingPathComponent("messung.json")
+    guard let daten = try? Data(contentsOf: datei),
+          let objekt = try? JSONSerialization.jsonObject(with: daten) as? [String: Any] else { return nil }
+    return objekt["modus"] as? String
+}
+
+func textLesen(fuer durchgang: URL, ordner: URL, textDatei: String?, sprache: String) throws -> String {
     let fm = FileManager.default
     if let t = textDatei { return try String(contentsOfFile: t, encoding: .utf8) }
+    let namen = ["probetext_\(ProbeSprache.aus(code: sprache)?.code ?? sprache).txt", "probetext_en.txt", "text.txt"]
+    var stellen: [URL] = []
     var stelle = durchgang
     while stelle.path.hasPrefix(ordner.path) {
-        for name in ["probetext_en.txt", "text.txt"] {
-            let datei = stelle.appendingPathComponent(name)
-            if fm.fileExists(atPath: datei.path) { return try String(contentsOf: datei, encoding: .utf8) }
-        }
+        stellen.append(stelle)
         let hoeher = stelle.deletingLastPathComponent()
         if hoeher.path == stelle.path { break }
         stelle = hoeher
+    }
+    if let t = texteOrdner { stellen.append(URL(fileURLWithPath: t, isDirectory: true)) }
+    // Erst der Name der Sprache an allen Stellen, dann die allgemeinen Namen.
+    for name in namen {
+        for ort in stellen {
+            let datei = ort.appendingPathComponent(name)
+            if fm.fileExists(atPath: datei.path) { return try String(contentsOf: datei, encoding: .utf8) }
+        }
     }
     beenden("Kein Text für \(durchgang.lastPathComponent): --text <probetext.txt> angeben", code: 2)
 }
@@ -58,6 +79,7 @@ func textLesen(fuer durchgang: URL, ordner: URL, textDatei: String?) throws -> S
 do {
     let dateien = alleDateien(ordner)
     var proben: [Probe] = []
+    var sprechen: [Sprechauswertung.Zeile] = []
     for d in dateien where d.pathExtension == "probe" {
         proben.append(try Probe.lesen(Data(contentsOf: d)))
     }
@@ -70,13 +92,21 @@ do {
             if FileManager.default.fileExists(atPath: ereignisDatei.path) {
                 ereignisse = try EreignisDatei.lesen(Data(contentsOf: ereignisDatei)).ereignisse
             }
-            let text = try textLesen(fuer: durchgang, ordner: ordner, textDatei: textDatei)
-            proben.append(Messung.durchgang(name: durchgang.lastPathComponent, text: text,
-                                            transkript: transkript, ereignisse: ereignisse))
+            let name = durchgang.lastPathComponent
+            sprechen.append(Sprechauswertung.Zeile(name: name, werte: Sprechauswertung.auswerten(transkript.woerter)))
+            let modus = modusLesen(durchgang).flatMap { ProbeArt(rawValue: $0) }
+            if let modus, !modus.mitText { continue }
+            let text = try textLesen(fuer: durchgang, ordner: ordner, textDatei: textDatei, sprache: transkript.sprache)
+            proben.append(Messung.durchgang(name: name, text: text, transkript: transkript, ereignisse: ereignisse))
         }
     }
-    guard !proben.isEmpty else { beenden("Keine Proben (*.probe) und keine Durchgänge (transkript.json) in \(ordner.path)", code: 1) }
-    let tabelle = Messung.tabelle(proben.map { Messung.messen($0) })
+    guard !proben.isEmpty || !sprechen.isEmpty else {
+        beenden("Keine Proben (*.probe) und keine Durchgänge (transkript.json) in \(ordner.path)", code: 1)
+    }
+    var teile: [String] = []
+    if !proben.isEmpty { teile.append(Messung.tabelle(proben.map { Messung.messen($0) })) }
+    if !sprechen.isEmpty { teile.append(Sprechauswertung.tabelle(sprechen)) }
+    let tabelle = teile.joined(separator: "\n\n")
     print(tabelle)
     if let aus = ausDatei { try Data((tabelle + "\n").utf8).write(to: URL(fileURLWithPath: aus)) }
 } catch {

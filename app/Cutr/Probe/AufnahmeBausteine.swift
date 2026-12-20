@@ -1,7 +1,8 @@
 import SwiftUI
 import DrehKern
 
-// Die Bausteine der Aufnahme-Seite (Auftrag D6, Punkt 8; D8, Punkt 7; D9): Kopfzeile, Kamera-Menü-Knopf „A ▾“, Songtext, Glas-Knöpfe.
+// Die Bausteine der Aufnahme-Seite (Auftrag D6, Punkt 8; D8, Punkt 7; D9; D10): Kopfzeile, Knopf „Optionen“, Griffe, Songtext,
+// Glas-Knöpfe.
 // Die Seite (`AufnahmeSeite`) und die Probe-Seite setzen sich aus denselben Teilen zusammen. Die Seite rechnet nichts: Zustand,
 // Zeilen, Knöpfe, Warnungen, Timeline und Auswahl kommen aus dem Kern (`AufnahmeAnsicht`, `AufnahmeTimelineBau`,
 // `AufnahmeAuswahl`). Farben und Schriften nur aus `Werte.swift`; alles liegt auf Schwarz oder auf Glas, Akzente sind weiß.
@@ -13,7 +14,7 @@ extension Mass {
     static let aufnahmePunkt: CGFloat = 32
     /// Der rote Punkt vor der laufenden Zeit.
     static let aufnahmeRec: CGFloat = 10
-    /// Das „!“ am Kamera-Bild und am Menü-Knopf „A ▾“. Ab dieser Größe zeigt `StandPunkt` das „!“ (`Mass.standPunktMitZeichen`).
+    /// Das „!“ am Kamera-Bild und am Knopf „Optionen“. Ab dieser Größe zeigt `StandPunkt` das „!“ (`Mass.standPunktMitZeichen`).
     static let aufnahmeWarnZeichen: CGFloat = 16
     /// So breit ist die Figur im Platzhalter-Bild.
     static let aufnahmeFigur: CGFloat = 160
@@ -23,6 +24,12 @@ extension Mass {
     static let aufnahmeInfoHoehe: CGFloat = 560
     /// Timeline: der Zeiger, der senkrecht durch alle Ebenen läuft.
     static let zeigerBreite: CGFloat = 2
+    /// D10: So hoch ist ein Griff zwischen zwei Bereichen im Aufbau (die Lücke); seine Tippfläche ist trotzdem 44 pt hoch.
+    static let aufnahmeGriffLuecke: CGFloat = 12
+    /// Der sichtbare Strich des Griffs.
+    static let aufnahmeGriffStrich = CGSize(width: 36, height: 4)
+    /// So weit verschiebt ein Wisch mit VoiceOver (Anpassen) die Grenze.
+    static let aufnahmeGriffSchritt: CGFloat = 40
 }
 
 // MARK: - Was die Seite zeigt
@@ -46,7 +53,7 @@ struct AufnahmeStart {
     /// Welche Kameras gezeigt werden; nil = die Kamera, deren Bild gewählt ist.
     var kameras: [KameraBuchstabe]?
     var zoom = 1
-    /// Das Menü „A ▾“ (Kameras an/ab, Kamera-Daten, Bildhilfen) ist offen.
+    /// Das Menü „Optionen“ (Achtung, Kameras, Bildhilfen, Kamera-Daten, Dreh beenden) ist offen.
     var kameraMenueOffen = false
     /// Das Pop-up zum Take (Von–bis, mehr Zeit, Fixieren) ist offen.
     var takesOffen = false
@@ -56,6 +63,10 @@ struct AufnahmeStart {
     var zugaben: [Kennung: Int] = [:]
     /// Die eingeschalteten Bildhilfen.
     var bildHilfen: Set<AufnahmeBildHilfe> = []
+    /// Nur für die Bilder (D10): welche Fassung der Farbstufen der Kopf zeigt; die App zeigt `EbenenFarbe.gewaehlt`.
+    var ebenenFassung: EbenenFassung = EbenenFarbe.gewaehlt
+    /// Nur für die Bilder (D10): die Griffe sind schon gezogen (pt, positiv = nach unten), bis ein Bereich groß gemacht wird.
+    var gezogen: [AufnahmeGriff: Double] = [:]
 }
 
 /// Alles, was die Aufnahme-Seite braucht: die Werte aus dem Kern, das Bild, die Wirkung der Knöpfe.
@@ -82,6 +93,9 @@ struct AufnahmeSeiteDaten {
     /// Was ein Tipp auf einen Knopf tut; die zweite Angabe ist, was gedreht wird (bei „Nochmal“ die schlechten Teile).
     var aktion: (AufnahmeKnopf, AufnahmeAuswahl) -> Void
     var kameraWahl: (KameraBuchstabe) -> Void
+    /// „Dreh beenden“ im Menü „Optionen“: zurück zur Video-Seite, die Takes bleiben. nil = die Seite hat keinen Weg zurück (die
+    /// Probe); dann steht der Teil nicht im Menü (kein Knopf ohne Wirkung).
+    var beenden: (() -> Void)?
 
     init(
         ansicht: AufnahmeAnsicht,
@@ -95,7 +109,8 @@ struct AufnahmeSeiteDaten {
         merken: (() -> Void)? = nil,
         kennung: @escaping (AufnahmeKnopf) -> String = { Bedienkennung.aufnahme("knopf_" + $0.rawValue) },
         aktion: @escaping (AufnahmeKnopf, AufnahmeAuswahl) -> Void = { _, _ in },
-        kameraWahl: @escaping (KameraBuchstabe) -> Void = { _ in }
+        kameraWahl: @escaping (KameraBuchstabe) -> Void = { _ in },
+        beenden: (() -> Void)? = nil
     ) {
         self.ansicht = ansicht
         self.bild = bild
@@ -109,6 +124,7 @@ struct AufnahmeSeiteDaten {
         self.kennung = kennung
         self.aktion = aktion
         self.kameraWahl = kameraWahl
+        self.beenden = beenden
     }
 }
 
@@ -173,7 +189,8 @@ struct AufnahmeBildPlatzhalter: View {
 // MARK: - Kopfzeile
 
 /// Oben: die laufende Zeit mit rotem Punkt und, während des Takes, „Merken“. Der Titel (Kapitel · Szene · Abschnitt · Take) steht
-/// seit D9 als Kopf der Timeline unter dem Video, der Kamera-Menü-Knopf in der Ecke der Kamera-Box (`AufnahmeKameraMenueKnopf`).
+/// seit D9 als Kopf der Timeline unter dem Video (D10: drei Bereich-Pillen), der Knopf „Optionen“ in der Ecke der Kamera-Box
+/// (`AufnahmeOptionenKnopf`).
 struct AufnahmeKopfzeile: View {
     let ansicht: AufnahmeAnsicht
     let merken: (() -> Void)?
@@ -228,13 +245,11 @@ struct AufnahmeKopfzeile: View {
     }
 }
 
-// MARK: - Kamera-Menü-Knopf
+// MARK: - Knopf „Optionen“
 
-/// Der Knopf „A ▾“ oben rechts in der Ecke der Kamera-Box (D9): öffnet das Kamera-Menü. Warnt eine Kamera, sitzt das „!“ auf
-/// seiner Ecke. Das Wort im Knopf kommt vom Kern (`AufnahmeKameraAnzeige.wahlText`).
-struct AufnahmeKameraMenueKnopf: View {
-    /// „A“, „A + B“, „Alle“.
-    let kameraText: String
+/// Der Knopf „Optionen“ oben rechts in der Ecke der Kamera-Box (D10, vorher „A ▾“): öffnet das Menü mit allem, was man während
+/// eines Drehs braucht (`AufnahmeOptionen`). Warnt eine Kamera, sitzt das „!“ auf seiner Ecke – dann steht „Achtung“ im Menü oben.
+struct AufnahmeOptionenKnopf: View {
     let hatWarnung: Bool
     @Binding var offen: Bool
 
@@ -243,7 +258,7 @@ struct AufnahmeKameraMenueKnopf: View {
             Bewegung.mit(.ueberlagerung) { offen.toggle() }
         }) {
             HStack(spacing: Abstand.klein) {
-                Text(kameraText)
+                Text(AufnahmeOptionen.wort)
                     .font(Schrift.beschriftung.font)
                     .foregroundStyle(Farbe.text.wert)
                     .lineLimit(1)
@@ -263,12 +278,12 @@ struct AufnahmeKameraMenueKnopf: View {
                 AufnahmeEckWarnung()
             }
         }
-        .accessibilityLabel(hatWarnung ? "Kameras \(kameraText), mit Warnung" : "Kameras \(kameraText)")
+        .accessibilityLabel(hatWarnung ? AufnahmeOptionen.wort + ", eine Kamera warnt" : AufnahmeOptionen.wort)
         .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_menue"))
     }
 }
 
-/// Das „!“ auf der Ecke einer Pille (Buchstaben-Pille im Kamerabild, Kamera-Menü-Knopf): halb über dem Rand, fängt keine Tipps ab.
+/// Das „!“ auf der Ecke einer Pille (Buchstaben-Pille im Kamerabild, Knopf „Optionen“): halb über dem Rand, fängt keine Tipps ab.
 struct AufnahmeEckWarnung: View {
     var body: some View {
         StandPunkt(.verzug, groesse: Mass.aufnahmeWarnZeichen)

@@ -40,7 +40,7 @@ extension ProbeAblauf {
             phase: aufnahmePhase, teilNummer: nil, takeNummer: nil, zeitText: ProbeSeite.zeitText(dauerS),
             countdownRestMs: nil, satz: satz, saetze: saetze, vonVornMoeglich: false,
             bilanzText: aufnahmeBilanz, geraete: [geraet], gewaehlt: nil)
-        ansicht.kopf = "Probe"
+        ansicht.kopf = "Probe · \(art.titel)"
         return ansicht
     }
 

@@ -21,7 +21,14 @@ public enum ZuhoererFehler: Error, Hashable, Sendable {
 ///   des Tons, den der Zuhörer bekommt (bei der Aufnahme: der Anfang des Clips). Ein Wort kommt, sobald es sicher erkannt ist,
 ///   in der Reihenfolge seiner Zeit; jedes Wort kommt genau einmal.
 /// - `stoppen()`: beendet das Zuhören. Der Strom endet, nachdem das Letzte, was schon gehört wurde, geliefert ist.
+/// - `endgueltigeWoerter()` (E02): alle Wörter des letzten Zuhörens, die die Erkennung endgültig gemeldet hat, in der Reihenfolge
+///   ihrer Zeit; nach `stoppen()` aufrufen. nil = diese Fassung unterscheidet nicht (dann gilt, was der Strom lieferte).
 public protocol Zuhoerer: Sendable {
     func starten(sprache: String) async throws -> AsyncStream<Wort>
     func stoppen() async
+    func endgueltigeWoerter() async -> [Wort]?
+}
+
+extension Zuhoerer {
+    public func endgueltigeWoerter() async -> [Wort]? { nil }
 }

@@ -1,14 +1,17 @@
 import SwiftUI
 
-// Weiche Kante (Auftrag D9, Grundregel 1): Wo Inhalt am Rand einer Box oder des Bildschirms abgeschnitten wird (Ring-Reihe,
-// Listen, Text der Aufnahme), läuft er vorher mit Verlauf UND leichter Unschärfe aus, nie hart. Diese eine Stelle gibt es im
-// Baukasten; jede wischbare Reihe und jede abgeschnittene Liste ruft `.weicheKanten(...)` auf.
+// Weiche Kante (Auftrag D9, Grundregel 1; D10 neu gebaut): Wo Inhalt am Rand einer Box oder des Bildschirms abgeschnitten wird
+// (Ring-Reihe, Listen, Text der Aufnahme, Ende der Video-Seite), läuft er vorher weich aus: Er wird zum Rand hin unscharf und
+// durchsichtig und blendet so in den Hintergrund aus, der hinter ihm liegt – nie heller. Diese eine Stelle gibt es im Baukasten;
+// jede wischbare Reihe und jede abgeschnittene Liste ruft `.weicheKanten(...)` auf.
 //
-// Wie: Der Inhalt wird zum Rand hin durchsichtig (Maske mit Verlauf), darüber liegt am Rand ein Streifen Unschärfe
-// (Material), der selbst wieder mit einem Verlauf ausläuft. Der Streifen fängt keine Tipps ab und wird nicht vorgelesen.
+// Wie (D10): Bis D9 lag am Rand ein Streifen Material; Material hellt im Dunkeln auf (Bau 23: heller Schleier um den Text der
+// Aufnahme). Jetzt gibt es kein Material mehr: Der Inhalt wird mit einem Verlauf ins Durchsichtige maskiert (darunter liegt der
+// Hintergrund, also wird nichts heller), und Rollflächen bekommen dazu die weiche Rand-Unschärfe des Systems
+// (`scrollEdgeEffectStyle(.soft)`, iOS 26), die den Inhalt beim Rollen zum Rand hin unscharf macht. Nimmt keine Tipps weg.
 
 extension View {
-    /// Lässt den Inhalt an den genannten Kanten weich auslaufen (Verlauf und leichte Unschärfe).
+    /// Lässt den Inhalt an den genannten Kanten weich auslaufen: zum Rand hin unscharf und in den Hintergrund ausgeblendet.
     /// - Parameters:
     ///   - kanten: welche Kanten (Standard: links und rechts, für wischbare Reihen).
     ///   - breite: wie breit der Auslauf ist (Standard `Mass.weicheKante`).
@@ -24,21 +27,25 @@ struct WeicheKantenStil: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // Unschärfe am Rand für Rollflächen darin (System, iOS 26); auf anderem Inhalt wirkt sie nicht.
+            .scrollEdgeEffectStyle(.soft, for: kanten)
             .mask {
                 KantenVerlauf(kanten: kanten, breite: breite)
-            }
-            .overlay {
-                KantenUnschaerfe(kanten: kanten, breite: breite)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
             }
     }
 }
 
-/// Maske: in der Mitte deckend, an den Kanten zum Rand hin durchsichtig.
-private struct KantenVerlauf: View {
+/// Maske: in der Mitte deckend, an den Kanten zum Rand hin durchsichtig (dort scheint der Hintergrund durch).
+/// Der Verlauf hat drei Stufen, damit der Auslauf weich beginnt und am Rand ganz verschwindet.
+struct KantenVerlauf: View {
     let kanten: Edge.Set
     let breite: CGFloat
+
+    private static let stufen: [Gradient.Stop] = [
+        Gradient.Stop(color: .clear, location: 0),
+        Gradient.Stop(color: .black.opacity(Mass.weicheKanteMitte), location: 0.5),
+        Gradient.Stop(color: .black, location: 1),
+    ]
 
     var body: some View {
         waagrecht
@@ -48,12 +55,12 @@ private struct KantenVerlauf: View {
     private var waagrecht: some View {
         HStack(spacing: 0) {
             if kanten.contains(.leading) {
-                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(stops: Self.stufen, startPoint: .leading, endPoint: .trailing)
                     .frame(width: breite)
             }
             Rectangle().fill(.black)
             if kanten.contains(.trailing) {
-                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(stops: Self.stufen, startPoint: .trailing, endPoint: .leading)
                     .frame(width: breite)
             }
         }
@@ -62,59 +69,21 @@ private struct KantenVerlauf: View {
     private var senkrecht: some View {
         VStack(spacing: 0) {
             if kanten.contains(.top) {
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                LinearGradient(stops: Self.stufen, startPoint: .top, endPoint: .bottom)
                     .frame(height: breite)
             }
             Rectangle().fill(.black)
             if kanten.contains(.bottom) {
-                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                LinearGradient(stops: Self.stufen, startPoint: .bottom, endPoint: .top)
                     .frame(height: breite)
             }
         }
     }
 }
 
-/// Die leichte Unschärfe an den Kanten: ein Streifen Material, der zur Mitte hin ausläuft.
-private struct KantenUnschaerfe: View {
-    let kanten: Edge.Set
-    let breite: CGFloat
-
-    var body: some View {
-        ZStack {
-            HStack(spacing: 0) {
-                if kanten.contains(.leading) {
-                    streifen(von: .leading, bis: .trailing).frame(width: breite)
-                }
-                Spacer(minLength: 0)
-                if kanten.contains(.trailing) {
-                    streifen(von: .trailing, bis: .leading).frame(width: breite)
-                }
-            }
-            VStack(spacing: 0) {
-                if kanten.contains(.top) {
-                    streifen(von: .top, bis: .bottom).frame(height: breite)
-                }
-                Spacer(minLength: 0)
-                if kanten.contains(.bottom) {
-                    streifen(von: .bottom, bis: .top).frame(height: breite)
-                }
-            }
-        }
-    }
-
-    private func streifen(von anfang: UnitPoint, bis ende: UnitPoint) -> some View {
-        Rectangle()
-            .fill(.ultraThinMaterial)
-            .opacity(Mass.weicheKanteUnschaerfe)
-            .mask {
-                LinearGradient(colors: [.black, .clear], startPoint: anfang, endPoint: ende)
-            }
-    }
-}
-
 extension Mass {
-    /// Breite des weichen Auslaufs am Rand (Verlauf und Unschärfe).
+    /// Breite des weichen Auslaufs am Rand.
     static let weicheKante: CGFloat = 24
-    /// Wie stark die Unschärfe am Rand deckt (0–1); leicht, damit sie den Verlauf nur weicher macht.
-    static let weicheKanteUnschaerfe: Double = 0.7
+    /// Wie stark der Inhalt in der Mitte des Auslaufs noch deckt (0–1).
+    static let weicheKanteMitte: Double = 0.55
 }

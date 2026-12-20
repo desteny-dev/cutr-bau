@@ -3,9 +3,11 @@ import DrehKern
 
 // Die Aufnahme-Seite „wie DaVinci mitten im Dreh“ (Auftrag D6, Punkt 8; D8, Punkt 7): drei Bereiche, die immer zu sehen sind – oben
 // die Kameras, in der Mitte die Timeline, unten der Text. Einer ist groß (Antippen oder Hochwischen macht einen Bereich groß, die
-// anderen werden klein, bleiben aber lesbar). Darunter die Pille mit der Wahl, was gedreht wird (ein Tipp springt in den Bereich unter
-// der großen Timeline), und die großen Glas-Knöpfe. Kamera-Menü und Pop-up zum Take liegen als Glas-Karten über der Seite.
-// Die Seite rechnet nichts: Höhen (`AufnahmeBereich.anteile`), Stellen (`AufnahmeStellenBau`), Takes und Zeiten (`AufnahmeTimelineBau`),
+// anderen werden klein, bleiben aber lesbar). D10: Zwischen den Bereichen liegt nur je ein Griff; ihn ziehen verschiebt die Grenze.
+// Darunter die Pille mit der Wahl, was gedreht wird (ein Tipp springt in den Bereich unter der großen Timeline), und die großen
+// Glas-Knöpfe. Menü „Optionen“ und Pop-up zum Take liegen als Glas-Karten über der Seite.
+// Die Seite rechnet nichts: Höhen (`AufnahmeZonen.start`, `.gezogen`), Kopf (`AufnahmeKopf`), Menü (`AufnahmeMenueTeil.teile`),
+// Stellen (`AufnahmeStellenBau`), Takes und Zeiten (`AufnahmeTimelineBau`),
 // Auswahl (`AufnahmeAuswahl`), Wiedergabe (`AufnahmeWiedergabe`), Stufen des Texts (`AufnahmeTextStil`), Durchlauf
 // (`AufnahmeDurchlauf`), Kamera-Wahl (`AufnahmeKameraAnzeige`) und alle Texte kommen aus dem Kern.
 // Ohne Plan (die Probe) gibt es keine Timeline: Kameras und Text teilen sich die Höhe.
@@ -28,6 +30,12 @@ struct AufnahmeSeite: View {
     @State private var zurueckgescrollt: Bool
     /// Ein Tipp auf die Pille: Die große Timeline springt zum Bereich mit den Takes und der Wahl.
     @State private var zumDetail = false
+    /// Die Höhen nach dem Ziehen eines Griffs; nil = die Start-Höhen des großen Bereichs (`AufnahmeZonen.start`).
+    @State private var gezogeneZonen: AufnahmeZonen?
+    /// Die Höhen beim Beginn des Ziehens (das Ziehen rechnet vom Beginn aus).
+    @State private var zugBeginn: AufnahmeZonen?
+    /// Nur für die Bilder: so weit sind die Griffe am Anfang gezogen (bis ein Bereich groß gemacht wird).
+    @State private var startZug: [AufnahmeGriff: Double]
     @Environment(\.ohneBewegung) private var ohneBewegung
 
     init(daten: AufnahmeSeiteDaten) {
@@ -53,6 +61,7 @@ struct AufnahmeSeite: View {
         self._takesOffen = State(initialValue: start.takesOffen)
         self._bildHilfen = State(initialValue: start.bildHilfen)
         self._zurueckgescrollt = State(initialValue: start.zurueckgescrollt)
+        self._startZug = State(initialValue: start.gezogen)
     }
 
     // MARK: Werte aus dem Kern
@@ -116,6 +125,17 @@ struct AufnahmeSeite: View {
 
     private var ueberlagerungOffen: Bool { kameraMenueOffen || takesOffen }
 
+    /// Der Kopf der Timeline: drei Bereich-Pillen und der Take (Kern).
+    private func kopf(_ stellen: AufnahmeStellenTimeline) -> AufnahmeKopf {
+        AufnahmeKopf.bauen(stellen, takeNummer: daten.takeNummer ?? geltenderTake?.nummer, fassung: daten.start.ebenenFassung)
+    }
+
+    /// Die Teile des Menüs „Optionen“ (Kern). Die Sprech-Art fehlt, bis die Timeline der Aufnahme sie umsetzt (Bericht D10).
+    private var menueTeile: [AufnahmeMenueTeil] {
+        AufnahmeMenueTeil.teile(
+            hatWarnung: daten.ansicht.hatWarnung, kameraAnzahl: daten.ansicht.kameras.count, mitText: false)
+    }
+
     // MARK: Aufbau
 
     var body: some View {
@@ -123,11 +143,12 @@ struct AufnahmeSeite: View {
             inhalt
                 .hinterUeberlagerung(ueberlagerungOffen)
             if kameraMenueOffen {
-                AufnahmeKameraMenue(
-                    ansicht: daten.ansicht, sichtbar: sichtbareKameras, bildBei: bildKamera, bild: daten.bild,
-                    bildHilfen: bildHilfen,
+                AufnahmeOptionenMenue(
+                    ansicht: daten.ansicht, teile: menueTeile, sichtbar: sichtbareKameras, bildBei: bildKamera,
+                    bild: daten.bild, bildHilfen: bildHilfen,
                     kameraTipp: kameraUmschalten,
                     hilfeTipp: { bildHilfen = AufnahmeBildHilfe.umschalten(bildHilfen, $0) },
+                    beenden: daten.beenden,
                     schliessen: { Bewegung.mit(.ueberlagerung) { kameraMenueOffen = false } })
             }
             if takesOffen, let szene = timeline?.szene {
@@ -158,27 +179,92 @@ struct AufnahmeSeite: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// Die drei Bereiche untereinander; ihre Höhen kommen aus dem Kern.
+    /// Die drei Bereiche untereinander, dazwischen je ein Griff; ihre Höhen kommen aus dem Kern (`AufnahmeZonen`).
     private var bereiche: some View {
         GeometryReader { geo in
-            let anteile = AufnahmeBereich.anteile(gross: effektivGross, mitTimeline: mitTimeline)
-            let luecken = CGFloat(zahlBereiche - 1) * Abstand.mittel
-            let frei = max(0, geo.size.height - luecken)
-            VStack(spacing: Abstand.mittel) {
-                bereich(.kameras, hoehe: frei * CGFloat(anteile.kameras) / 1000) {
+            let griffe = CGFloat(zahlBereiche - 1) * Mass.aufnahmeGriffLuecke
+            let gesamt = Double(max(0, geo.size.height - griffe))
+            let jetzt = zonen(gesamt: gesamt)
+            VStack(spacing: 0) {
+                bereich(.kameras, hoehe: zeigtText ? CGFloat(jetzt.video) : geo.size.height) {
                     kamerasInhalt(gross: effektivGross == .kameras)
                 }
                 if mitTimeline {
-                    bereich(.timeline, hoehe: frei * CGFloat(anteile.timeline) / 1000) {
+                    griff(.videoTimeline, zonen: jetzt)
+                    bereich(.timeline, hoehe: CGFloat(jetzt.timeline)) {
                         timelineInhalt(gross: effektivGross == .timeline)
                     }
                 }
                 if zeigtText {
-                    bereich(.text, hoehe: frei * CGFloat(anteile.text) / 1000) {
+                    // Ohne Timeline gibt es nur den Griff zwischen Video und Text (im Kern ist das jeder Griff).
+                    griff(mitTimeline ? .timelineText : .videoTimeline, zonen: jetzt)
+                    bereich(.text, hoehe: CGFloat(jetzt.text)) {
                         textInhalt(gross: effektivGross == .text)
                     }
                 }
             }
+        }
+    }
+
+    /// Die Höhen jetzt: gezogen, sonst die Start-Höhen des großen Bereichs (im Bild-Katalog schon gezogen).
+    private func zonen(gesamt: Double) -> AufnahmeZonen {
+        if let gezogeneZonen, abs(gezogeneZonen.gesamt - gesamt) < 1 {
+            return gezogeneZonen
+        }
+        var ergebnis = AufnahmeZonen.start(gesamt: gesamt, mitTimeline: mitTimeline, gross: effektivGross)
+        for art in AufnahmeGriff.allCases {
+            if let um = startZug[art] {
+                ergebnis = ergebnis.gezogen(art, um: um, mitTimeline: mitTimeline)
+            }
+        }
+        return ergebnis
+    }
+
+    /// Ein Griff zwischen zwei Bereichen: ein kleiner Strich in der Lücke, die Tippfläche 44 pt hoch. Ziehen verschiebt die
+    /// Grenze; mit VoiceOver wischt man sie hoch und runter (Anpassen).
+    private func griff(_ art: AufnahmeGriff, zonen: AufnahmeZonen) -> some View {
+        Capsule()
+            .fill(Farbe.nebentext.wert)
+            .frame(width: Mass.aufnahmeGriffStrich.width, height: Mass.aufnahmeGriffStrich.height)
+            .frame(maxWidth: .infinity)
+            .frame(height: Mass.tippMin)
+            .contentShape(Rectangle())
+            // Im Aufbau nur so hoch wie die Lücke; die Tippfläche reicht darüber hinaus in die Bereiche.
+            .padding(.vertical, -(Mass.tippMin - Mass.aufnahmeGriffLuecke) / 2)
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { wert in
+                        let beginn = zugBeginn ?? zonen
+                        if zugBeginn == nil { zugBeginn = zonen }
+                        gezogeneZonen = beginn.gezogen(art, um: Double(wert.translation.height), mitTimeline: mitTimeline)
+                    }
+                    .onEnded { _ in zugBeginn = nil }
+            )
+            .accessibilityElement()
+            .accessibilityLabel(griffName(art))
+            .accessibilityHint("Hoch- oder runterwischen verschiebt die Grenze")
+            .accessibilityAdjustableAction { richtung in
+                let schritt = Double(Mass.aufnahmeGriffSchritt)
+                switch richtung {
+                case .increment:
+                    gezogeneZonen = zonen.gezogen(art, um: schritt, mitTimeline: mitTimeline)
+                case .decrement:
+                    gezogeneZonen = zonen.gezogen(art, um: -schritt, mitTimeline: mitTimeline)
+                @unknown default:
+                    break
+                }
+            }
+            .accessibilityIdentifier(Bedienkennung.aufnahmeGriff(art.rawValue))
+            // Über den Bereichen, damit die Tippfläche, die in sie hineinreicht, beim Griff ankommt.
+            .zIndex(1)
+    }
+
+    /// Was VoiceOver beim Griff sagt.
+    private func griffName(_ art: AufnahmeGriff) -> String {
+        if !mitTimeline { return "Grenze zwischen Video und Text" }
+        switch art {
+        case .videoTimeline: return "Grenze zwischen Video und Timeline"
+        case .timelineText: return "Grenze zwischen Timeline und Text"
         }
     }
 
@@ -215,10 +301,16 @@ struct AufnahmeSeite: View {
 
     private func macheGross(_ art: AufnahmeBereich) {
         guard gross != art else { return }
-        if ohneBewegung {
+        // Groß machen gilt vor dem Ziehen: Die Höhen beginnen wieder bei den Start-Höhen des großen Bereichs.
+        let wechsel = {
             gross = art
+            gezogeneZonen = nil
+            startZug = [:]
+        }
+        if ohneBewegung {
+            wechsel()
         } else {
-            Bewegung.mit(.aufklappen) { gross = art }
+            Bewegung.mit(.aufklappen, wechsel)
         }
     }
 
@@ -241,16 +333,14 @@ struct AufnahmeSeite: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            // Oben rechts in der Ecke der Kamera-Box: Live bzw. die Marke der Bildhilfen, dann der Kamera-Menü-Knopf (D9).
+            // Oben rechts in der Ecke der Kamera-Box: Live bzw. die Marke der Bildhilfen, dann der Knopf „Optionen“ (D9, D10).
             HStack(spacing: Abstand.mittel) {
                 if wiedergabe != nil {
                     liveKnopf
                 } else {
                     AufnahmeBildHilfenMarke(hilfen: bildHilfen)
                 }
-                AufnahmeKameraMenueKnopf(
-                    kameraText: AufnahmeKameraAnzeige.wahlText(gewaehlt: sichtbareKameras, verfuegbar: verfuegbar),
-                    hatWarnung: daten.ansicht.hatWarnung, offen: $kameraMenueOffen)
+                AufnahmeOptionenKnopf(hatWarnung: daten.ansicht.hatWarnung, offen: $kameraMenueOffen)
             }
             // Etwas mehr Abstand als sonst: Das „!“ auf der Ecke des Knopfs bleibt innerhalb der runden Ecke der Box.
             .padding(Abstand.normal)
@@ -377,7 +467,7 @@ struct AufnahmeSeite: View {
                     ScrollView {
                         VStack(spacing: Abstand.mittel) {
                             AufnahmeStellenGross(
-                                timeline: stellen, zoom: zoom,
+                                timeline: stellen, kopf: kopf(stellen), zoom: zoom,
                                 stelleTipp: stelleAntippen,
                                 zeigerZiehen: { promille in
                                     zeigerMs = AufnahmeStellenBau.ms(promille: promille, gesamtMs: stellen.gesamtMs)
@@ -393,7 +483,7 @@ struct AufnahmeSeite: View {
                     .onChange(of: zumDetail) { _, _ in zumDetailSpringen(leser) }
                 }
             } else {
-                AufnahmeStellenKlein(timeline: stellen)
+                AufnahmeStellenKlein(timeline: stellen, kopf: kopf(stellen))
             }
         }
     }
@@ -466,12 +556,13 @@ struct AufnahmeSeite: View {
             // Ohne Plan (die Probe) gibt es keine Timeline: Der Kopf steht dann unter dem Video über dem Text.
             VStack(alignment: .leading, spacing: Abstand.mittel) {
                 if !daten.ansicht.kopf.isEmpty {
-                    AufnahmeTimelineKopf(text: daten.ansicht.kopf, ton: nil)
+                    AufnahmeTimelineKopf(text: daten.ansicht.kopf)
                 }
                 ScrollView {
                     AufnahmeTextInhalt(daten: daten)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .weicheKanten(.vertical)
             }
         }
     }
@@ -598,7 +689,7 @@ struct AufnahmeTextStufen: View {
             }
         }
         .padding(.horizontal, Abstand.mittel)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: gross ? .topLeading : .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     /// Die Stellen im Fenster um die aktuelle Zeile (vom Kern).
@@ -618,7 +709,7 @@ struct AufnahmeTextStufen: View {
         abstand == 0 ? Farbe.text.wert : Farbe.nebentext.wert
     }
 
-    /// Klein: Die Zeilen stehen mittig im Bereich, die aktuelle in der Mitte.
+    /// Klein: Die Zeilen stehen oben im Bereich, direkt unter der Timeline (D10: keine Lücke dazwischen).
     private func kleineListe(_ aktuell: Int) -> some View {
         VStack(alignment: .leading, spacing: Abstand.mittel) {
             ForEach(fenster(aktuell), id: \.self) { stelle in
@@ -634,7 +725,7 @@ struct AufnahmeTextStufen: View {
             }
         }
         .animation(ohneBewegung ? nil : Bewegung.wechsel.animation, value: aktuell)
-        .frame(maxHeight: .infinity, alignment: .center)
+        .frame(maxHeight: .infinity, alignment: .top)
         // Zeilen, die oben und unten am Rand des Bereichs abgeschnitten würden, laufen weich aus (D9, Grundregel 1).
         .weicheKanten(.vertical)
         .accessibilityElement(children: .combine)

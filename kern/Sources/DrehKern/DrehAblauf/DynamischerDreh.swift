@@ -78,12 +78,16 @@ public struct ErkannterTake: Hashable, Sendable {
     public var bisMs: Int
     /// Nur die Sätze, die im Take vorkommen; ein fehlender Satz steht nicht in der Liste.
     public var saetze: [TakeSatz]
-    /// Über alle Sätze des Bereichs, 0–100.
-    public var abdeckung: Int
-    /// Jeder Satz des Bereichs ist zu mindestens 70 % im Take.
-    public var ganz: Bool
+    /// Über alle Sätze des Bereichs, 0–100. nil bei Takes ohne Erkennung und beim freien Sprechen (dann ist `saetze` leer);
+    /// `abdeckung` und `ganz` sind zusammen da oder fehlen zusammen.
+    public var abdeckung: Int?
+    /// Jeder Satz des Bereichs ist zu mindestens 70 % im Take. nil zusammen mit `abdeckung`.
+    public var ganz: Bool?
+    /// Format 2: woher der Take kommt. nil bei den alten Takes; sie kamen von der Stimme (`herkunftWirksam`).
+    public var herkunft: TakeHerkunft?
 
-    public init(takeId: Kennung = Kennung(), bereichId: Kennung, vonMs: Int, bisMs: Int, saetze: [TakeSatz], abdeckung: Int, ganz: Bool) {
+    public init(takeId: Kennung = Kennung(), bereichId: Kennung, vonMs: Int, bisMs: Int, saetze: [TakeSatz],
+                abdeckung: Int? = nil, ganz: Bool? = nil, herkunft: TakeHerkunft? = nil) {
         self.takeId = takeId
         self.bereichId = bereichId
         self.vonMs = vonMs
@@ -91,18 +95,24 @@ public struct ErkannterTake: Hashable, Sendable {
         self.saetze = saetze
         self.abdeckung = abdeckung
         self.ganz = ganz
+        self.herkunft = herkunft
     }
 
+    /// Die Herkunft; bei einem alten Take ohne Angabe die Stimme.
+    public var herkunftWirksam: TakeHerkunft { herkunft ?? .stimme }
+
     var json: JSONWert {
-        .objekt([
+        var o: [String: JSONWert] = [
             DatenSchluessel.takeId: .text(takeId.text),
             DatenSchluessel.bereichId: .text(bereichId.text),
             DatenSchluessel.vonMs: .ganzzahl(vonMs),
             DatenSchluessel.bisMs: .ganzzahl(bisMs),
             DatenSchluessel.saetze: .liste(saetze.map(\.json)),
-            DatenSchluessel.abdeckung: .ganzzahl(abdeckung),
-            DatenSchluessel.ganz: .wahrheit(ganz),
-        ])
+        ]
+        if let abdeckung { o[DatenSchluessel.abdeckung] = .ganzzahl(abdeckung) }
+        if let ganz { o[DatenSchluessel.ganz] = .wahrheit(ganz) }
+        if let herkunft { o[DatenSchluessel.herkunft] = .text(herkunft.rawValue) }
+        return .objekt(o)
     }
 
     init?(json: JSONWert) {
@@ -111,13 +121,30 @@ public struct ErkannterTake: Hashable, Sendable {
               let bereich = o[DatenSchluessel.bereichId]?.kennung,
               let von = o[DatenSchluessel.vonMs]?.msWert,
               let bis = o[DatenSchluessel.bisMs]?.msWert,
-              let rohSaetze = o[DatenSchluessel.saetze]?.listenWert,
-              let abdeckung = o[DatenSchluessel.abdeckung]?.prozentWert,
-              case .wahrheit(let ganz)? = o[DatenSchluessel.ganz]
+              let rohSaetze = o[DatenSchluessel.saetze]?.listenWert
         else { return nil }
         let saetze = rohSaetze.compactMap { TakeSatz(json: $0) }
         guard saetze.count == rohSaetze.count else { return nil }
-        self.init(takeId: take, bereichId: bereich, vonMs: von, bisMs: bis, saetze: saetze, abdeckung: abdeckung, ganz: ganz)
+        // Abdeckung und „ganz“ stehen zusammen oder gar nicht; ein Wert in falscher Form ist ein Fehler, kein „fehlt“.
+        var abdeckung: Int?
+        var ganz: Bool?
+        switch (o[DatenSchluessel.abdeckung], o[DatenSchluessel.ganz]) {
+        case (nil, nil):
+            break
+        case (let a?, .wahrheit(let g)?):
+            guard let a = a.prozentWert else { return nil }
+            abdeckung = a
+            ganz = g
+        default:
+            return nil
+        }
+        var herkunft: TakeHerkunft?
+        if let roh = o[DatenSchluessel.herkunft] {
+            guard let wort = roh.textWert, let h = TakeHerkunft(rawValue: wort) else { return nil }
+            herkunft = h
+        }
+        self.init(takeId: take, bereichId: bereich, vonMs: von, bisMs: bis, saetze: saetze, abdeckung: abdeckung, ganz: ganz,
+                  herkunft: herkunft)
     }
 }
 
@@ -139,10 +166,13 @@ public enum PruefGrund: String, Codable, Hashable, Sendable, CaseIterable {
     case nichtImText = "nicht_im_text"
     /// Ein sehr kurzes Stück mit Stimme.
     case sehrKurz = "sehr_kurz"
+    /// Format 2: Ein ungeteilter Take (Ebene ohne Erkennung, Konzept 2.4) hat keine Grenze; der Nutzer zieht einen Griff
+    /// (Vorschlag: mindestens ein Bereich).
+    case grenzeFehlt = "grenze_fehlt"
 
     public var gruppe: PruefGruppe {
         switch self {
-        case .zweiStellen, .zuWenigErkannt, .bereichOhneText: return .unklar
+        case .zweiStellen, .zuWenigErkannt, .bereichOhneText, .grenzeFehlt: return .unklar
         case .nichtImText, .sehrKurz: return .sonstGesagt
         }
     }
@@ -151,7 +181,7 @@ public enum PruefGrund: String, Codable, Hashable, Sendable, CaseIterable {
     public var mindestVorschlaege: Int {
         switch self {
         case .zweiStellen: return 2
-        case .zuWenigErkannt, .bereichOhneText: return 1
+        case .zuWenigErkannt, .bereichOhneText, .grenzeFehlt: return 1
         case .nichtImText, .sehrKurz: return 0
         }
     }
@@ -255,6 +285,10 @@ public enum DynamischesEreignis: Hashable, Sendable {
     case takeKamera(TakeKamera)
     /// `bester_take` in der neuen Form (mit Take und Bereich).
     case besterTake(takeId: Kennung, bereichId: Kennung)
+    /// Format 2: ein Tipp während der Aufnahme.
+    case grenze(Grenze)
+    /// Format 2: Empfehlung und/oder Bewertung des Nutzers für einen Take.
+    case takeBewertet(TakeBewertet)
 
     /// nil = die Art gehört nicht dazu oder der Inhalt ist fehlerhaft.
     init?(art: EreignisArt, daten d: [String: JSONWert]) {
@@ -314,6 +348,12 @@ public enum DynamischesEreignis: Hashable, Sendable {
                   let bereich = d[DatenSchluessel.bereichId]?.kennung
             else { return nil }
             self = .besterTake(takeId: take, bereichId: bereich)
+        case .grenze:
+            guard let g = Grenze(daten: d) else { return nil }
+            self = .grenze(g)
+        case .takeBewertet:
+            guard let b = TakeBewertet(daten: d) else { return nil }
+            self = .takeBewertet(b)
         default:
             return nil
         }
@@ -329,17 +369,31 @@ extension Ereignis {
     public var aufnahmeBereichId: Kennung? {
         art == .aufnahmeStart ? daten[DatenSchluessel.bereichId]?.kennung : nil
     }
+
+    /// Format 2: war bei dieser Aufnahme die Erkennung an (`true`) oder aus (`false`)? nil = nicht angegeben (alte Drehs, andere Arten).
+    public var aufnahmeErkennung: Bool? {
+        guard art == .aufnahmeStart, case .wahrheit(let an)? = daten[DatenSchluessel.erkennung] else { return nil }
+        return an
+    }
+
+    /// Format 2: war „Ab hier“ gewählt (die Auswahl reicht bis zum Ende des Videos)? Ohne Angabe: nein.
+    public var aufnahmeAbHier: Bool {
+        guard art == .aufnahmeStart, case .wahrheit(let ja)? = daten[DatenSchluessel.abHier] else { return false }
+        return ja
+    }
 }
 
 // MARK: - Schreiben
 
 extension Ereignis {
     /// `aufnahme_start` mit dem Bereich, in dem die Aufnahme beginnt.
+    /// Mit `erkennung` (Schalter an/aus) und `abHier` (Format 2) nur, wenn sie angegeben sind; sonst bleibt das Ereignis wie vorher.
     public static func aufnahmeStart(id: Kennung = Kennung(), drehId: Kennung, regieId: Kennung, zeitMs: Int,
-                                     bereichId: Kennung) -> Ereignis {
-        Ereignis(id: id, drehId: drehId, geraetId: regieId, zeitMs: zeitMs, art: .aufnahmeStart, daten: [
-            DatenSchluessel.bereichId: .text(bereichId.text),
-        ])
+                                     bereichId: Kennung, erkennung: Bool? = nil, abHier: Bool? = nil) -> Ereignis {
+        var daten: [String: JSONWert] = [DatenSchluessel.bereichId: .text(bereichId.text)]
+        if let erkennung { daten[DatenSchluessel.erkennung] = .wahrheit(erkennung) }
+        if let abHier { daten[DatenSchluessel.abHier] = .wahrheit(abHier) }
+        return Ereignis(id: id, drehId: drehId, geraetId: regieId, zeitMs: zeitMs, art: .aufnahmeStart, daten: daten)
     }
 
     /// `takes_erkannt`: einmal am Ende jeder Aufnahme.
@@ -408,6 +462,17 @@ extension Ereignis {
             DatenSchluessel.bereichId: .text(bereichId.text),
         ])
     }
+
+    /// `grenze`: ein Tipp während der Aufnahme (Format 2).
+    public static func grenze(id: Kennung = Kennung(), drehId: Kennung, regieId: Kennung, zeitMs: Int, inhalt: Grenze) -> Ereignis {
+        Ereignis(id: id, drehId: drehId, geraetId: regieId, zeitMs: zeitMs, art: .grenze, daten: inhalt.daten)
+    }
+
+    /// `take_bewertet`: Empfehlung und/oder Bewertung des Nutzers für einen Take (Format 2).
+    public static func takeBewertet(id: Kennung = Kennung(), drehId: Kennung, regieId: Kennung, zeitMs: Int,
+                                    inhalt: TakeBewertet) -> Ereignis {
+        Ereignis(id: id, drehId: drehId, geraetId: regieId, zeitMs: zeitMs, art: .takeBewertet, daten: inhalt.daten)
+    }
 }
 
 // MARK: - Hilfen
@@ -429,21 +494,26 @@ extension JSONWert {
 // MARK: - Mängel (aufgerufen von `Ereignis.maengel`, Modell/Pruefen.swift)
 
 extension MaengelListe {
-    private mutating func kennungFeld(_ o: [String: JSONWert], _ schluessel: String, _ pfad: String, _ was: String) {
+    mutating func kennungFeld(_ o: [String: JSONWert], _ schluessel: String, _ pfad: String, _ was: String) {
         wenn(!(o[schluessel]?.textWert.map(Grenzen.istKennung) ?? false), pfad + "/" + schluessel, was + " fehlt.")
     }
 
-    private mutating func msFeld(_ o: [String: JSONWert], _ schluessel: String, _ pfad: String, _ was: String) {
+    mutating func msFeld(_ o: [String: JSONWert], _ schluessel: String, _ pfad: String, _ was: String) {
         wenn(o[schluessel]?.msWert == nil, pfad + "/" + schluessel, was + " fehlt oder liegt vor dem Start.")
     }
 
-    private mutating func prozentFeld(_ o: [String: JSONWert], _ schluessel: String, _ pfad: String, _ was: String) {
+    mutating func prozentFeld(_ o: [String: JSONWert], _ schluessel: String, _ pfad: String, _ was: String) {
         wenn(o[schluessel]?.prozentWert == nil, pfad + "/" + schluessel, was + " muss 0 bis 100 sein.")
     }
 
     /// `aufnahme_start`: der Bereich ist wahlweise, aber wenn er da ist, eine Kennung.
     mutating func aufnahmeStartDynamisch(_ d: [String: JSONWert]) {
         if d[DatenSchluessel.bereichId] != nil { kennungFeld(d, DatenSchluessel.bereichId, "daten", "Der Bereich") }
+        for (schluessel, was) in [(DatenSchluessel.erkennung, "Die Erkennung"), (DatenSchluessel.abHier, "„Ab hier“")] {
+            guard let wert = d[schluessel] else { continue }
+            if case .wahrheit(_) = wert { continue }
+            wenn(true, "daten/" + schluessel, was + " ist ja oder nein.")
+        }
     }
 
     /// `bester_take`: `take_id` und `bereich_id` nur zusammen.
@@ -470,8 +540,18 @@ extension MaengelListe {
             kennungFeld(o, DatenSchluessel.bereichId, pfad, "Der Bereich des Takes")
             msFeld(o, DatenSchluessel.vonMs, pfad, "Der Beginn des Takes")
             msFeld(o, DatenSchluessel.bisMs, pfad, "Das Ende des Takes")
-            prozentFeld(o, DatenSchluessel.abdeckung, pfad, "Die Abdeckung des Takes")
-            if case .wahrheit(_)? = o[DatenSchluessel.ganz] {} else { wenn(true, pfad + "/ganz", "Es fehlt, ob der Take ganz ist.") }
+            // Abdeckung und „ganz“ stehen zusammen oder gar nicht (bei Takes ohne Erkennung fehlen beide).
+            let hatAbdeckung = o[DatenSchluessel.abdeckung] != nil
+            let hatGanz = o[DatenSchluessel.ganz] != nil
+            wenn(hatAbdeckung != hatGanz, pfad, "Abdeckung und „ganz“ gehören zusammen.")
+            if hatAbdeckung { prozentFeld(o, DatenSchluessel.abdeckung, pfad, "Die Abdeckung des Takes") }
+            if hatGanz, case .wahrheit(_)? = o[DatenSchluessel.ganz] {} else if hatGanz {
+                wenn(true, pfad + "/ganz", "Es fehlt, ob der Take ganz ist.")
+            }
+            if let herkunft = o[DatenSchluessel.herkunft] {
+                wenn(herkunft.textWert.flatMap(TakeHerkunft.init(rawValue:)) == nil, pfad + "/herkunft",
+                     "Die Herkunft des Takes ist unbekannt (stimme, knopf oder hand).")
+            }
             let saetze = o[DatenSchluessel.saetze]?.listenWert
             wenn(saetze == nil, pfad + "/saetze", "Die Sätze des Takes fehlen.")
             for (j, rohSatz) in (saetze ?? []).enumerated() {

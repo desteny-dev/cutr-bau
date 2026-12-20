@@ -108,6 +108,12 @@ public enum SchnittKorrekturen {
             return "Übergang: " + (k.name ?? "")
         case .kritzelei:
             return "Kritzelei"
+        case .auslassen:
+            switch k.zustand {
+            case .vorschlag?: return "Stelle raus (Vorschlag)"
+            case .abgelehnt?: return "Stelle bleibt"
+            case .gilt?, nil: return "Stelle raus"
+            }
         }
     }
 
@@ -125,7 +131,7 @@ public enum SchnittKorrekturen {
 
     /// Die Korrekturen eines Teils (ohne zurückgenommene), zuerst angelegt zuerst, mit Klartext.
     public static func zeilen(teil: Kennung, in dokument: SchnittDokument, material: [Material] = []) -> [KorrekturZeile] {
-        let alle = dokument.wirksameKorrekturen.filter { $0.teilId == teil }
+        let alle = dokument.wirksameKorrekturen.filter { $0.teilId == teil && $0.art != .auslassen }
         return alle.enumerated().map { paar -> KorrekturZeile in
             let (i, k) = paar
             let spaeter = alle[(i + 1)...]
@@ -135,7 +141,7 @@ public enum SchnittKorrekturen {
                 ueberholt = spaeter.contains { $0.art == k.art }
             case .overlayText:
                 ueberholt = spaeter.contains { $0.art == .overlayText && $0.dazuId == k.dazuId }
-            case .bRoll, .sound, .effekt, .kritzelei:
+            case .bRoll, .sound, .effekt, .kritzelei, .auslassen:
                 ueberholt = false
             }
             return KorrekturZeile(korrektur: k, text: klartext(k, material: material), gilt: !ueberholt)

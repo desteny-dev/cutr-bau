@@ -9,9 +9,7 @@ extension AppZustand {
     /// Zahlen vom Server gibt es in der App noch nicht: Auf dem iPhone kennt die Seite nur die Aufrufe des ganzen Videos,
     /// alles andere steht als „–“. In Bildern, Tests und der Vorführung (`mitBeispielZahlen`) kommen erfundene Zahlen dazu.
     func videoSeiteInhalt(von video: Video) -> VideoSeiteInhalt {
-        let eintrag = bestand[video.id]
-            ?? VideoBestand(
-                video: video, stand: stand(von: video), bildStand: bildStand(von: video), teileMitBrauchbaremTake: [])
+        let eintrag = videoSeiteBestand(von: video)
         let formatName = formate.first { $0.id == video.formatId }?.name ?? Formate.nameEinzeln
         let kanal = daten.kanaele.first { $0.id == video.kanalId }
         let aufrufe = daten.videoAufrufe[video.id]
@@ -30,6 +28,19 @@ extension AppZustand {
             heute: heute,
             jetzt: jetzt,
             postblaetter: daten.postblaetter)
+    }
+
+    /// Auftrag D10: die Plan-Seite eines Videos (Kern: `PlanSeite.bauen`); nil ohne Plan oder ohne Szenen.
+    func planSeite(von video: Video) -> PlanSeite? {
+        let kanal = daten.kanaele.first { $0.id == video.kanalId }
+        return PlanSeite.bauen(plan: plan(von: video), bestand: videoSeiteBestand(von: video), tempo: kanal?.tempoWoerterProMinute)
+    }
+
+    /// Der Eintrag des Videos im Bestand; fehlt er (z. B. gerade angelegt), ein Eintrag ohne brauchbare Takes.
+    private func videoSeiteBestand(von video: Video) -> VideoBestand {
+        bestand[video.id]
+            ?? VideoBestand(
+                video: video, stand: stand(von: video), bildStand: bildStand(von: video), teileMitBrauchbaremTake: [])
     }
 }
 

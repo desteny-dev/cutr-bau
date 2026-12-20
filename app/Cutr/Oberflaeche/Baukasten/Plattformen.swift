@@ -24,7 +24,7 @@ struct PlattformZeichen: View {
     var body: some View {
         ZStack {
             ZeichenLinien(art: art)
-                .stroke(farbe, style: StrokeStyle(lineWidth: groesse * ZeichenLinien.dicke, lineCap: .round, lineJoin: .round))
+                .stroke(farbe, style: StrokeStyle(lineWidth: groesse * Mass.plattformStrich, lineCap: .round, lineJoin: .round))
             ZeichenFlaechen(art: art)
                 .fill(farbe)
         }
@@ -55,12 +55,10 @@ struct PlattformReihe: View {
     }
 }
 
-/// Die Linien eines Zeichens (in Anteilen der Breite 0 … 1; y nach unten).
+/// Die Linien eines Zeichens (in Anteilen der Breite 0 … 1; y nach unten). Alle Zeichen haben dieselbe Linienstärke
+/// (`Mass.plattformStrich`, Anteil der Größe) und füllen dasselbe Feld.
 private struct ZeichenLinien: Shape {
     let art: PlattformArt
-
-    /// Linienstärke als Anteil der Größe.
-    static let dicke: CGFloat = 0.09
 
     func path(in rect: CGRect) -> Path {
         let b = rect.width
@@ -81,18 +79,23 @@ private struct ZeichenLinien: Shape {
             pfad.addRoundedRect(in: kasten(0.08, 0.08, 0.84, 0.84), cornerSize: ecke(0.26), style: .continuous)
             pfad.addEllipse(in: kasten(0.30, 0.30, 0.40, 0.40))
         case .tiktok:
-            pfad.move(to: p(0.58, 0.10))
+            // D10: eine Note in einem Zug: der Bogen oben rechts, der Hals, unten der runde Kopf, der am Hals hängt
+            // (bis D9 lag der Kopf lose daneben und las sich als Kreis mit Strich).
+            pfad.move(to: p(0.84, 0.36))
+            pfad.addCurve(to: p(0.58, 0.08), control1: p(0.68, 0.36), control2: p(0.58, 0.24))
             pfad.addLine(to: p(0.58, 0.68))
-            pfad.move(to: p(0.58, 0.10))
-            pfad.addCurve(to: p(0.84, 0.34), control1: p(0.60, 0.26), control2: p(0.70, 0.34))
-            pfad.addEllipse(in: kasten(0.24, 0.54, 0.34, 0.34))
+            pfad.addArc(
+                center: p(0.40, 0.68), radius: 0.18 * b, startAngle: .degrees(0), endAngle: .degrees(359.9), clockwise: false)
         case .pinterest:
+            // D10: ein „P“ im Kreis, dessen Hals schräg bis an den Kreis hinunterläuft wie eine Nadel; der Bauch ist rund und
+            // schließt an den Hals an (bis D9 ein steifes, kleines „P“, das sich wie ein „D“ las).
             pfad.addEllipse(in: kasten(0.07, 0.07, 0.86, 0.86))
-            pfad.move(to: p(0.42, 0.80))
-            pfad.addLine(to: p(0.42, 0.25))
-            pfad.addLine(to: p(0.50, 0.25))
-            pfad.addCurve(to: p(0.50, 0.55), control1: p(0.70, 0.25), control2: p(0.70, 0.55))
-            pfad.addLine(to: p(0.42, 0.55))
+            pfad.move(to: p(0.40, 0.28))
+            pfad.addLine(to: p(0.33, 0.88))
+            // Der Bauch beginnt oben am Hals (Punkt bei 215° auf dem Bogen) und endet unten wieder an ihm.
+            pfad.move(to: p(0.374, 0.321))
+            pfad.addArc(
+                center: p(0.53, 0.43), radius: 0.19 * b, startAngle: .degrees(215), endAngle: .degrees(150), clockwise: false)
         case .facebook:
             pfad.addEllipse(in: kasten(0.07, 0.07, 0.86, 0.86))
             pfad.move(to: p(0.56, 0.92))
@@ -182,14 +185,13 @@ struct PlattformWahlOption<Wert: Hashable>: Identifiable {
 /// Wahl der Plattform (Version 8, Auftrag D8, Punkt 1): ein Umschalter mit einem Feld je Wahl (Gesamt + die Plattformen, bis zu fünf),
 /// kein Haufen einzelner Knöpfe. Die Rinne ist so hoch wie die Kanal-Pille und der Profil-Kreis im Kopf (`Mass.tippMin`); die Zeichen
 /// sind größer als vorher (`Mass.segmentZeichen`). D9: Das gewählte Feld füllt sein Feld bis an den äußeren Rand, rundum gleicher
-/// Innenabstand (Fassung A: Pille, Fassung B: höhere Box, `SegmentFassung`; Jonathan wählt); es gleitet beim Wählen zum neuen Feld (Bewegung `wechsel`, Haptik `auswahl`). Keine
+/// Innenabstand; D10: die Pille (Fassung A) gilt. Es gleitet beim Wählen zum neuen Feld (Bewegung `wechsel`, Haptik `auswahl`). Keine
 /// Buchstaben, keine Wörter; der Name steht als Vorlese-Text dabei. Die Felder teilen die Breite gleich, nichts ändert die Breite
 /// beim Wählen.
 struct PlattformSegment<Wert: Hashable>: View {
     let optionen: [PlattformWahlOption<Wert>]
     let gewaehlt: Wert
     let waehle: (Wert) -> Void
-    @Environment(\.segmentFassung) private var fassung
     @Namespace private var raum
 
     var body: some View {
@@ -204,20 +206,14 @@ struct PlattformSegment<Wert: Hashable>: View {
         .dynamicTypeSize(...Werte.groessteSchriftLeiste)
     }
 
-    /// Außen: A eine Kapsel, B eine Box mit runden Ecken.
+    /// Außen eine Kapsel (so hoch wie die Tippfläche).
     private var aussenForm: RoundedRectangle {
-        switch fassung {
-        case .a: return RoundedRectangle(cornerRadius: fassung.hoehe / 2, style: .continuous)
-        case .b: return RoundedRectangle(cornerRadius: Mass.segmentBoxRadius, style: .continuous)
-        }
+        RoundedRectangle(cornerRadius: Mass.tippMin / 2, style: .continuous)
     }
 
     /// Die Auswahl füllt ihr Feld bis an den Rand; ihr Eckradius ist der äußere minus Innenabstand (D9), so laufen die Ecken gleich.
     private var auswahlRadius: CGFloat {
-        switch fassung {
-        case .a: return fassung.hoehe / 2 - Abstand.klein
-        case .b: return Mass.segmentBoxRadius - Abstand.klein
-        }
+        Mass.tippMin / 2 - Abstand.klein
     }
 
     private func feld(_ option: PlattformWahlOption<Wert>) -> some View {
@@ -228,14 +224,14 @@ struct PlattformSegment<Wert: Hashable>: View {
         }) {
             Group {
                 if let art = option.art {
-                    PlattformZeichen(art: art, groesse: fassung.zeichen, farbe: farbe)
+                    PlattformZeichen(art: art, groesse: Mass.segmentZeichen, farbe: farbe)
                 } else {
                     Image(systemName: "square.grid.2x2")
-                        .font(.system(size: fassung.zeichen, weight: .semibold))
+                        .font(.system(size: Mass.segmentZeichen, weight: .semibold))
                         .foregroundStyle(farbe)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: fassung.hoehe - 2 * Abstand.klein)
+            .frame(maxWidth: .infinity, minHeight: Mass.tippMin - 2 * Abstand.klein)
             .background {
                 if istGewaehlt {
                     RoundedRectangle(cornerRadius: auswahlRadius, style: .continuous)
@@ -251,50 +247,11 @@ struct PlattformSegment<Wert: Hashable>: View {
     }
 }
 
-/// Zwei Fassungen der Plattform-Wahl (Auftrag D9, Jonathan wählt im Katalog: `dashboard_segment_a`, `_b`).
-/// A: Kapsel wie bisher, die Auswahl füllt ihr Feld bis an den Rand. B: etwas höher, eine Box mit runden Ecken, größere Zeichen.
-enum SegmentFassung: Sendable {
-    case a
-    case b
-
-    /// Höhe der ganzen Wahl.
-    var hoehe: CGFloat {
-        switch self {
-        case .a: return Mass.tippMin
-        case .b: return Mass.segmentBoxHoehe
-        }
-    }
-
-    /// Größe der Zeichen.
-    var zeichen: CGFloat {
-        switch self {
-        case .a: return Mass.segmentZeichen
-        case .b: return Mass.segmentZeichenGross
-        }
-    }
-}
-
-private struct SegmentFassungSchluessel: EnvironmentKey {
-    static let defaultValue: SegmentFassung = .a
-}
-
-extension EnvironmentValues {
-    /// Welche Fassung der Plattform-Wahl gezeichnet wird; Standard A.
-    var segmentFassung: SegmentFassung {
-        get { self[SegmentFassungSchluessel.self] }
-        set { self[SegmentFassungSchluessel.self] = newValue }
-    }
-}
-
 extension Mass {
     /// Zeichen in der Wahl der Plattform (größer als `plattformZeichen`).
     static let segmentZeichen: CGFloat = 26
-    /// Zeichen in Fassung B der Wahl (die Box ist höher, die Zeichen wachsen mit).
-    static let segmentZeichenGross: CGFloat = 30
-    /// Höhe der Wahl in Fassung B (mehr Box als Pille).
-    static let segmentBoxHoehe: CGFloat = 56
-    /// Äußerer Eckradius in Fassung B; die Auswahl hat ihn minus Innenabstand (= `Radius.kachelBild`).
-    static let segmentBoxRadius: CGFloat = Radius.kachelBild + Abstand.klein
+    /// Linienstärke der Plattform-Zeichen als Anteil ihrer Größe (gleich für alle Zeichen, D10).
+    static let plattformStrich: CGFloat = 0.09
 }
 
 /// Filter der Zahlen auf dem Dashboard und der Seite Verlauf: „Gesamt“ und die verbundenen Plattformen als Umschalter (`PlattformSegment`).

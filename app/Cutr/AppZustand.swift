@@ -107,6 +107,8 @@ final class AppZustand {
     private(set) var rhythmusKalender = false
     /// Der Zeitraum der Kalender-Ansicht; nil = der Zeitraum, den der Kern aus dem Rhythmus wählt (`RhythmusAnsicht.passend`).
     private(set) var rhythmusZeitraumWahl: KalenderAnsicht?
+    /// Auftrag D10: Der Rhythmus der Ansicht „Heute“ als Woche oder Monat; nil = der Vorschlag des Kerns (`RhythmusZeitraum.vorschlag`).
+    private(set) var rhythmusTaktWahl: Zeitraum?
     /// Welches Blatt zum Anlegen offen ist (Kanal, Format, Video); nil = keins. Die Blätter hängen am Gerüst.
     var anlegeBlatt: AnlegeBlatt?
     /// Das zuletzt angelegte Video: Das Gerüst öffnet seine Seite und setzt den Wert zurück.
@@ -300,6 +302,8 @@ final class AppZustand {
     func waehle(drehTag tag: Kalendertag?) { drehTag = tag }
     func waehle(rhythmusKalender kalender: Bool) { rhythmusKalender = kalender }
     func waehle(rhythmusZeitraum zeitraum: KalenderAnsicht?) { rhythmusZeitraumWahl = zeitraum }
+    /// Woche oder Monat im Rhythmus „Heute“ (D10); nil = zurück zum Vorschlag.
+    func waehle(rhythmusTakt zeitraum: Zeitraum?) { rhythmusTaktWahl = zeitraum }
 
     /// Die Zeitleiste der Seite Verlauf für die gewählte Plattform und den gewählten Zeitraum (alle Rechnungen im Kern).
     var verlauf: ZahlenVerlauf {
@@ -420,9 +424,9 @@ final class AppZustand {
 
     // MARK: - Neues Video
 
-    /// Die Plätze der Format-Auswahl für ein neues Video: alle Formate des Kanals, dahinter „Einzeln“ (nil).
-    var neuesVideoPlaetze: [(name: String, formatId: Kennung?)] {
-        formate.map { (name: $0.name, formatId: Optional($0.id)) } + [(name: Formate.nameEinzeln, formatId: nil)]
+    /// Die Felder im Blatt „Neues Video“ (D10): die Formate des Kanals, „Ohne Format“ und „Neues Format“ (Kern: `NeuesVideoFeld`).
+    var neuesVideoFelder: [NeuesVideoFeld] {
+        NeuesVideoFeld.felder(formate: formate)
     }
 
     // MARK: - Dashboard

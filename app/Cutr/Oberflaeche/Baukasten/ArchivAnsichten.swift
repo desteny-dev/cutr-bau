@@ -89,7 +89,7 @@ struct ArchivKachelAnsicht: View {
                     .multilineTextAlignment(.leading)
                 if !eintrag.angabenText.isEmpty {
                     HStack(spacing: Abstand.mittel) {
-                        if eintrag.art == .videos { BildformatZeichen(bildformat: eintrag.bildformat) }
+                        if eintrag.zeigtBildformat { BildformatZeichen(bildformat: eintrag.bildformat) }
                         Nebentext(eintrag.angabenText)
                     }
                 }
@@ -135,7 +135,7 @@ struct ArchivZeileAnsicht: View {
             unten: {
                 let angaben = [eintrag.angabenText, eintrag.bildStand?.wort ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
                 HStack(spacing: Abstand.mittel) {
-                    if eintrag.art == .videos { BildformatZeichen(bildformat: eintrag.bildformat) }
+                    if eintrag.zeigtBildformat { BildformatZeichen(bildformat: eintrag.bildformat) }
                     if !angaben.isEmpty { Nebentext(angaben) }
                 }
             },
@@ -159,9 +159,10 @@ struct ArchivZeileAnsicht: View {
     }
 }
 
-/// Ein Ordner im 2er-Raster der Ordner-Ansicht (D8): das Zeichen eines Ordners (bei Videos in der Farbe des Formats), der Name,
-/// wie viel darin liegt und bei Videos das Zeichen für das Bildformat des Formats. Name, Anzahl und Bildformat kommen aus dem Kern
-/// (`ArchivOrdnerKachel`); die Kachel rechnet nichts. Antippen öffnet den Ordner.
+/// Ein Ordner im 2er-Raster der Ordner-Ansicht (D8): das Zeichen eines Ordners (bei Videos in der Farbe des Formats), der Name
+/// und wie viel darin liegt. Das Zeichen Hochkant/Quer steht nur am einzelnen Video, nicht am Ordner (D10,
+/// `ArchivEintrag.zeigtBildformat`). Name und Anzahl kommen aus dem Kern (`ArchivOrdnerKachel`); die Kachel rechnet nichts.
+/// Antippen öffnet den Ordner.
 struct ArchivOrdnerAnsicht: View {
     let kachel: ArchivOrdnerKachel
     /// Die Farbe des Formats; nil bei Clips und Sounds (dort ist das Zeichen ruhig grau).
@@ -171,14 +172,7 @@ struct ArchivOrdnerAnsicht: View {
     var body: some View {
         Taste(haptik: .leicht, aktion: oeffne) {
             VStack(alignment: .leading, spacing: Abstand.mittel) {
-                HStack(alignment: .top) {
-                    Image(systemName: "folder.fill")
-                        .font(.system(size: Mass.ordnerSymbol, weight: .semibold))
-                        .foregroundStyle(farbe?.wert ?? Farbe.nebentext.wert)
-                        .accessibilityHidden(true)
-                    Spacer(minLength: Abstand.mittel)
-                    if let bildformat = kachel.bildformat { BildformatZeichen(bildformat: bildformat) }
-                }
+                OrdnerZeichen(farbe: farbe)
                 Text(kachel.name)
                     .font(Schrift.zeilenTitel.font)
                     .foregroundStyle(Farbe.text.wert)
@@ -194,6 +188,44 @@ struct ArchivOrdnerAnsicht: View {
         .accessibilityLabel(kachel.name + ", " + kachel.anzahlText)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(Bedienkennung.archivOrdner(kachel.id))
+    }
+}
+
+/// Ein Ordner als Zeile (Darstellung Liste, D10): vorne das Zeichen des Ordners, der Name, darunter wie viel darin liegt, hinten
+/// der Pfeil. Gleiche Kennung und gleicher Satz für VoiceOver wie die Kachel; Antippen öffnet den Ordner.
+struct ArchivOrdnerZeile: View {
+    let kachel: ArchivOrdnerKachel
+    /// Die Farbe des Formats; nil bei Clips und Sounds.
+    let farbe: FormatFarbe?
+    let oeffne: () -> Void
+
+    var body: some View {
+        Taste(haptik: .leicht, stil: .zeile, aktion: oeffne) {
+            Zeile(
+                kachel.name,
+                vorne: {
+                    OrdnerZeichen(farbe: farbe)
+                        .frame(width: Mass.bildPlatz.width, height: Mass.bildPlatz.height)
+                },
+                unten: { Nebentext(kachel.anzahlText) },
+                hinten: { ZeilenPfeil() })
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(kachel.name + ", " + kachel.anzahlText)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier(Bedienkennung.archivOrdner(kachel.id))
+    }
+}
+
+/// Das Zeichen eines Ordners: bei Videos in der Farbe des Formats, sonst ruhig grau.
+private struct OrdnerZeichen: View {
+    let farbe: FormatFarbe?
+
+    var body: some View {
+        Image(systemName: "folder.fill")
+            .font(.system(size: Mass.ordnerSymbol, weight: .semibold))
+            .foregroundStyle(farbe?.wert ?? Farbe.nebentext.wert)
+            .accessibilityHidden(true)
     }
 }
 
@@ -254,47 +286,16 @@ struct Suchleiste: View {
     }
 }
 
-/// Der zurückhaltende Ort-Filter im Kopf der Clips (D9): ein ruhiger Chip mit Ort-Zeichen, Namen („Alle Orte“ oder der Ort) und
-/// Pfeil. Ist ein Ort gewählt, trägt er die Akzent-Fläche wie ein gewählter Chip. Antippen klappt die Liste der Orte auf und zu.
-struct ArchivOrtKnopf: View {
-    let text: String
-    let gewaehlt: Bool
-    let offen: Bool
-    let aktion: () -> Void
-
-    var body: some View {
-        Taste(haptik: .auswahl, aktion: { Bewegung.mit(.wechsel) { aktion() } }) {
-            HStack(spacing: Abstand.klein) {
-                Image(systemName: "mappin.and.ellipse")
-                    .accessibilityHidden(true)
-                Text(text)
-                    .lineLimit(1)
-                Image(systemName: offen ? "chevron.up" : "chevron.down")
-                    .accessibilityHidden(true)
-            }
-            .font(Schrift.chip.font)
-            .foregroundStyle(gewaehlt ? Farbe.aufAkzent.wert : Farbe.text.wert)
-            .padding(.horizontal, Abstand.normal)
-            .frame(minHeight: Mass.chipHoehe)
-            .background(gewaehlt ? Farbe.akzent.wert : Farbe.fuellung.wert, in: Capsule())
-            .frame(minHeight: Mass.tippMin)
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel("Ort: " + text)
-        .accessibilityValue(offen ? "aufgeklappt" : "zugeklappt")
-        .accessibilityIdentifier(Bedienkennung.archivOrtKnopf)
-    }
-}
-
-/// Die kleine Liste des Ort-Filters (D9): „Alle Orte“ und jeder Ort mit seiner Zahl, der gewählte mit Haken. Antippen wählt und
-/// schließt. Die Orte und ihre Zahl kommen aus dem Kern (`Archiv.orte`).
+/// Die Liste des Ort-Filters (D9; D10 im Pop-up aus der Pille `PopupPille`): „Alle Orte“ und jeder Ort mit seiner Zahl, der
+/// gewählte mit Haken. Antippen wählt und schließt. Die Karte stellt das Pop-up; hier stehen nur die Zeilen. Die Orte und ihre
+/// Zahl kommen aus dem Kern (`Archiv.orte`).
 struct ArchivOrtListe: View {
     let orte: [ArchivFilterWert]
     let gewaehlt: String?
     let waehle: (String?) -> Void
 
     var body: some View {
-        Karte {
+        VStack(alignment: .leading, spacing: 0) {
             zeile(Archiv.alleOrte, anzahl: nil, wert: nil)
             ForEach(orte, id: \.name) { ort in
                 zeile(ort.name, anzahl: ort.anzahl, wert: ort.name)
@@ -304,7 +305,7 @@ struct ArchivOrtListe: View {
 
     private func zeile(_ titel: String, anzahl: Int?, wert: String?) -> some View {
         let istGewaehlt = gewaehlt == wert
-        return Taste(haptik: .auswahl, stil: .zeile, aktion: { Bewegung.mit(.wechsel) { waehle(wert) } }) {
+        return Taste(haptik: .auswahl, stil: .zeile, aktion: { waehle(wert) }) {
             Zeile(
                 titel,
                 hinten: {

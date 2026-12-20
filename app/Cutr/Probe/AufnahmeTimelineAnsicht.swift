@@ -35,14 +35,16 @@ private struct AufnahmeAusschnitt: Equatable {
 /// Ein Tipp auf den Bereich macht ihn groß (das tut die Seite).
 struct AufnahmeStellenKlein: View {
     let timeline: AufnahmeStellenTimeline
+    /// Die drei Bereich-Pillen und der Take (D10, Kern `AufnahmeKopf`).
+    let kopf: AufnahmeKopf
     @State private var breite: CGFloat = 300
 
     var body: some View {
         VStack(alignment: .leading, spacing: Abstand.mittel) {
-            // Der Kopf der Timeline (D9) und rechts die Zeit, in einer Zeile: Der kleine Bereich wird nicht höher.
-            HStack(alignment: .firstTextBaseline, spacing: Abstand.mittel) {
-                AufnahmeTimelineKopf(timeline: timeline)
-                Spacer(minLength: Abstand.mittel)
+            // Der Kopf der Timeline (D10: drei Bereich-Pillen) und rechts die Zeit, in einer Zeile: Der kleine Bereich wird nicht höher.
+            HStack(alignment: .center, spacing: Abstand.mittel) {
+                AufnahmeKopfPillen(kopf: kopf)
+                Spacer(minLength: Abstand.klein)
                 Text("\(timeline.zeigerText) / \(timeline.gesamtText)")
                     .font(Schrift.beschriftung.font.monospacedDigit())
                     .foregroundStyle(Farbe.text.wert)
@@ -66,7 +68,8 @@ struct AufnahmeStellenKlein: View {
             .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { breite = $0 })
         }
         .padding(Abstand.normal)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        // D10: Das Glas füllt den ganzen Bereich bis zum Griff – kein leerer Streifen zwischen Timeline und Text.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Radius.karte, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Bedienkennung.aufnahme("timeline"))
@@ -90,22 +93,75 @@ struct AufnahmeStellenKlein: View {
 
 // MARK: - Kopf
 
-/// Der Kopf der Timeline (D9): „Kapitel 1 · Szene 2 · Abschnitt 1 · Take 3“ fett, auf einer Kapsel in der Farbe der Stelle am Zeiger
-/// (die Füllung der Pillen, `KapitelFarbe.fuellung`, darauf Text in der Textfarbe ≥ 4,5 : 1). Er steht unter dem Video, oben in der
-/// Timeline; ohne Plan (die Probe) über dem Text, dann in der neutralen Füllung. Text und Ton kommen vom Kern.
+/// Der Kopf der Timeline (D10): drei Bereich-Pillen nebeneinander – Kapitel, Szene, Abschnitt (der Abschnitt nur, wenn es ihn gibt) –
+/// als Farbfamilie des Kapitels, dahinter der Take klein und grau. Wie jede Pille gefüllt ist (Anteil der Farbe, Rand, Punkt,
+/// kräftig), steht im Kern (`AufnahmeKopf`, `EbenenFarbe`); Text in der Textfarbe liegt auf jeder Stufe ≥ 4,5 : 1.
+struct AufnahmeKopfPillen: View {
+    let kopf: AufnahmeKopf
+
+    var body: some View {
+        if !kopf.pillen.isEmpty {
+            HStack(spacing: Abstand.klein) {
+                ForEach(Array(kopf.pillen.enumerated()), id: \.offset) { _, pille in
+                    AufnahmeBereichPille(pille: pille)
+                        .layoutPriority(pille.ebene == .kapitel ? 2 : 1)
+                }
+                if let take = kopf.takeText {
+                    Text(take)
+                        .font(Schrift.nebentext.font)
+                        .foregroundStyle(Farbe.nebentext.wert)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.leading, Abstand.winzig)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(kopf.vorlesen)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier(Bedienkennung.aufnahme("timeline_kopf"))
+        }
+    }
+}
+
+/// Eine Bereich-Pille: Füllung = Farbe des Kapitels mit dem Anteil der Ebene, wahlweise Rand in der Farbe oder ein Farbpunkt vor dem
+/// Namen (Fassung „Klar“); das Kapitel steht kräftig.
+struct AufnahmeBereichPille: View {
+    let pille: AufnahmeKopfPille
+
+    private var schrift: Schrift { pille.stil.kraeftig ? .chip : .beschriftung }
+
+    var body: some View {
+        HStack(spacing: Abstand.klein) {
+            if pille.stil.punkt {
+                Circle()
+                    .fill(KapitelFarbe.wert(pille.farbe))
+                    .frame(width: Mass.stelleDuenn, height: Mass.stelleDuenn)
+                    .accessibilityHidden(true)
+            }
+            Text(pille.name)
+                .font(schrift.font)
+                .foregroundStyle(Farbe.text.wert)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(.horizontal, Abstand.normal)
+        .padding(.vertical, Abstand.klein)
+        .background {
+            if pille.stil.fuellProzent > 0 {
+                Capsule().fill(KapitelFarbe.fuellung(pille.farbe, prozent: pille.stil.fuellProzent))
+            }
+        }
+        .overlay {
+            if pille.stil.randInFarbe {
+                Capsule().strokeBorder(KapitelFarbe.wert(pille.farbe), lineWidth: Mass.auswahlRahmen)
+            }
+        }
+    }
+}
+
+/// Der Kopf über dem Text, wenn es keinen Plan gibt (die Probe): der Text des Kerns auf der neutralen Füllung.
 struct AufnahmeTimelineKopf: View {
     let text: String
-    /// Der Ton der Stelle (`AufnahmeStellenTimeline.kopfFarbe`); nil = neutrale Füllung.
-    let ton: Int?
-
-    init(text: String, ton: Int?) {
-        self.text = text
-        self.ton = ton
-    }
-
-    init(timeline: AufnahmeStellenTimeline) {
-        self.init(text: timeline.kopf, ton: timeline.kopfFarbe)
-    }
 
     var body: some View {
         if !text.isEmpty {
@@ -116,15 +172,10 @@ struct AufnahmeTimelineKopf: View {
                 .minimumScaleFactor(0.6)
                 .padding(.horizontal, Abstand.normal)
                 .padding(.vertical, Abstand.winzig)
-                .background(fuellung, in: Capsule())
+                .background(Farbe.fuellung.wert, in: Capsule())
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier(Bedienkennung.aufnahme("timeline_kopf"))
         }
-    }
-
-    private var fuellung: Color {
-        if let ton { return KapitelFarbe.fuellung(ton) }
-        return Farbe.fuellung.wert
     }
 }
 
@@ -133,6 +184,8 @@ struct AufnahmeTimelineKopf: View {
 /// Die große Timeline: große Pillen mit Namen; der Zeiger lässt sich ziehen; Zoom 1×, 2×, 4×.
 struct AufnahmeStellenGross: View {
     let timeline: AufnahmeStellenTimeline
+    /// Die drei Bereich-Pillen und der Take (D10, Kern `AufnahmeKopf`).
+    let kopf: AufnahmeKopf
     let zoom: Int
     /// Die Stelle wurde angetippt (der Zeiger springt an ihren Anfang).
     let stelleTipp: (AufnahmeStelle) -> Void
@@ -145,8 +198,8 @@ struct AufnahmeStellenGross: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Abstand.mittel) {
-            // Der Kopf der Timeline (D9): über Zeit und Zoom.
-            AufnahmeTimelineKopf(timeline: timeline)
+            // Der Kopf der Timeline (D10: drei Bereich-Pillen): über Zeit und Zoom.
+            AufnahmeKopfPillen(kopf: kopf)
             HStack(spacing: Abstand.mittel) {
                 Text("\(timeline.zeigerText) / \(timeline.gesamtText)")
                     .font(Schrift.beschriftung.font.monospacedDigit())
@@ -211,7 +264,7 @@ struct AufnahmeStellenGross: View {
         .frame(height: Mass.tippMin)
     }
 
-    /// Eine Pille: Füllung = Farbe des Kapitels, Rand = Stand, weißer Rand = aktiv. Ein festgehaltener Take trägt ein Schloss
+    /// Eine Pille: Füllung = Farbe des Kapitels in der Stufe der Ebene (D10, Farbfamilie), Rand = Stand, weißer Rand = aktiv. Ein festgehaltener Take trägt ein Schloss
     /// (Szene und Abschnitte); eine Szene mit mehr Zeit trägt „+0:05“.
     private func pille(_ stelle: AufnahmeStelle) -> some View {
         let form = RoundedRectangle(cornerRadius: Radius.plakette, style: .continuous)
@@ -236,7 +289,7 @@ struct AufnahmeStellenGross: View {
             }
             .padding(.horizontal, Abstand.mittel)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(KapitelFarbe.fuellung(stelle.knoten.farbe), in: form)
+            .background(KapitelFarbe.fuellung(stelle.knoten.farbe, ebene: stelle.ebene), in: form)
             .overlay {
                 form.strokeBorder(
                     stelle.aktiv ? Farbe.text.wert : stelle.stand.randFarbe,

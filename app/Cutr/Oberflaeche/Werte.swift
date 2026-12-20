@@ -506,7 +506,7 @@ enum Mass {
     static let duennerRand: CGFloat = 1
 
     /// Unschärfe (Radius) dessen, was unter einer Überlagerung liegt (Blatt, Pop-up, aufklappende Liste).
-    static let ueberlagerungUnscharf: CGFloat = 4
+    static let ueberlagerungUnscharf: CGFloat = 6
 
     /// Höhe des nachgezeichneten Blatts im Katalog-Bild `baukasten_blatt_*`.
     static let blattMuster: CGFloat = 300
@@ -570,6 +570,17 @@ enum Werte {
             for grund in [Farbe.hintergrund, Farbe.karte] {
                 paare.append(TextPaar(
                     name: "Stand \(farbe.rawValue) auf \(grund.rawValue)", text: farbe.ui, grund: farbe.flaeche(auf: grund.ui)))
+            }
+        }
+        // D10: Text auf den Füllungen der Ebenen (Kopf der Aufnahme, Pillen der Timeline): jede Stufe aus dem Kern, jeder Ton.
+        let stufen = Set(EbenenFarbe.familieProzent + [EbenenFarbe.klarKapitelProzent]).sorted()
+        for prozent in stufen {
+            for ton in KapitelFarbe.alleToene {
+                for grund in [Farbe.hintergrund, Farbe.karte] {
+                    paare.append(TextPaar(
+                        name: "Ebene \(prozent) % \(KapitelFarbe.farbe(ton).rawValue) auf \(grund.rawValue)", text: Farbe.text.ui,
+                        grund: KapitelFarbe.fuellung(ton, prozent: prozent, auf: grund.ui)))
+                }
             }
         }
         return paare

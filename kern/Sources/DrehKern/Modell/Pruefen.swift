@@ -244,6 +244,10 @@ extension Ereignis {
             m.pruefenGeloestMaengel(daten)
         case .takeKamera:
             m.takeKameraMaengel(daten)
+        case .grenze:
+            m.grenzeMaengel(daten)
+        case .takeBewertet:
+            m.takeBewertetMaengel(daten)
         default:
             break
         }

@@ -108,6 +108,13 @@ enum Bedienkennung {
     /// Ein Platz in den Schaltern „Weg“ und „Schrift“ der Probe.
     static func probeWegPlatz(_ roh: String) -> String { "probe_weg_" + roh }
     static func probeSchriftPlatz(_ stufe: Int) -> String { "probe_schrift_\(stufe)" }
+    /// Auswahl der Sprache und der Art des Durchgangs (E02) und ihre Plätze (Rohwerte: „de“, „en“; „ablesen“, „frei“, „lang“).
+    static let probeSprache = "probe_sprache"
+    static let probeArt = "probe_art"
+    static func probeSprachePlatz(_ roh: String) -> String { "probe_sprache_" + roh }
+    static func probeArtPlatz(_ roh: String) -> String { "probe_art_" + roh }
+    /// Die drei Schritte der Anleitung vor dem Start.
+    static func probeAnleitungSchritt(_ nummer: Int) -> String { "probe_anleitung_\(nummer)" }
     static let probeText = "probe_text"
     static let probeStartStopp = "probe_start_stopp"
     static let probeNochmal = "probe_nochmal"
@@ -171,4 +178,26 @@ enum Bedienkennung {
     static func archivOrtWert(_ name: String?) -> String { "archiv_ort_" + (name ?? "alle") }
     /// Das ✕ in der Suchleiste (Suche leeren).
     static let archivSucheLeeren = "archiv_suche_leeren"
+
+    // MARK: Design-Runde 10 (Auftrag D10)
+
+    /// Die Plan-Seite (Kapitel → Szene → Abschnitt) und die Seite „Plan erstellen“; die Stelle schreibt die Seite selbst.
+    static func planSeite(_ stelle: String) -> String { "plan_seite_" + stelle }
+    static func planErstellen(_ stelle: String) -> String { "plan_erstellen_" + stelle }
+    /// Der Platzhalter „Schneiden“ (D11).
+    static func schneiden(_ stelle: String) -> String { "schneiden_" + stelle }
+    /// Ein Feld im Blatt „Neues Video“; `teil` ist `NeuesVideoFeld.kennungTeil`.
+    static func neuesVideoFeld(_ teil: String) -> String { "neues_video_feld_" + teil }
+    /// Der Umschalter Liste/Kacheln ganz oben im Archiv (gilt für Videos, Clips und Sounds).
+    static let archivDarstellung = "archiv_darstellung"
+    /// Der Umschalter Woche/Monat in der Rhythmus-Box; `roh` ist `Zeitraum.rawValue`.
+    static func rhythmusZeitraum(_ roh: String) -> String { "rhythmus_zeitraum_" + roh }
+    /// Ein Teil des Menüs „Weitere Optionen“ der Aufnahme; `roh` ist `AufnahmeMenueTeil.rawValue`.
+    static func aufnahmeMenue(_ roh: String) -> String { "aufnahme_menue_" + roh }
+    /// Ein Ziehgriff zwischen den Bereichen der Aufnahme; `roh` ist `AufnahmeGriff.rawValue`.
+    static func aufnahmeGriff(_ roh: String) -> String { "aufnahme_griff_" + roh }
+    /// Die Fläche, auf der die vier Tabs nebeneinander liegen (Wischen wechselt den Tab).
+    static let tabSeiten = "tab_seiten"
+    /// Die Pille, die zum Pop-up wächst, und das Pop-up selbst; `ort` = „archiv_ort“ …
+    static func popupPille(_ ort: String) -> String { "popup_pille_" + ort }
 }

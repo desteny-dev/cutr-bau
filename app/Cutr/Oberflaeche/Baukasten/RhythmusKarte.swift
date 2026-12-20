@@ -1,11 +1,11 @@
 import SwiftUI
 import DrehKern
 
-/// Der Rhythmus als Karte, auf dem Dashboard und im Tab Dreh gleich (Auftrag D5, Punkt 7). Oben rechts ein Schalter:
-/// „Heute“ zeigt, wie viel von jedem Ziel schon erreicht ist („2 von 3 diese Woche“), „Kalender“ zeigt die Videos in Woche,
-/// Monat oder Jahr. Der Zeitraum stellt sich selbst ein (Regel im Kern: `RhythmusAnsicht.passend`), man kann ihn umstellen.
-/// Gibt es noch kein Ziel, zeigt die Karte gleich den Kalender. Die Karte rechnet nichts: Zeilen, Zeiträume, Felder,
-/// Texte kommen aus dem Kern.
+/// Der Rhythmus als Karte auf dem Dashboard (Auftrag D5, Punkt 7; seit D10 nicht mehr im Tab Dreh). Oben rechts ein Schalter:
+/// „Heute“ zeigt, wie viel von jedem Ziel schon erreicht ist („2 von 3“), „Kalender“ zeigt die Videos in Woche, Monat oder Jahr.
+/// In „Heute“ schaltet ein zweiter Schalter zwischen Woche und Monat (D10): Die Ziele rechnet der Kern auf den Zeitraum um
+/// (`RhythmusZeitraum.zeilen`); ohne Wahl gilt sein Vorschlag, der klein neben dem Schalter steht. Gibt es noch kein Ziel,
+/// zeigt die Karte gleich den Kalender. Die Karte rechnet nichts: Zeilen, Zeiträume, Felder, Texte kommen aus dem Kern.
 struct RhythmusKarte: View {
     @Environment(AppZustand.self) private var zustand
     /// Die Plattform des Filters; sie gilt für die Zahlen von heute.
@@ -48,17 +48,44 @@ struct RhythmusKarte: View {
 
     // MARK: - Heute
 
+    /// Woche oder Monat (D10): Schalter, daneben klein der Vorschlag; darunter die Zeilen im Zeitraum und was noch fehlt.
     @ViewBuilder
     private func heuteInhalt(_ zeilen: [TaktZeile]) -> some View {
-        let woche = zeilen.filter { $0.zeitraum == .woche }
-        let monat = zeilen.filter { $0.zeitraum == .monat }
-        if !woche.isEmpty {
-            RhythmusAbschnitt(
-                titel: "Diese Woche · " + KalenderText.woche(zustand.heute.kalenderwoche.woche), zeilen: woche)
+        let vorschlag = RhythmusZeitraum.vorschlag(zeilen: zeilen)
+        let zeitraum = zustand.rhythmusTaktWahl ?? vorschlag
+        let imZeitraum = zustand.rhythmusTaktZeilen(plattform: plattform, zeitraum: zeitraum)
+        // Ein Teil der Karte (ohne Trennlinien): Schalter, Zeilen und Rest gehören zusammen.
+        VStack(alignment: .leading, spacing: 0) {
+            zeitraumWahl(zeitraum: zeitraum, vorschlag: vorschlag)
+            RhythmusAbschnitt(titel: RhythmusZeitraum.titel(zeitraum, heute: zustand.heute), zeilen: imZeitraum)
+            if let rest = RhythmusZeitraum.rest(zeilen: imZeitraum, zeitraum: zeitraum, heute: zustand.heute) {
+                Nebentext(rest)
+                    .padding(.horizontal, Abstand.rand)
+                    .padding(.bottom, Abstand.normal)
+            }
         }
-        if !monat.isEmpty {
-            RhythmusAbschnitt(titel: "Dieser Monat", zeilen: monat)
+    }
+
+    /// Der Schalter Woche · Monat, daneben klein der Vorschlag des Kerns.
+    private func zeitraumWahl(zeitraum: Zeitraum, vorschlag: Zeitraum) -> some View {
+        HStack(spacing: Abstand.normal) {
+            Schalter(
+                plaetze: Zeitraum.allCases.map { art in
+                    SchalterPlatz(
+                        RhythmusZeitraum.wort(art), wert: art, kennung: Bedienkennung.rhythmusZeitraum(art.rawValue))
+                },
+                gewaehlt: Binding(get: { zeitraum }, set: { zustand.waehle(rhythmusTakt: $0) })
+            )
+            .frame(width: Mass.rhythmusTaktWahlBreite)
+            Text("Vorschlag: " + RhythmusZeitraum.wort(vorschlag))
+                .font(Schrift.beschriftung.font)
+                .foregroundStyle(Farbe.nebentext.wert)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, Abstand.rand)
+        .padding(.top, Abstand.mittel)
     }
 
     // MARK: - Kalender
@@ -185,4 +212,9 @@ struct RhythmusAbschnitt: View {
             }
         }
     }
+}
+
+extension Mass {
+    /// Breite des Schalters Woche · Monat im Rhythmus „Heute“ (D10).
+    static let rhythmusTaktWahlBreite: CGFloat = 168
 }

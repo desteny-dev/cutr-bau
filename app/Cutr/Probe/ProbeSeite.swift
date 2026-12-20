@@ -64,9 +64,8 @@ struct ProbeWurzel: View {
 
     @MainActor
     private static func neueProben() -> Proben {
-        let saetze = ProbeText.saetze(ProbeText.laden())
-        let ausruestung = ProbeAusruestung.standard(saetze: saetze)
-        let hoeren = ProbeAblauf(ausruestung: ausruestung, saetze: saetze)
+        let ausruestung = ProbeAusruestung.standard()
+        let hoeren = ProbeAblauf(ausruestung: ausruestung, texte: { ProbeText.ausPaket($0) })
         let kopplung = KopplungAblauf(
             ausruestung: ausruestung, eigeneId: KopplungAblauf.geraeteKennung(),
             geraetName: "Cutr \(GeraetWerte.modell())",
@@ -126,13 +125,27 @@ struct ProbeSeite: View {
     /// Vor dem Start: Weg und Schrift-Größe, darunter der Satz zur Vorbereitung oder zu einem Fehler.
     private var vorbereitung: some View {
         VStack(alignment: .leading, spacing: Abstand.normal) {
+            Schalter(
+                plaetze: ProbeArt.allCases.map {
+                    SchalterPlatz($0.titel, wert: $0, kennung: Bedienkennung.probeArtPlatz($0.rawValue))
+                },
+                gewaehlt: artWahl)
+                .accessibilityIdentifier(Bedienkennung.probeArt)
             HStack(spacing: Abstand.mittel) {
+                Schalter(
+                    plaetze: ProbeSprache.allCases.map {
+                        SchalterPlatz($0.name, wert: $0, kennung: Bedienkennung.probeSprachePlatz($0.code))
+                    },
+                    gewaehlt: spracheWahl)
+                    .accessibilityIdentifier(Bedienkennung.probeSprache)
                 Schalter(
                     plaetze: ZuhoerWeg.allCases.map {
                         SchalterPlatz("Weg \($0.rawValue)", wert: $0, kennung: Bedienkennung.probeWegPlatz($0.rawValue))
                     },
                     gewaehlt: $ablauf.weg)
                     .accessibilityIdentifier(Bedienkennung.probeWeg)
+            }
+            if ablauf.art.mitText {
                 Schalter(
                     plaetze: [
                         SchalterPlatz("klein", wert: 0, kennung: Bedienkennung.probeSchriftPlatz(0)),
@@ -142,6 +155,7 @@ struct ProbeSeite: View {
                     gewaehlt: $ablauf.schriftStufe)
                     .accessibilityIdentifier(Bedienkennung.probeSchrift)
             }
+            anleitung
             if let status = ablauf.aufnahmeStatus {
                 Text(status)
                     .font(Schrift.chip.font)
@@ -150,6 +164,29 @@ struct ProbeSeite: View {
                     .accessibilityIdentifier(Bedienkennung.probeStatus)
             }
         }
+    }
+
+    /// Die drei Schritte der gewählten Art (Text aus dem Kern: `ProbeArt.anleitung`), nummeriert.
+    private var anleitung: some View {
+        let schritte = ablauf.art.anleitung
+        return VStack(alignment: .leading, spacing: Abstand.klein) {
+            ForEach(Array(schritte.enumerated()), id: \.offset) { nummer, text in
+                Text("\(nummer + 1). \(text)")
+                    .font(Schrift.chip.font)
+                    .foregroundStyle(Farbe.text.wert)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(Bedienkennung.probeAnleitungSchritt(nummer + 1))
+            }
+        }
+    }
+
+    private var artWahl: Binding<ProbeArt> {
+        Binding(get: { ablauf.art }, set: { ablauf.waehlen(sprache: ablauf.sprache, art: $0) })
+    }
+
+    private var spracheWahl: Binding<ProbeSprache> {
+        Binding(get: { ablauf.sprache }, set: { ablauf.waehlen(sprache: $0, art: ablauf.art) })
     }
 
     // MARK: Hilfen

@@ -66,6 +66,16 @@ extension AppZustand {
         RhythmusAnsicht.eintraege(ansicht: rhythmusZeitraum, bezug: heute, liste: drehEintraege)
     }
 
+    // MARK: Rhythmus als Woche oder Monat (D10)
+
+    /// Die Zeilen des Rhythmus in der Anzeige Woche oder Monat: dieselben Daten wie `taktZeilen`, die Ziele rechnet der Kern um
+    /// (`RhythmusZeitraum.zeilen`).
+    func rhythmusTaktZeilen(plattform: Plattform?, zeitraum: Zeitraum) -> [TaktZeile] {
+        guard let kanal = gewaehlterKanal else { return [] }
+        return RhythmusZeitraum.zeilen(
+            kanal: kanal, formate: formate, videos: videos, jetzt: jetzt, plattform: plattform, zeitraum: zeitraum)
+    }
+
     /// Die Zeilen der Jahres-Liste.
     var rhythmusMonatsZeilen: [RhythmusAnsicht.MonatsZeile] {
         RhythmusAnsicht.monatsZeilen(bezug: heute, liste: drehEintraege)

@@ -5,6 +5,9 @@ import DrehKern
 // D9: Die Bausteine rechnen nichts: Punkte je Tag (immer 2 × 2, „+N“ allein), fünf Zeichen (Verzug ist eines davon), Wochen- und
 // Monatsfelder, verschobene Videos, Ring und Zahl je Format und alle Texte kommen aus dem Kern (`DrehUebersicht`, `FormatAktivitaet`,
 // `FormatRing`, `RhythmusAnsicht`). Farben nur aus `Werte.swift`.
+// D10: Der Tab Dreh ist eine feste Fläche (`DrehFlaeche`): Wochenstreifen und Monat nehmen ihre Höhe von der Seite, die Liste des Tags
+// hat knappe Zeilen von genau `DrehFlaeche.zeilenHoehe`. Im Ring steht die Zahl groß und darunter klein „von 3“ (`ringText`); das
+// Zeichen Hochkant/Quer steht bei Formaten nicht mehr. Das Blatt „Neues Video“ zeigt die Felder aus `NeuesVideoFeld`.
 
 extension Mass {
     /// Höhe einer Spalte im Wochenstreifen (Wochentag, Zahl, Zeichen der Videos).
@@ -73,12 +76,12 @@ struct GleichBreiteReihe: Layout {
 
 // MARK: - Formate mit Aktivität
 
-/// Die Format-Übersicht oben im Tab Dreh (D9): oben der Kopf der Woche (‹ KW 51 › mit der Spanne, ⓘ), darunter eine waagerechte,
+/// Die Format-Übersicht oben im Tab Dreh (D9, D10): oben der Kopf der Woche (‹ KW 51 › mit der Spanne), darunter eine waagerechte,
 /// wischbare Reihe von Ringen, ein Ring je Format, für genau diese Woche. Der Ring hat die Farbe des Formats, sein Füll-Bogen beginnt
-/// um 12 Uhr und hat runde Enden (das runde Ende ist die Marke des Anfangs); in der Mitte steht „2/3“ (oder die Videos der Woche),
-/// darunter der Name und das Zeichen für das Bildformat. Etwa vier sind zu sehen, der Rest liegt hinter dem Wischen; die Reihe läuft
+/// um 12 Uhr und hat runde Enden (das runde Ende ist die Marke des Anfangs); in der Mitte steht groß „2“ und klein „von 3“ (D10,
+/// `FormatAktivitaet.ringText`), darunter der Name. Etwa vier sind zu sehen, der Rest liegt hinter dem Wischen; die Reihe läuft
 /// an beiden Rändern weich aus (`.weicheKanten()`). Antippen öffnet das Format.
-/// Füllung, Zahl und Bildformat kommen aus dem Kern (`FormatAktivitaet`, `FormatRing`).
+/// Füllung und Text kommen aus dem Kern (`FormatAktivitaet`, `FormatRing`).
 struct FormatUebersicht<Kopf: View>: View {
     let aktivitaeten: [FormatAktivitaet]
     let kopf: Kopf
@@ -126,24 +129,27 @@ struct FormatUebersicht<Kopf: View>: View {
                         .trim(from: 0, to: CGFloat(aktiv.fuellung))
                         .stroke(aktiv.farbe.wert, style: StrokeStyle(lineWidth: Mass.formatRingDicke, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                    Text(aktiv.zahl)
-                        .font(Schrift.zeilenTitel.font)
-                        .foregroundStyle(Farbe.text.wert)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .padding(.horizontal, Mass.formatRingDicke)
-                        .contentTransition(.numericText())
+                    VStack(spacing: 0) {
+                        Text(aktiv.ringText.gross)
+                            .font(Schrift.zahl.font)
+                            .foregroundStyle(Farbe.text.wert)
+                            .contentTransition(.numericText())
+                        Text(aktiv.ringText.klein)
+                            .font(Schrift.beschriftung.font)
+                            .foregroundStyle(Farbe.nebentext.wert)
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, Mass.formatRingDicke + Abstand.winzig)
                 }
                 .frame(width: Mass.formatRing, height: Mass.formatRing)
+                .dynamicTypeSize(...Werte.groessteSchriftLeiste)
                 Text(aktiv.name)
                     .font(Schrift.beschriftung.font)
                     .foregroundStyle(Farbe.text.wert)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity)
-                if let bildformat = aktiv.bildformat {
-                    BildformatZeichen(bildformat: bildformat)
-                }
             }
             .frame(width: Mass.formatRingPlatz, alignment: .top)
             .frame(minHeight: Mass.tippMin, alignment: .top)
@@ -159,7 +165,8 @@ struct FormatUebersicht<Kopf: View>: View {
 // MARK: - Kopf mit Blättern
 
 /// Kopf einer Zeitspanne: ‹ Titel › und „Heute“. Der Titel kommt aus dem Kern; die Pfeile blättern eine Woche, einen Monat
-/// oder ein Jahr (`RhythmusAnsicht.geblaettert`). „Heute“ steht nur, wenn man nicht schon dort ist.
+/// oder ein Jahr (`RhythmusAnsicht.geblaettert`). „Heute“ steht nur, wenn man nicht schon dort ist. D10: symmetrisch – ‹ und ›
+/// je 44 pt außen, Titel und „Heute“ zusammen in der Mitte.
 struct ZeitraumKopf: View {
     let titel: String
     /// Die kleine Zeile unter dem Titel (Woche: „7.–13. Dez.“); nil = keine, dann steht der Titel allein.
@@ -175,28 +182,32 @@ struct ZeitraumKopf: View {
         let kennung = kennungen("heute")
         return HStack(spacing: Abstand.klein) {
             RundKnopf(symbol: "chevron.left", vorlesen: "Zurück", kennung: kennungen("zurueck"), aktion: zurueck)
-            VStack(spacing: 0) {
-                Text(titel)
-                    .font((untertitel == nil ? Schrift.zeilenTitel : Schrift.abschnitt).font)
-                    .foregroundStyle(Farbe.text.wert)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                if let untertitel {
-                    Text(untertitel)
-                        .font(Schrift.nebentext.font)
-                        .foregroundStyle(Farbe.nebentext.wert)
+            HStack(spacing: Abstand.mittel) {
+                VStack(spacing: 0) {
+                    Text(titel)
+                        .font((untertitel == nil ? Schrift.zeilenTitel : Schrift.abschnitt).font)
+                        .foregroundStyle(Farbe.text.wert)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    if let untertitel {
+                        Text(untertitel)
+                            .font(Schrift.nebentext.font)
+                            .foregroundStyle(Farbe.nebentext.wert)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(untertitel.map { titel + ", " + $0 } ?? titel)
+                .accessibilityAddTraits(.isHeader)
+                if !istHeute {
+                    Chip("Heute", gewaehlt: false, aktion: heute)
+                        .fixedSize()
+                        .accessibilityIdentifier(kennung)
                 }
             }
             .frame(maxWidth: .infinity)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(untertitel.map { titel + ", " + $0 } ?? titel)
-            .accessibilityAddTraits(.isHeader)
             RundKnopf(symbol: "chevron.right", vorlesen: "Weiter", kennung: kennungen("weiter"), aktion: weiter)
-            if !istHeute {
-                Chip("Heute", gewaehlt: false, aktion: heute)
-                    .accessibilityIdentifier(kennung)
-            }
         }
     }
 }
@@ -211,6 +222,8 @@ struct ZeitraumKopf: View {
 struct WochenStreifen: View {
     let woche: DrehUebersicht.Woche
     let gewaehlt: Kalendertag
+    /// Höhe einer Spalte (D10: im Tab Dreh knapper, damit die feste Fläche passt).
+    var hoehe: CGFloat = Mass.wochenTagHoehe
     let waehle: (Kalendertag) -> Void
 
     var body: some View {
@@ -237,7 +250,7 @@ struct WochenStreifen: View {
             }
             .padding(.top, Abstand.mittel)
             .frame(maxWidth: .infinity)
-            .frame(height: Mass.wochenTagHoehe)
+            .frame(height: hoehe)
             .background(
                 istGewaehlt ? Farbe.fuellung.wert : Color.clear,
                 in: RoundedRectangle(cornerRadius: Radius.kachelBild, style: .continuous))
@@ -362,6 +375,8 @@ struct FlowReihe: Layout {
 struct MonatsKalender: View {
     let monat: DrehUebersicht.Monat
     let gewaehlt: Kalendertag
+    /// Höhe eines Tags (D10: im Tab Dreh knapper, damit die feste Fläche passt).
+    var tagHoehe: CGFloat = Mass.monatsTagHoehe
     let waehle: (Kalendertag) -> Void
 
     var body: some View {
@@ -410,7 +425,7 @@ struct MonatsKalender: View {
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: Mass.monatsTagHoehe)
+            .frame(height: tagHoehe)
             .background(
                 istGewaehlt ? Farbe.fuellung.wert : Color.clear,
                 in: RoundedRectangle(cornerRadius: Radius.kachelBild, style: .continuous))
@@ -440,7 +455,7 @@ struct MonatsKalender: View {
             guard let spalte = woche.firstIndex(where: { $0.tag == tag }) else { continue }
             let breite = groesse.width / 7
             let links = breite * (CGFloat(spalte) + 0.5)
-            let oben = Mass.monatsTagHoehe * CGFloat(reihe) + (Mass.tagKreis - Abstand.mittel) + Abstand.klein + Mass.kleinPunkt / 2
+            let oben = tagHoehe * CGFloat(reihe) + (Mass.tagKreis - Abstand.mittel) + Abstand.klein + Mass.kleinPunkt / 2
             return CGPoint(x: links, y: oben)
         }
         return nil
@@ -454,7 +469,7 @@ struct MonatsKalender: View {
                 else { continue }
                 var weg = Path()
                 weg.move(to: von)
-                let steuer = CGPoint(x: (von.x + nach.x) / 2, y: min(von.y, nach.y) - Mass.monatsTagHoehe / 2)
+                let steuer = CGPoint(x: (von.x + nach.x) / 2, y: min(von.y, nach.y) - tagHoehe / 2)
                 weg.addQuadCurve(to: nach, control: steuer)
                 zeichnung.stroke(
                     weg, with: .color(Farbe.nebentext.wert.opacity(0.6)),
@@ -471,87 +486,172 @@ struct MonatsKalender: View {
 /// Zeile eines Videos in der Liste des geöffneten Tags: Zeichen des Stands (Verzug = roter Punkt), Titel, Folge-Kürzel in der Farbe
 /// des Formats, das Zeichen für das Bildformat, darunter das Wort des Stands oder der Satz „Seit 10 Tagen im Verzug“ (nur hier, nicht
 /// in der Hauptansicht). Antippen öffnet das Video.
+/// `knapp` (D10, Tab Dreh als feste Fläche): genau `DrehFlaeche.zeilenHoehe` hoch, Titel und Unterzeile je einzeilig.
 struct DrehVideoZeile: View {
     let eintrag: DrehEintrag
+    var knapp: Bool = false
     let oeffne: () -> Void
 
     var body: some View {
         Taste(haptik: .leicht, stil: .zeile, aktion: oeffne) {
-            Zeile(
-                eintrag.video.titel,
-                vorne: { StandPunkt(zeichen: eintrag.zeichen) },
-                unten: {
-                    HStack(spacing: Abstand.mittel) {
-                        if let folge = eintrag.folge {
-                            FolgePlakette(plakette: folge, farbe: eintrag.formatFarbe ?? .grau)
-                        }
-                        BildformatZeichen(bildformat: eintrag.video.art.bildformat)
-                        Nebentext(eintrag.untertext)
-                    }
-                },
-                hinten: { ZeilenPfeil() })
+            if knapp {
+                knappeZeile
+            } else {
+                Zeile(
+                    eintrag.video.titel,
+                    vorne: { StandPunkt(zeichen: eintrag.zeichen) },
+                    unten: { unterzeile },
+                    hinten: { ZeilenPfeil() })
+            }
         }
         .accessibilityIdentifier(Bedienkennung.video(kennung: eintrag.video.id.text))
     }
+
+    private var unterzeile: some View {
+        HStack(spacing: Abstand.mittel) {
+            if let folge = eintrag.folge {
+                FolgePlakette(plakette: folge, farbe: eintrag.formatFarbe ?? .grau)
+            }
+            BildformatZeichen(bildformat: eintrag.video.art.bildformat)
+            Nebentext(eintrag.untertext)
+        }
+    }
+
+    /// Die knappe Zeile: gleiche Teile wie `Zeile`, aber feste Höhe, damit die Fläche weiß, wie viele passen.
+    private var knappeZeile: some View {
+        HStack(spacing: Abstand.normal) {
+            StandPunkt(zeichen: eintrag.zeichen)
+            VStack(alignment: .leading, spacing: Abstand.winzig) {
+                Text(eintrag.video.titel)
+                    .font(Schrift.zeilenTitel.font)
+                    .foregroundStyle(Farbe.text.wert)
+                    .lineLimit(1)
+                HStack(spacing: Abstand.mittel) {
+                    if let folge = eintrag.folge {
+                        FolgePlakette(plakette: folge, farbe: eintrag.formatFarbe ?? .grau)
+                    }
+                    BildformatZeichen(bildformat: eintrag.video.art.bildformat)
+                    Text(eintrag.untertext)
+                        .font(Schrift.nebentext.font)
+                        .foregroundStyle(Farbe.nebentext.wert)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: Abstand.mittel)
+            ZeilenPfeil()
+        }
+        .padding(.horizontal, Abstand.rand)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: CGFloat(DrehFlaeche.zeilenHoehe))
+        .dynamicTypeSize(...Werte.groessteSchriftLeiste)
+        .contentShape(Rectangle())
+    }
 }
 
-// MARK: - Neues Video: Format wählen
+// MARK: - Neues Video: Feld wählen
 
-/// Ein Platz in der Format-Auswahl: kleines Bild, darunter der Name; das gewählte hat einen Rahmen im Akzent.
-struct FormatWahlPlatz: View {
-    let name: String
-    let kennung: String
-    let farbe: FormatFarbe
+/// Ein Feld im Blatt „Neues Video“ (D10, Felder aus dem Kern: `NeuesVideoFeld`). Ein Format: kleines Bild in seiner Farbe, darunter
+/// Name und Kürzel. „Ohne Format“: dieselbe Box gestrichelt und ohne Farbe (klar anders als ein Format). „Neues Format“: Box in der
+/// ruhigen Füllung mit ＋. Das gewählte Feld hat einen Rahmen im Akzent.
+struct NeuesVideoFeldAnsicht: View {
+    let feld: NeuesVideoFeld
     let gewaehlt: Bool
-    /// Breite des Bilds; nil = so breit wie die Spalte.
-    var breite: CGFloat? = Mass.formatWahlBild.width
     let aktion: () -> Void
+
+    private var form: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Radius.vorschau, style: .continuous)
+    }
+
+    private var seitenverhaeltnis: CGFloat {
+        Mass.formatWahlBild.width / Mass.formatWahlBild.height
+    }
 
     var body: some View {
         Taste(haptik: gewaehlt ? nil : .auswahl, aktion: aktion) {
             VStack(alignment: .leading, spacing: Abstand.klein) {
-                TitelBild(
-                    farbe: farbe, radius: Radius.vorschau,
-                    seitenverhaeltnis: Mass.formatWahlBild.width / Mass.formatWahlBild.height
-                )
-                .frame(minWidth: breite, maxWidth: breite ?? .infinity)
-                .overlay {
-                    if gewaehlt {
-                        RoundedRectangle(cornerRadius: Radius.vorschau, style: .continuous)
-                            .strokeBorder(Farbe.akzent.wert, lineWidth: Mass.auswahlRahmen)
+                bild
+                    .frame(maxWidth: .infinity)
+                    .overlay {
+                        if gewaehlt {
+                            form.strokeBorder(Farbe.akzent.wert, lineWidth: Mass.auswahlRahmen)
+                        }
                     }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(feld.name)
+                        .font(Schrift.beschriftung.font)
+                        .foregroundStyle(Farbe.text.wert)
+                        .lineLimit(1)
+                    Text(feld.zeile)
+                        .font(Schrift.beschriftung.font)
+                        .foregroundStyle(Farbe.nebentext.wert)
+                        .lineLimit(1)
                 }
-                Text(name)
-                    .font(Schrift.beschriftung.font)
-                    .foregroundStyle(gewaehlt ? Farbe.text.wert : Farbe.nebentext.wert)
-                    .lineLimit(1)
-                    .frame(minWidth: breite, maxWidth: breite ?? .infinity, alignment: .leading)
+                .minimumScaleFactor(0.8)
             }
             .frame(minHeight: Mass.tippMin, alignment: .top)
             .contentShape(Rectangle())
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(name)
+        .accessibilityLabel(feld.name + ", " + feld.zeile)
         .accessibilityAddTraits(gewaehlt ? [.isSelected, .isButton] : .isButton)
-        .accessibilityIdentifier(kennung)
+        .accessibilityIdentifier(Bedienkennung.neuesVideoFeld(feld.kennungTeil))
+    }
+
+    @ViewBuilder
+    private var bild: some View {
+        switch feld {
+        case .format(_, _, _, let farbe):
+            TitelBild(farbe: farbe, radius: Radius.vorschau, seitenverhaeltnis: seitenverhaeltnis)
+        case .ohneFormat:
+            form
+                .strokeBorder(
+                    Farbe.vorschauFigur.wert,
+                    style: StrokeStyle(lineWidth: Mass.gestrichelt, dash: [Mass.strich, Mass.strichLuecke]))
+                .aspectRatio(seitenverhaeltnis, contentMode: .fit)
+        case .neuesFormat:
+            form
+                .fill(Farbe.fuellung.wert)
+                .aspectRatio(seitenverhaeltnis, contentMode: .fit)
+                .overlay {
+                    Image(systemName: "plus")
+                        .font(Schrift.knopf.font)
+                        .foregroundStyle(Farbe.akzent.wert)
+                }
+        }
     }
 }
 
-/// Die Wahl für ein neues Video: Formate als Raster (3 Spalten), darunter die zwei Wege „Direkt drehen“ und „Erst planen“.
-/// Beides führt heute zum Blatt „Neues Video“ und dann zur Seite des Videos (ein eigenes Drehen aus dem Tab gibt es noch nicht).
+/// Die Wahl für ein neues Video (D10): die Felder als Raster (3 Spalten) – die Formate, „Ohne Format“ und „Neues Format“. Ein Feld,
+/// das ein Video anlegt, wird gewählt; darunter erscheinen die zwei Wege „Direkt drehen“ und „Erst planen“. Beides führt heute zum
+/// Blatt „Neues Video“ und dann zur Seite des Videos (wie bisher). „Neues Format“ öffnet gleich das Anlegen eines Formats.
 struct NeuesVideoWahl: View {
     @Environment(AppZustand.self) private var zustand
     @State private var formatPlatz: Int?
+    /// Wie das nächste Blatt geöffnet wird. Im Blatt des Tabs Dreh schließt es erst sich selbst (zwei Blätter zugleich gehen nicht);
+    /// nil = gleich `zustand.zeigeAnlegen` (Katalog).
+    private let weiter: ((AnlegeBlatt) -> Void)?
 
-    init(formatPlatz: Int? = nil) {
+    /// - Parameters:
+    ///   - formatPlatz: das anfangs gewählte Feld (für die Bilder); nil = keins.
+    ///   - weiter: öffnet das nächste Blatt; nil = `zustand.zeigeAnlegen`.
+    init(formatPlatz: Int? = nil, weiter: ((AnlegeBlatt) -> Void)? = nil) {
         _formatPlatz = State(initialValue: formatPlatz)
+        self.weiter = weiter
     }
 
-    private var plaetze: [(name: String, formatId: Kennung?)] { zustand.neuesVideoPlaetze }
+    private var felder: [NeuesVideoFeld] { zustand.neuesVideoFelder }
 
-    private var gewaehlt: (name: String, formatId: Kennung?)? {
-        guard let platz = formatPlatz, platz < plaetze.count else { return nil }
-        return plaetze[platz]
+    private var gewaehlt: NeuesVideoFeld? {
+        guard let platz = formatPlatz, platz < felder.count, felder[platz].legtVideoAn else { return nil }
+        return felder[platz]
+    }
+
+    private func oeffne(_ blatt: AnlegeBlatt) {
+        if let weiter {
+            weiter(blatt)
+        } else {
+            zustand.zeigeAnlegen(blatt)
+        }
     }
 
     var body: some View {
@@ -560,21 +660,24 @@ struct NeuesVideoWahl: View {
                 columns: Array(repeating: GridItem(.flexible(), spacing: Abstand.normal, alignment: .top), count: Mass.formatWahlSpalten),
                 alignment: .leading, spacing: Abstand.normal
             ) {
-                ForEach(Array(plaetze.enumerated()), id: \.offset) { platz, eintrag in
-                    FormatWahlPlatz(
-                        name: eintrag.name, kennung: Bedienkennung.drehFormat(kennung: eintrag.formatId?.text),
-                        farbe: zustand.formatFarbe(eintrag.formatId), gewaehlt: formatPlatz == platz, breite: nil,
-                        aktion: { Bewegung.mit(.wechsel) { formatPlatz = platz } })
+                ForEach(Array(felder.enumerated()), id: \.offset) { platz, feld in
+                    NeuesVideoFeldAnsicht(feld: feld, gewaehlt: formatPlatz == platz) {
+                        if feld.legtVideoAn {
+                            Bewegung.mit(.wechsel) { formatPlatz = platz }
+                        } else {
+                            oeffne(.format)
+                        }
+                    }
                 }
             }
             if let wahl = gewaehlt {
                 VStack(spacing: Abstand.mittel) {
                     Knopf("Direkt drehen", symbol: "video") {
-                        zustand.zeigeAnlegen(.video(formatId: wahl.formatId))
+                        oeffne(.video(formatId: wahl.formatId))
                     }
                     .accessibilityIdentifier(Bedienkennung.drehTab("direkt"))
                     Knopf("Erst planen", symbol: "list.bullet", art: .neben) {
-                        zustand.zeigeAnlegen(.video(formatId: wahl.formatId))
+                        oeffne(.video(formatId: wahl.formatId))
                     }
                     .accessibilityIdentifier(Bedienkennung.drehTab("erst_planen"))
                 }
@@ -597,7 +700,6 @@ struct NeuesVideoWahlBlatt: View {
                 .font(Schrift.abschnitt.font)
                 .foregroundStyle(Farbe.text.wert)
                 .accessibilityAddTraits(.isHeader)
-            Nebentext("In welchem Format?")
             NeuesVideoWahl(formatPlatz: formatPlatz)
             Spacer(minLength: 0)
         }

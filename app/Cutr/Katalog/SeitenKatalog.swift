@@ -42,6 +42,7 @@ enum SeitenKatalog {
         alle.append(contentsOf: KatalogAufnahme.eintraege)
         alle.append(contentsOf: baukasten)
         alle.append(contentsOf: baukastenTeile)
+        alle.append(contentsOf: KatalogD10.eintraege)
         alle.append(contentsOf: KatalogAnmelden.eintraege)
         alle.append(contentsOf: KatalogAnlegen.eintraege)
         return alle
@@ -220,12 +221,10 @@ enum SeitenKatalog {
                 Geruest(ort: .videos, videos: ArchivStart(art: .sounds))
             },
             eintrag("videos_liste", seite: "Archiv", zustand: "Videos: ein Format geöffnet, als Liste", modus: .dunkel) {
-                Geruest(ort: .videos, videos: ArchivStart(pfad: [.ordner(erstesFormat()?.text ?? Archiv.ordnerEinzeln)]))
-                    .environment(beispiel { $0.waehle(videosAnsicht: .liste) })
+                Geruest(ort: .videos, videos: ArchivStart(pfad: [.ordner(erstesFormat()?.text ?? Archiv.ordnerEinzeln)], darstellung: .liste))
             },
             eintrag("videos_liste_hell", seite: "Archiv", zustand: "Videos: ein Format geöffnet, als Liste, hell", modus: .hell) {
-                Geruest(ort: .videos, videos: ArchivStart(pfad: [.ordner(erstesFormat()?.text ?? Archiv.ordnerEinzeln)]))
-                    .environment(beispiel { $0.waehle(videosAnsicht: .liste) })
+                Geruest(ort: .videos, videos: ArchivStart(pfad: [.ordner(erstesFormat()?.text ?? Archiv.ordnerEinzeln)], darstellung: .liste))
             },
             eintrag("geruest_videos_gross", seite: "Archiv", zustand: "größte Schrift", modus: .dunkel) {
                 Geruest(ort: .videos, videos: ArchivStart()).dynamicTypeSize(.accessibility3)
@@ -247,13 +246,13 @@ enum SeitenKatalog {
     @MainActor
     private static var dreh: [KatalogEintrag] {
         [
-            eintrag("dreh", seite: "Dreh", zustand: "normal (D9): Knopf „Neues Video“, oben ‹ KW › mit ⓘ und die wischbare Reihe der Ringe dieser Woche (runde Enden, weiche Kanten), Kalender nur mit dem Kalender (2 × 2 je Tag), Liste des geöffneten Tags, Probe · Geräte; sieben Formate", modus: .dunkel) {
+            eintrag("dreh", seite: "Dreh", zustand: "normal (D10): feste Fläche ohne Rollen – oben ‹ KW › symmetrisch und die Ringe dieser Woche (groß „2“, klein „von 3“), Kalender mit ⓘ und Woche · Monat, darin der geöffnete Tag mit so vielen Zeilen, wie Platz haben; unten fest Neues Video · Probe · Geräte; sieben Formate", modus: .dunkel) {
                 Geruest(ort: .dreh).environment(siebenFormate())
             },
             eintrag("dreh_hell", seite: "Dreh", zustand: "normal, hell", modus: .hell) {
                 Geruest(ort: .dreh).environment(siebenFormate())
             },
-            eintrag("dreh_tag_voll", seite: "Dreh", zustand: "Woche mit 1 bis 9 Videos je Tag: im Streifen höchstens 2 × 2 und „+N“; der Tag mit 9 Videos geöffnet: alle 9 mit Zeichen in der Liste", modus: .dunkel) {
+            eintrag("dreh_tag_voll", seite: "Dreh", zustand: "Woche mit 1 bis 9 Videos je Tag: im Streifen höchstens 2 × 2 und „+N“; der Tag mit 9 Videos geöffnet: D10 nur so viele Zeilen, wie auf die feste Fläche passen, die letzte „+ n weitere“", modus: .dunkel) {
                 Geruest(ort: .dreh).environment(volleWoche { $0.waehle(drehTag: $0.heute.montag.plus(tage: 5)) })
             },
             eintrag("dreh_tag_voll_hell", seite: "Dreh", zustand: "Tag mit 9 Videos geöffnet, hell", modus: .hell) {
@@ -273,6 +272,9 @@ enum SeitenKatalog {
             },
             eintrag("dreh_verzug_hell", seite: "Dreh", zustand: "Verzug, hell", modus: .hell) {
                 Geruest(ort: .dreh).environment(beispiel { $0.waehle(drehTag: BeispielDaten.verzugTag) })
+            },
+            eintrag("dreh_tag_leer", seite: "Dreh", zustand: "D10: leerer Tag in der Zukunft: die freie Fläche ist der Eingang „Video für diesen Tag“", modus: .dunkel) {
+                Geruest(ort: .dreh).environment(beispiel { $0.waehle(drehTag: $0.heute.plus(tage: 60)) })
             },
             eintrag("dreh_gross", seite: "Dreh", zustand: "größte Schrift", modus: .dunkel) {
                 Geruest(ort: .dreh).dynamicTypeSize(.accessibility3)
@@ -330,6 +332,9 @@ enum SeitenKatalog {
             },
             eintrag("baukasten_plattformen_hell", seite: "Baukasten", zustand: "Plattform-Zeichen, Filter, Vergleich, Format-Kacheln", modus: .hell) {
                 BaukastenPlattformen()
+            },
+            eintrag("baukasten_plattform_zeichen", seite: "Baukasten", zustand: "D10: YT, IG, TT, PI groß nebeneinander und in normaler Größe; gleiche Strichstärke, gleich schwer, keine Logos", modus: .dunkel) {
+                BaukastenPlattformZeichen()
             },
         ]
     }

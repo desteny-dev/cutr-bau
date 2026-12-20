@@ -5,6 +5,8 @@ import DrehKern
 /// Ein Durchgang der Probe (Auftrag VG1): aufnehmen und dabei mithören.
 /// Er hält den Stand für die Probe-Seite und schreibt am Ende den Ergebnis-Ordner:
 /// Aufnahme, `ereignisse.jsonl`, `transkript.json`, `messung.json`.
+/// E02: Sprache (Deutsch, Englisch) und Art (Ablesen, Frei, 12 Minuten) sind vor dem Start wählbar; beim freien Sprechen steht
+/// kein Text da. Das Transkript enthält nur endgültige Wörter, `messung.json` zusätzlich die Pausen-Längen.
 @MainActor
 @Observable
 final class ProbeAblauf {
@@ -31,7 +33,13 @@ final class ProbeAblauf {
     var weg: ZuhoerWeg = .a
     /// Schriftgröße in drei Stufen: 0, 1, 2.
     var schriftStufe = 1
-    let saetze: [String]
+    /// Sprache des Durchgangs (die Sprache der Videos) und seine Art; vor dem Start wählbar (`waehlen`).
+    private(set) var sprache: ProbeSprache
+    private(set) var art: ProbeArt
+    /// Die Sätze des Probe-Texts der Sprache (gleich, welche Art).
+    private(set) var textSaetze: [String]
+    /// Die Sätze, die auf der Seite stehen: beim freien Sprechen keine.
+    var saetze: [String] { art.mitText ? textSaetze : [] }
     private(set) var aktuellerSatz = 0
     private(set) var dauerS = 0
     private(set) var akkuProzent = 0
@@ -47,6 +55,7 @@ final class ProbeAblauf {
 
     // Für den Durchgang
     @ObservationIgnored private var mitlesen: Mitlesen
+    @ObservationIgnored private let texte: (ProbeSprache) -> [String]
     @ObservationIgnored private var zuhoerer: (any Zuhoerer)?
     @ObservationIgnored private var woerterTask: Task<Void, Never>?
     @ObservationIgnored private var taktTask: Task<Void, Never>?
@@ -54,6 +63,8 @@ final class ProbeAblauf {
     @ObservationIgnored private var ordner: URL?
     @ObservationIgnored private var vorfaelle: [Vorfall] = []
     @ObservationIgnored private var woerter: [Wort] = []
+    /// Was die Erkennung endgültig gemeldet hat (nil: der Zuhörer unterscheidet nicht).
+    @ObservationIgnored private var endgueltige: [Wort]?
     @ObservationIgnored private var hitzeVerlauf: [ProbeMessung.Hitzepunkt] = []
     @ObservationIgnored private var nullUhr = 0
     @ObservationIgnored private var zuhoererStartUhr = 0
@@ -62,11 +73,37 @@ final class ProbeAblauf {
     @ObservationIgnored private var dreh = Kennung()
     @ObservationIgnored private var geraet = Kennung()
     @ObservationIgnored private var laufWeg: ZuhoerWeg = .a
+    /// Sprache und Art, mit denen der laufende Durchgang gestartet wurde (die Wahl ändert sich nicht mehr, aber so steht es fest).
+    @ObservationIgnored private var laufSprache: ProbeSprache = .kanal
+    @ObservationIgnored private var laufArt: ProbeArt = .ablesen
 
-    init(ausruestung: ProbeAusruestung, saetze: [String]) {
+    /// - Parameter texte: die Sätze des Probe-Texts je Sprache (im Betrieb aus dem App-Paket).
+    init(ausruestung: ProbeAusruestung, texte: @escaping (ProbeSprache) -> [String],
+         sprache: ProbeSprache = .kanal, art: ProbeArt = .ablesen) {
         self.ausruestung = ausruestung
-        self.saetze = saetze
-        mitlesen = Mitlesen(teile: ProbeText.teile(saetze: saetze), sprache: ProbeText.sprache)
+        self.texte = texte
+        self.sprache = sprache
+        self.art = art
+        let text = texte(sprache)
+        textSaetze = text
+        mitlesen = Mitlesen(teile: ProbeText.teile(saetze: art.mitText ? text : []), sprache: sprache.code)
+    }
+
+    /// Ein Probe-Text für alle Sprachen (Tests und Bilder); die Sprache ist Englisch, wie der Text.
+    convenience init(ausruestung: ProbeAusruestung, saetze: [String]) {
+        self.init(ausruestung: ausruestung, texte: { _ in saetze }, sprache: .englisch, art: .ablesen)
+    }
+
+    /// Wählt Sprache und Art des nächsten Durchgangs. Nur vor dem Start (nicht während der Aufnahme).
+    func waehlen(sprache neu: ProbeSprache? = nil, art neueArt: ProbeArt? = nil) {
+        guard phase != .laeuft, phase != .stoppt else { return }
+        if let neu, neu != sprache {
+            sprache = neu
+            textSaetze = texte(neu)
+        }
+        if let neueArt { art = neueArt }
+        aktuellerSatz = 0
+        mitlesen = Mitlesen(teile: ProbeText.teile(saetze: saetze), sprache: sprache.code)
     }
 
     // MARK: Vorbereiten
@@ -105,7 +142,9 @@ final class ProbeAblauf {
         meldung = ""
         let jetzt = Date()
         laufWeg = weg
-        let name = ProbeOrdner.name(datum: jetzt, weg: laufWeg)
+        laufSprache = sprache
+        laufArt = art
+        let name = ProbeOrdner.name(datum: jetzt, weg: laufWeg, art: laufArt)
         let ziel = ausruestung.basisOrdner.appendingPathComponent(name, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: ziel, withIntermediateDirectories: true)
@@ -120,23 +159,24 @@ final class ProbeAblauf {
         // Zurücksetzen
         vorfaelle = []
         woerter = []
+        endgueltige = nil
         hitzeVerlauf = []
         gehoerteWoerter = 0
         aktuellerSatz = 0
         dauerS = 0
         dreh = Kennung()
         geraet = Kennung()
-        mitlesen = Mitlesen(teile: ProbeText.teile(saetze: saetze), sprache: ProbeText.sprache)
+        mitlesen = Mitlesen(teile: ProbeText.teile(saetze: saetze), sprache: laufSprache.code)
         format = await ausruestung.kamera.format()
         akkuVorher = GeraetWerte.akku().prozent
         werteAuffrischen()
 
         let abbrueche = await ausruestung.kamera.abbrueche()
-        let hoerer = ausruestung.neuerZuhoerer(laufWeg)
+        let hoerer = ausruestung.neuerZuhoerer(laufWeg, laufSprache)
         zuhoerer = hoerer
         let strom: AsyncStream<Wort>
         do {
-            strom = try await hoerer.starten(sprache: ProbeText.sprache)
+            strom = try await hoerer.starten(sprache: laufSprache.code)
         } catch {
             zuhoerer = nil
             phase = .fehler("Der Zuhörer ließ sich nicht starten (Weg \(laufWeg.rawValue)): \(Self.text(error))")
@@ -196,6 +236,7 @@ final class ProbeAblauf {
             let clip = try await ausruestung.kamera.stoppen()
             await zuhoerer?.stoppen()
             await woerterTask?.value
+            endgueltige = await zuhoerer?.endgueltigeWoerter()
             zuhoerer = nil
             let zustand = await ausruestung.kamera.zustand()
             try schreiben(clip: clip, verloreneBilder: zustand.verloreneBilder, abbruch: abbruch)
@@ -332,18 +373,23 @@ final class ProbeAblauf {
         try EreignisDatei.schreiben(liste).write(to: ordner.appendingPathComponent(ProbeOrdner.ereignisse), options: .atomic)
 
         let versatz = Self.versatzMs(weg: laufWeg, zuhoererStartUhr: zuhoererStartUhr, erstesBildUhr: null)
-        let imClip = woerter.map { Wort(wort: $0.wort, vonMs: max(0, $0.vonMs + versatz), bisMs: max(0, $0.bisMs + versatz)) }
-        let transkript = Transkript(clipId: Kennung(), sprache: ProbeText.sprache, woerter: imClip)
+        // E02: Ins Transkript kommen nur endgültige Wörter (wenn der Zuhörer sie kennt), die Pausen werden aus ihnen gerechnet.
+        let quelle = endgueltige ?? woerter
+        let imClip = quelle.map { Wort(wort: $0.wort, vonMs: max(0, $0.vonMs + versatz), bisMs: max(0, $0.bisMs + versatz)) }
+        let sprechen = Sprechauswertung.auswerten(imClip)
+        let transkript = Transkript(clipId: Kennung(), sprache: laufSprache.code, woerter: imClip)
         try Kodierung.schreiben(transkript).write(to: ordner.appendingPathComponent(ProbeOrdner.transkript), options: .atomic)
 
         let groesse = (try? clip.datei.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
         let messung = ProbeMessung(
             geraet: GeraetWerte.modell(), system: GeraetWerte.system(),
             breite: format.breite, hoehe: format.hoehe, bildrate: format.bildrate, codec: format.codec, istZiel: format.istZiel,
-            weg: laufWeg.rawValue, sprache: ProbeText.sprache, dateiname: clip.datei.lastPathComponent,
+            weg: laufWeg.rawValue, sprache: laufSprache.code, dateiname: clip.datei.lastPathComponent,
             dauerMs: clip.dauerMs, dateigroesseBytes: groesse,
             akkuVorher: min(100, max(0, akkuVorher)), akkuNachher: min(100, max(0, GeraetWerte.akku().prozent)),
-            hitze: hitzeVerlauf, verloreneBilder: verloreneBilder)
+            hitze: hitzeVerlauf, verloreneBilder: verloreneBilder,
+            modus: laufArt.rawValue, pausenMs: sprechen.pausenMs, pauseSchwelleMs: laufArt.pauseSchwelleMs,
+            endgueltig: endgueltige != nil, woerterLive: woerter.count)
         try Kodierung.schreiben(messung).write(to: ordner.appendingPathComponent(ProbeOrdner.messung), options: .atomic)
     }
 

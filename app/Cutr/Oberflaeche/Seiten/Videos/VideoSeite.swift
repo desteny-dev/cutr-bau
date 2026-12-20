@@ -6,14 +6,19 @@ import DrehKern
 /// und einer großen Zahl; fehlt ein Wert, steht darunter ein Satz, was fehlt. Geplant und im Dreh folgt die Mini-Timeline des Plans
 /// (Kapitel → Szenen → Abschnitte, mit einer Zeile Text je Szene; sie zeigt, was gedreht ist); online folgen die Beschreibung des
 /// Posts und die Hook-Kurve. „Gedreht x von y“ und die Timeline kommen aus einer Zählung im Kern (`SzenenZaehlung`).
-/// Die Seite rechnet nichts: Alle Angaben und Texte kommen aus dem Kern (`VideoSeiteInhalt`).
+/// D10: Vom Plan zeigt die Seite nur Gliederung und Thema; ein Tipp auf die Plan-Karte öffnet die Plan-Seite. Ohne Plan steht
+/// dort der Eingang „Plan erstellen“. Sobald etwas gedreht ist, führt „Schneiden“ zum Platzhalter (der Schnitt kommt mit D11).
+/// Die Seite rechnet nichts: Alle Angaben und Texte kommen aus dem Kern (`VideoSeiteInhalt`, `SchneidenEinstieg`).
 /// Die Leiste mit den Tabs ist hier nicht zu sehen (`Ziel.zeigtLeiste`).
 struct VideoSeite: View {
     @Environment(AppZustand.self) private var zustand
     let videoId: Kennung
+    /// Öffnet eine Seite tiefer (Plan, Plan erstellen, Schneiden) im Stapel des Tabs.
+    let oeffne: (Ziel) -> Void
 
-    init(videoId: Kennung) {
+    init(videoId: Kennung, oeffne: @escaping (Ziel) -> Void = { _ in }) {
         self.videoId = videoId
+        self.oeffne = oeffne
     }
 
     private let spalten = [
@@ -34,6 +39,7 @@ struct VideoSeite: View {
             .padding(.top, Abstand.mittel)
             .padding(.bottom, Mass.platzUnten)
         }
+        .weicheKanten(.bottom)
         .background(Farbe.hintergrund.wert)
         .navigationTitle(video?.titel ?? "Video")
         .navigationBarTitleDisplayMode(.inline)
@@ -45,13 +51,27 @@ struct VideoSeite: View {
         kopf(video, inhalt)
         kacheln(inhalt)
         if let timeline = inhalt.timeline {
-            Karte { VideoTimelineBlock(timeline: timeline) }
+            Karte {
+                Taste(haptik: .leicht, stil: .zeile, aktion: { oeffne(.plan(videoId)) }) {
+                    VideoTimelineBlock(timeline: timeline)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier(Bedienkennung.videoSeite("plan"))
+            }
+        }
+        if SchneidenEinstieg.sichtbar(zaehlung: inhalt.timeline?.zaehlung) {
+            schneidenKarte
         }
         if let beschreibung = inhalt.beschreibung {
             Karte { VideoBeschreibungBlock(beschreibung: beschreibung) }
         }
-        // Die Timeline zeigt selbst, was noch fehlt; „Fehlt“ steht nur, wo es keine Timeline gibt (Material, Plan ohne Szenen).
-        if !inhalt.fehlend.isEmpty, inhalt.timeline == nil {
+        // Geplant ohne Plan (oder ohne Szenen): statt „Fehlt“ der Eingang, der den Plan anlegt (leere Stellen sind Eingänge).
+        if inhalt.karte == .plan, inhalt.timeline == nil {
+            Eingang("Plan erstellen", kennung: Bedienkennung.videoSeite("plan_erstellen")) {
+                oeffne(.planErstellen(videoId))
+            }
+        } else if !inhalt.fehlend.isEmpty, inhalt.timeline == nil {
+            // Die Timeline zeigt selbst, was noch fehlt; „Fehlt“ steht nur, wo es keine Timeline gibt (Material).
             Karte { VideoFehltBlock(titel: inhalt.fehlend, warnt: inhalt.karte == .material) }
         }
         if inhalt.karte == .zahlen {
@@ -98,6 +118,21 @@ struct VideoSeite: View {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    // MARK: - Schneiden (Platzhalter bis D11)
+
+    private var schneidenKarte: some View {
+        Karte {
+            Taste(haptik: .leicht, stil: .zeile, aktion: { oeffne(.schneiden(videoId)) }) {
+                Zeile(SchneidenEinstieg.titel, unten: {
+                    Nebentext(SchneidenEinstieg.zeile)
+                }, hinten: {
+                    ZeilenPfeil()
+                })
+            }
+            .accessibilityIdentifier(Bedienkennung.videoSeite("schneiden"))
         }
     }
 

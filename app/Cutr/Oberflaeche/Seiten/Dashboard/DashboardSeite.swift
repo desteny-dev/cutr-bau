@@ -11,13 +11,13 @@ struct DashboardAnfang: Equatable, Sendable {
 }
 
 /// Dashboard: der Überblick (Version 6). Von oben nach unten: Filter · Zahlen · (Nach Plattform) · Rhythmus (Heute oder Kalender,
-/// umschaltbar). „Letzte Videos“ gibt es hier nicht mehr (sie stehen im Tab Kanal). Keine freistehenden Überschriften: Jede Box
+/// umschaltbar; „Heute“ seit D10 als Woche oder Monat, Start mit dem Vorschlag des Kerns). Der Rhythmus steht seit D10 nur hier. „Letzte Videos“ gibt es hier nicht mehr (sie stehen im Tab Kanal). Keine freistehenden Überschriften: Jede Box
 /// trägt ihre kleine Beschriftung in sich, wo der Inhalt es nicht selbst sagt.
 /// Der Filter (Gesamt · die verbundenen Plattformen) gilt für die ganze Seite.
 /// Die Box oben hat „Follower“ und „Aufrufe“ mit ihren Zahlen, darunter immer die Säulen der Aufrufe; der runde Glas-Knopf oben
 /// rechts, sauber in der Karte, führt zur Seite Verlauf (die ganze Zeitleiste, gefiltert wie die Box).
 /// Die Seite rechnet nichts: Zahlen, Säulen, Vergleich, Rhythmus, Reihenfolge und alle Texte kommen aus dem Kern
-/// (`Uebersicht`, `Takt`, `RhythmusAnsicht`).
+/// (`Uebersicht`, `Takt`, `RhythmusAnsicht`, `RhythmusZeitraum`).
 struct DashboardSeite: View {
     @Environment(AppZustand.self) private var zustand
     private let unten: Bool

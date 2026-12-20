@@ -10,21 +10,29 @@ struct DrehAnfang: Equatable, Sendable {
     }
 }
 
-/// Dreh (Version 9): das Arbeits-Dashboard. Von oben nach unten:
-/// · „Neues Video“ als gut sichtbarer Knopf (Blatt von unten: erst das Format oder „Einzeln“, dann direkt drehen oder erst planen);
-/// · die Woche: oben ‹ KW 51 › mit der Spanne und das ⓘ (was die Zeichen bedeuten), darunter die wischbare Reihe der Format-Ringe
-///   genau dieser Woche (Auftrag D9: Die Woche wählt man bei den Ringen);
-/// · der Kalender, nur der Kalender: Woche als Streifen oder Monat (Schalter oben rechts, er ändert nur, was der Kalender zeigt);
-///   wechselt die Woche, bleibt der Kopf stehen und der Inhalt blendet über; seitlich wischen blättert eine Woche;
-/// · die Liste des geöffneten Tags: alle Videos des Tags mit ihrem Zeichen, dem Wort des Stands oder dem Satz zum Verzug;
-/// · die Knöpfe „Probe“ und „Geräte“ (gleich breit) · der Rhythmus.
-/// „Als Nächstes“ ist weg (D9): Welches Video spät dran ist, zeigen der rote Punkt im Kalender und die Liste des Tags; den nächsten
-/// Schritt trägt die Seite des Videos. Die Seite rechnet nichts: Zahlen, Zeichen, Punkte je Tag, Verzug und alle Texte kommen aus
-/// dem Kern (`DrehUebersicht`, `RhythmusAnsicht`).
+/// Dreh (Auftrag D10): eine feste Fläche, die nicht scrollt. Von oben nach unten:
+/// · die Woche: ‹ KW 51 › symmetrisch (Pfeile je 44 pt außen), darunter die wischbare Reihe der Format-Ringe genau dieser Woche
+///   (groß „2“, klein „von 3“);
+/// · der Kalender: oben rechts das ⓘ (was die Zeichen bedeuten; das Pop-up wächst aus dem Knopf) und der Schalter Woche · Monat;
+///   darunter Woche als Streifen oder Monat; wechselt die Woche, blendet der Inhalt über;
+/// · im Kalender der geöffnete Tag: so viele Videos, wie Platz haben (Regel im Kern: `DrehFlaeche.tagesZeilen`); was nicht passt,
+///   steht als „+ 2 weitere“ in der letzten Zeile und öffnet ein Blatt mit allen Videos des Tags. Ein leerer Tag (heute oder
+///   später) ist selbst der Eingang „Video für diesen Tag“;
+/// · unten fest: „Neues Video“ · „Probe“ · „Geräte“.
+/// Der Rhythmus steht seit D10 nur noch auf dem Dashboard; seitliches Wischen über den Kalender gibt es nicht mehr (die Pfeile
+/// blättern). Passt die Fläche nicht (Monat auf dem kleinen iPhone, größte Schrift), rollt dieselbe Fläche, statt etwas
+/// abzuschneiden. Die Seite rechnet nichts: Zahlen, Zeichen, Zeilen und alle Texte kommen aus dem Kern (`DrehUebersicht`,
+/// `RhythmusAnsicht`, `DrehFlaeche`).
 struct DrehSeite: View {
     @Environment(AppZustand.self) private var zustand
     @State private var infoOffen: Bool
     @State private var neuesOffen = false
+    @State private var tagOffen = false
+    /// Das Blatt, das nach dem Blatt „Neues Video“ kommt (zwei Blätter zugleich gehen nicht: erst schließt das eine).
+    @State private var wartend: AnlegeBlatt?
+    /// Freie Höhe für die Videos des Tags (gemessen; daraus rechnet der Kern, wie viele Zeilen passen).
+    @State private var frei: CGFloat = 0
+    @Namespace private var raum
     private let oeffne: (Ziel) -> Void
 
     /// - Parameters:
@@ -36,61 +44,86 @@ struct DrehSeite: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.rand) {
-                if zustand.gewaehlterKanal == nil {
+        Group {
+            if zustand.gewaehlterKanal == nil {
+                ScrollView {
                     Eingang("Kanal anlegen", kennung: Bedienkennung.kanalNeu) {
                         zustand.zeigeAnlegen(.kanal)
                     }
-                } else {
-                    neuesVideo
-                    woche
-                    kalender
-                    tagesListe
-                    werkzeug
-                    RhythmusKarte(oeffne: oeffne)
+                    .padding(.horizontal, Abstand.seite)
+                    .padding(.top, Abstand.mittel)
+                }
+            } else {
+                ViewThatFits(in: .vertical) {
+                    flaeche(fest: true)
+                    ScrollView {
+                        flaeche(fest: false)
+                    }
                 }
             }
-            .padding(.horizontal, Abstand.seite)
-            .padding(.top, Abstand.mittel)
-            .padding(.bottom, Mass.platzUnten)
         }
-        .infoFenster(offen: $infoOffen, titel: "Zeichen") {
+        .infoFenster(offen: $infoOffen, titel: "Zeichen", raum: raum, wachsenAus: Bedienkennung.info("dreh")) {
             StandLegende()
         }
         .blatt(istOffen: $neuesOffen, titel: "Neues Video") {
-            NeuesVideoWahl()
+            ScrollView {
+                NeuesVideoWahl(weiter: { blatt in
+                    wartend = blatt
+                    neuesOffen = false
+                })
+            }
+        }
+        .blatt(istOffen: $tagOffen, titel: DrehUebersicht.tagesTitel(zustand.drehBezug, heute: zustand.heute)) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(zustand.drehTagesEintraege, id: \.video.id) { eintrag in
+                        DrehVideoZeile(eintrag: eintrag) {
+                            tagOffen = false
+                            oeffne(.video(eintrag.video.id))
+                        }
+                    }
+                }
+            }
+        }
+        .onChange(of: neuesOffen) { _, offen in
+            guard !offen, let blatt = wartend else { return }
+            wartend = nil
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(Mass.blattWechselPause))
+                zustand.zeigeAnlegen(blatt)
+            }
         }
     }
 
-    // MARK: - Neues Video
-
-    /// Der Knopf „Neues Video“ öffnet das Blatt von unten (Format oder „Einzeln“ wählen, dann direkt drehen oder erst planen).
-    private var neuesVideo: some View {
-        Knopf("Neues Video", symbol: "plus") {
-            neuesOffen = true
+    /// Die ganze Fläche. `fest`: Der Tag nimmt die freie Höhe und zeigt so viele Zeilen, wie passen; sonst (rollend) alle.
+    private func flaeche(fest: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Abstand.mittel) {
+            woche
+            kalender(fest: fest)
+            knoepfe
         }
-        .accessibilityIdentifier(Bedienkennung.drehTab("neu"))
+        .padding(.horizontal, Abstand.seite)
+        .padding(.top, Abstand.klein)
+        .padding(.bottom, Abstand.mittel)
+        .frame(maxHeight: fest ? .infinity : nil, alignment: .top)
     }
 
     // MARK: - Woche mit den Ringen
 
-    /// Der Kopf der Woche: ‹ KW 51 › (klein die Spanne), „Heute“, wenn man woanders ist, und das ⓘ. Er blättert immer
-    /// wochenweise, auch wenn der Kalender den Monat zeigt: Die Ringe gehören zu genau dieser Woche.
+    /// Der Kopf der Woche: ‹ KW 51 › (klein die Spanne) und „Heute“, wenn man woanders ist. Er blättert immer wochenweise, auch
+    /// wenn der Kalender den Monat zeigt: Die Ringe gehören zu genau dieser Woche.
     private var wochenKopf: some View {
         let grenzen = RhythmusAnsicht.zeitraum(ansicht: .woche, bezug: zustand.drehBezug)
         let heuteDrin = zustand.heute >= grenzen.von && zustand.heute <= grenzen.bis
         let kopf = RhythmusAnsicht.kopfZeilen(ansicht: .woche, bezug: zustand.drehBezug)
-        return HStack(spacing: 0) {
-            ZeitraumKopf(
-                titel: kopf.gross, untertitel: kopf.klein, istHeute: heuteDrin,
-                kennungen: Bedienkennung.drehTab,
-                zurueck: { blaettere(-1) }, weiter: { blaettere(1) },
-                heute: { Bewegung.mit(.wechsel) { zustand.waehle(drehTag: nil) } })
-            InfoKnopf(offen: $infoOffen, kennung: Bedienkennung.info("dreh"))
-        }
+        return ZeitraumKopf(
+            titel: kopf.gross, untertitel: kopf.klein, istHeute: heuteDrin,
+            kennungen: Bedienkennung.drehTab,
+            zurueck: { blaettere(-1) }, weiter: { blaettere(1) },
+            heute: { Bewegung.mit(.wechsel) { zustand.waehle(drehTag: nil) } })
     }
 
+    /// Die Ringe der Woche; ohne Format steht in derselben Karte der Eingang „Neues Format“.
     @ViewBuilder
     private var woche: some View {
         let kacheln = zustand.formatAktivitaeten
@@ -98,9 +131,10 @@ struct DrehSeite: View {
             Karte {
                 wochenKopf
                     .padding(Abstand.normal)
-            }
-            Eingang("Neues Format", kennung: Bedienkennung.neuesFormat) {
-                zustand.zeigeAnlegen(.format)
+                Eingang("Neues Format", kennung: Bedienkennung.neuesFormat) {
+                    zustand.zeigeAnlegen(.format)
+                }
+                .padding(Abstand.rand)
             }
         } else {
             FormatUebersicht(aktivitaeten: kacheln) {
@@ -125,73 +159,84 @@ struct DrehSeite: View {
             set: { neu in Bewegung.mit(.wechsel) { zustand.waehle(drehAnsicht: neu) } })
     }
 
-    private var ansichtWahl: some View {
-        Schalter(
-            plaetze: [
-                SchalterPlatz(
-                    RhythmusAnsicht.titel(.woche), wert: KalenderAnsicht.woche, kennung: Bedienkennung.drehTab("ansicht_woche")),
-                SchalterPlatz(
-                    RhythmusAnsicht.titel(.monat), wert: KalenderAnsicht.monat, kennung: Bedienkennung.drehTab("ansicht_monat")),
-            ],
-            gewaehlt: ansichtBinding
-        )
-        .frame(width: Mass.zeitraumWahlBreite)
+    /// Oben rechts im Kalender: das ⓘ links neben dem Schalter Woche · Monat.
+    private var kalenderRechts: some View {
+        HStack(spacing: Abstand.klein) {
+            InfoKnopf(offen: $infoOffen, kennung: Bedienkennung.info("dreh"), raum: raum)
+            Schalter(
+                plaetze: [
+                    SchalterPlatz(
+                        RhythmusAnsicht.titel(.woche), wert: KalenderAnsicht.woche,
+                        kennung: Bedienkennung.drehTab("ansicht_woche")),
+                    SchalterPlatz(
+                        RhythmusAnsicht.titel(.monat), wert: KalenderAnsicht.monat,
+                        kennung: Bedienkennung.drehTab("ansicht_monat")),
+                ],
+                gewaehlt: ansichtBinding
+            )
+            .frame(width: Mass.zeitraumWahlBreite)
+        }
     }
 
-    /// Nur der Kalender. Wechselt der gezeigte Zeitraum (andere Woche, anderer Monat), blendet der Inhalt über, ohne zu
-    /// schieben: Alter und neuer Inhalt liegen dabei übereinander (ZStack), die Karte springt nicht.
-    private var kalender: some View {
+    /// Der Kalender und darunter der geöffnete Tag. Wechselt der gezeigte Zeitraum (andere Woche, anderer Monat), blendet der
+    /// Inhalt über, ohne zu schieben: Alter und neuer Inhalt liegen dabei übereinander (ZStack), die Karte springt nicht.
+    private func kalender(fest: Bool) -> some View {
         let ansicht = ansichtBinding.wrappedValue
         let zeitraum = RhythmusAnsicht.zeitraum(ansicht: ansicht, bezug: zustand.drehBezug)
-        return Karte("Kalender", rechts: AnyView(ansichtWahl)) {
-            KartenBlock {
-                ZStack(alignment: .top) {
-                    kalenderInhalt(ansicht)
-                        .id(zeitraum.von)
-                        .transition(.opacity)
-                }
-                .contentShape(Rectangle())
-                .simultaneousGesture(wischen)
+        return Karte("Kalender", rechts: AnyView(kalenderRechts)) {
+            ZStack(alignment: .top) {
+                kalenderInhalt(ansicht)
+                    .id(zeitraum.von)
+                    .transition(.opacity)
             }
+            .padding(.horizontal, Abstand.normal)
+            .padding(.vertical, Abstand.mittel)
+            tag(fest: fest)
         }
+        .frame(maxHeight: fest ? .infinity : nil, alignment: .top)
     }
 
     @ViewBuilder
     private func kalenderInhalt(_ ansicht: KalenderAnsicht) -> some View {
         if ansicht == .monat {
             MonatsKalender(
-                monat: zustand.drehMonat, gewaehlt: zustand.drehBezug,
+                monat: zustand.drehMonat, gewaehlt: zustand.drehBezug, tagHoehe: Mass.drehMonatsTag,
                 waehle: { zustand.waehle(drehTag: $0) })
         } else {
             WochenStreifen(
-                woche: zustand.drehWoche, gewaehlt: zustand.drehBezug,
+                woche: zustand.drehWoche, gewaehlt: zustand.drehBezug, hoehe: Mass.drehWochenTag,
                 waehle: { zustand.waehle(drehTag: $0) })
         }
     }
 
-    /// Seitlich über den Kalender wischen blättert eine Woche (nach links: weiter). Senkrecht bleibt das Rollen der Seite.
-    private var wischen: some Gesture {
-        DragGesture(minimumDistance: Mass.tippMin / 2)
-            .onEnded { zug in
-                let quer = zug.translation.width
-                guard abs(quer) > Mass.tippMin, abs(quer) > abs(zug.translation.height) else { return }
-                blaettere(quer < 0 ? 1 : -1)
-            }
-    }
-
     // MARK: - Der geöffnete Tag
 
-    /// Die Liste des geöffneten Tags: Titel „Heute, 19. Dezember“, alle Videos des Tags mit ihrem Zeichen (alle Punkte stehen nur
-    /// hier), darunter das Wort des Stands oder „Seit 10 Tagen im Verzug“. Heute und später legt das ＋ oben ein Video an; an einem
-    /// leeren Tag ist die Liste selbst der Eingang, an einem leeren Tag in der Vergangenheit steht ein Wort.
+    /// Der geöffnete Tag: oben klein „Heute, 19. Dezember“ (heute und später mit ＋), darunter seine Videos. Fest: so viele Zeilen,
+    /// wie in die freie Höhe passen, die letzte wird zu „+ 2 weitere“. Leer: heute und später ist die Fläche der Eingang, früher
+    /// steht ein Wort.
     @ViewBuilder
-    private var tagesListe: some View {
+    private func tag(fest: Bool) -> some View {
         let liste = zustand.drehTagesEintraege
-        let titel = DrehUebersicht.tagesTitel(zustand.drehBezug, heute: zustand.heute)
         let spaeter = zustand.drehBezug >= zustand.heute
-        if liste.isEmpty {
-            Karte(titel) {
-                KartenBlock {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Abstand.mittel) {
+                Text(DrehUebersicht.tagesTitel(zustand.drehBezug, heute: zustand.heute))
+                    .font(Schrift.beschriftung.font)
+                    .foregroundStyle(Farbe.nebentext.wert)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: Abstand.mittel)
+                if spaeter, !liste.isEmpty {
+                    PlusKnopf(vorlesen: "Video für diesen Tag", kennung: Bedienkennung.drehTab("tag_neu")) {
+                        neuesOffen = true
+                    }
+                }
+            }
+            .padding(.leading, Abstand.rand)
+            .padding(.trailing, Abstand.normal)
+            .frame(minHeight: Mass.tippMin)
+            if liste.isEmpty {
+                Group {
                     if spaeter {
                         Eingang("Video für diesen Tag", kennung: Bedienkennung.drehTab("tag_neu")) {
                             neuesOffen = true
@@ -200,38 +245,86 @@ struct DrehSeite: View {
                         Nebentext(KalenderText.nichts)
                     }
                 }
-            }
-        } else {
-            Karte(titel, plus: spaeter ? neuAmTag : nil) {
-                ForEach(liste, id: \.video.id) { eintrag in
-                    DrehVideoZeile(eintrag: eintrag) { oeffne(.video(eintrag.video.id)) }
+                .padding(.horizontal, Abstand.rand)
+                .padding(.bottom, Abstand.rand)
+                .frame(maxHeight: fest ? .infinity : nil, alignment: .top)
+            } else if fest {
+                Color.clear
+                    .frame(minHeight: CGFloat(DrehFlaeche.zeilenHoehe), maxHeight: .infinity)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }, action: { frei = $0 })
+                    .overlay(alignment: .top) {
+                        tagesZeilen(liste)
+                    }
+                    .padding(.bottom, Abstand.mittel)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(liste, id: \.video.id) { eintrag in
+                        DrehVideoZeile(eintrag: eintrag, knapp: true) { oeffne(.video(eintrag.video.id)) }
+                    }
                 }
+                .padding(.bottom, Abstand.mittel)
             }
         }
     }
 
-    private var neuAmTag: PlusZiel {
-        PlusZiel(vorlesen: "Video für diesen Tag", kennung: Bedienkennung.drehTab("tag_neu"), aktion: { neuesOffen = true })
+    /// So viele Zeilen, wie passen (Kern: `DrehFlaeche.tagesZeilen`), dahinter „+ 2 weitere“ (öffnet alle Videos des Tags).
+    private func tagesZeilen(_ liste: [DrehEintrag]) -> some View {
+        let teilung = DrehFlaeche.tagesZeilen(frei: Double(frei), anzahl: liste.count)
+        return VStack(spacing: 0) {
+            ForEach(liste.prefix(teilung.zeigen), id: \.video.id) { eintrag in
+                DrehVideoZeile(eintrag: eintrag, knapp: true) { oeffne(.video(eintrag.video.id)) }
+            }
+            if let weitere = DrehFlaeche.weitereText(teilung.weitere) {
+                Taste(haptik: .leicht, stil: .zeile, aktion: { tagOffen = true }) {
+                    HStack(spacing: Abstand.normal) {
+                        Text(weitere)
+                            .font(Schrift.chip.font)
+                            .foregroundStyle(Farbe.akzent.wert)
+                            .lineLimit(1)
+                        Spacer(minLength: Abstand.mittel)
+                        ZeilenPfeil()
+                    }
+                    .padding(.horizontal, Abstand.rand)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: CGFloat(DrehFlaeche.zeilenHoehe))
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier(Bedienkennung.drehTab("tag_weitere"))
+            }
+        }
     }
 
-    // MARK: - Probe und Geräte
+    // MARK: - Unten fest
 
-    /// Zwei gleich breite Knöpfe, über die ganze Breite verteilt.
-    private var werkzeug: some View {
-        HStack(spacing: Abstand.normal) {
-            Knopf("Probe", symbol: "slider.horizontal.3", art: .neben, kompakt: true) {
+    /// „Neues Video“ (Hauptknopf, nimmt den Platz), daneben „Probe“ und „Geräte“ so breit wie ihr Wort.
+    private var knoepfe: some View {
+        HStack(spacing: Abstand.mittel) {
+            Knopf("Neues Video", symbol: "plus", kompakt: true) {
+                neuesOffen = true
+            }
+            .accessibilityIdentifier(Bedienkennung.drehTab("neu"))
+            Knopf("Probe", art: .neben, kompakt: true) {
                 oeffne(.probe)
             }
+            .fixedSize(horizontal: true, vertical: false)
             .accessibilityIdentifier(Bedienkennung.drehTab("probe"))
-            Knopf("Geräte", symbol: "iphone", art: .neben, kompakt: true) {
+            Knopf("Geräte", art: .neben, kompakt: true) {
                 oeffne(.geraete)
             }
+            .fixedSize(horizontal: true, vertical: false)
             .accessibilityIdentifier(Bedienkennung.drehTab("geraete"))
         }
+        .dynamicTypeSize(...Werte.groessteSchriftLeiste)
     }
 }
 
 extension Mass {
     /// Breite des Schalters „Woche · Monat“ oben rechts in der Karte Kalender.
     static let zeitraumWahlBreite: CGFloat = 156
+    /// Höhe einer Spalte des Wochenstreifens im Tab Dreh (D10, feste Fläche; Wochentag, Zahl, 2 × 2 Zeichen).
+    static let drehWochenTag: CGFloat = 96
+    /// Höhe eines Tags im Monat im Tab Dreh (D10, feste Fläche).
+    static let drehMonatsTag: CGFloat = 56
+    /// Pause zwischen dem Schließen eines Blatts und dem Öffnen des nächsten (Sekunden; zwei Blätter zugleich gehen nicht).
+    static let blattWechselPause: Double = 0.45
 }

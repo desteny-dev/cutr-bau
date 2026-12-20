@@ -23,6 +23,8 @@ actor EchterZuhoerer: Zuhoerer {
     private var aufgabe: Task<Void, Never>?
     private var wortFortsetzung: AsyncStream<Wort>.Continuation?
     private var maschine: AVAudioEngine?
+    /// Die endgültigen Wörter des letzten Zuhörens (E02).
+    private var endgueltig: [Wort] = []
 
     init(weg: ZuhoerWeg) {
         self.weg = weg
@@ -72,14 +74,17 @@ actor EchterZuhoerer: Zuhoerer {
         let woerter = AsyncStream.makeStream(of: Wort.self)
         wortFortsetzung = woerter.continuation
         let ausgabe = woerter.continuation
+        endgueltig = []
         aufgabe = Task {
-            var filter = WortFilter()
+            var sammler = HoerSammler()
             do {
                 for try await ergebnis in erkenner.results {
                     let roh = Self.woerter(aus: ergebnis.text)
-                    for wort in filter.neu(roh, endgueltig: ergebnis.isFinal) {
+                    for wort in sammler.neu(roh, endgueltig: ergebnis.isFinal) {
                         ausgabe.yield(wort)
                     }
+                    // E02: Das Transkript bekommt nur, was die Erkennung endgültig gemeldet hat.
+                    self.endgueltig = sammler.endgueltigeWoerter
                 }
             } catch {
                 // Das Ende der Erkennung (auch durch einen Fehler) beendet den Strom unten.
@@ -118,6 +123,9 @@ actor EchterZuhoerer: Zuhoerer {
         wortFortsetzung?.finish()
         wortFortsetzung = nil
     }
+
+    /// Nach `stoppen()`: alle Wörter, die die Erkennung endgültig gemeldet hat (nicht die vorläufigen).
+    func endgueltigeWoerter() async -> [Wort]? { endgueltig }
 
     // MARK: Weg B
 

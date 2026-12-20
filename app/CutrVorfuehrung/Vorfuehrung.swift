@@ -80,8 +80,9 @@ final class Vorfuehrung: XCTestCase {
         // Archiv: Wo stehen Liste und Raster? Dann Dreh: die erste Zeile der Format-Übersicht öffnet die Seite des Formats.
         tippe(tabVideos, in: app, danach: 0.8)
         baum(app, "baum_archiv")
-        let videosListe = stelle(Bedienkennung.videosListe, in: app, ersatz: CGVector(dx: 0.8, dy: 0.2))
-        let videosRaster = stelle(Bedienkennung.videosRaster, in: app, ersatz: CGVector(dx: 0.9, dy: 0.2))
+        // D10: ein Umschalter Liste/Kacheln oben neben der Suche; erster Tipp zeigt die Liste, zweiter wieder die Kacheln.
+        let videosListe = stelle(Bedienkennung.archivDarstellung, in: app, ersatz: CGVector(dx: 0.9, dy: 0.12))
+        let videosRaster = videosListe
         tippe(tabDreh, in: app, danach: 0.8)
         let kachel = stelle(
             "dreh_tab_format_<Name> (Zeile)", in: app,

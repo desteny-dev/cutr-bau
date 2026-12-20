@@ -152,8 +152,9 @@ struct VideoFaktKachel: View {
 /// ist, wo man steht). Je Kapitel ein Kopf (Farbpunkt, Name, Zeit), darunter seine Szenen mit Nummer: vorn der Stand (Haken =
 /// gedreht, orange Ring = als Nächstes dran, grauer Ring = offen, nichts = ohne Dreh), dann Name und Dauer, darunter „von–bis“
 /// und ein Strich, so lang wie die Szene im Vergleich zur längsten. Die Szene, die dran ist, trägt einen orangen Rahmen und das
-/// Wort „Als Nächstes“. Namen, Zeiten, Längen, Stand und Liedtext kommen aus dem Kern (`VideoSeiteTimeline`); der Baustein rechnet
-/// nichts.
+/// Wort „Als Nächstes“. D10: Vom Plan zeigt die Video-Seite nur Gliederung und Thema (kein ausgeschriebener Text); der Pfeil im
+/// Kopf sagt, dass ein Tipp auf die Karte die Plan-Seite öffnet. Namen, Zeiten, Längen, Stand und Thema kommen aus dem Kern
+/// (`VideoSeiteTimeline`); der Baustein rechnet nichts.
 struct VideoTimelineBlock: View {
     let timeline: VideoSeiteTimeline
 
@@ -163,6 +164,7 @@ struct VideoTimelineBlock: View {
                 Beschriftung("Plan")
                 Spacer(minLength: Abstand.mittel)
                 Beschriftung(timeline.laengeText)
+                ZeilenPfeil()
             }
             ForEach(timeline.kapitel, id: \.id) { kapitel in
                 kapitelBlock(kapitel)
@@ -201,7 +203,7 @@ struct VideoTimelineBlock: View {
     private func szeneZeile(_ szene: VideoSeiteSzene) -> some View {
         let dran = szene.stand == .dran
         return HStack(alignment: .firstTextBaseline, spacing: Abstand.mittel) {
-            standZeichen(szene.stand)
+            SzenenStandZeichen(stand: szene.stand)
                 .frame(width: Mass.timelineZeichenPlatz, height: Mass.timelineZeichenPlatz)
                 .alignmentGuide(.firstTextBaseline) { mass in mass[VerticalAlignment.center] + Mass.planZeichenVersatz }
             Text(String(szene.nummer))
@@ -237,10 +239,9 @@ struct VideoTimelineBlock: View {
                     Spacer(minLength: Abstand.mittel)
                     PlanDauerStrich(anteil: szene.laengenAnteil, ton: szene.farbe)
                 }
-                if let liedtext = szene.liedtext {
-                    Text(liedtext)
+                if let thema = szene.thema {
+                    Text(thema)
                         .font(Schrift.nebentext.font)
-                        .italic()
                         .foregroundStyle(Farbe.nebentext.wert)
                         .multilineTextAlignment(.leading)
                         .lineLimit(2)
@@ -268,22 +269,26 @@ struct VideoTimelineBlock: View {
         .accessibilityIdentifier(Bedienkennung.videoSeite("szene_" + String(szene.nummer)))
     }
 
-    /// Das Zeichen des Stands; ohne Dreh (B-Roll) bleibt der Platz leer.
-    @ViewBuilder
-    private func standZeichen(_ stand: VideoSeiteSzenenStand) -> some View {
+    private func vorlesen(_ szene: VideoSeiteSzene) -> String {
+        var teile = [String(szene.nummer), szene.name, szene.dauerText, szene.zeitText, szene.stand.wort]
+        if let thema = szene.thema { teile.append(thema) }
+        if let abschnitte = szene.abschnittText { teile.append(abschnitte) }
+        return teile.joined(separator: ", ")
+    }
+}
+
+/// Das Zeichen des Stands einer Szene (Video-Seite und Plan-Seite, eine Stelle): Haken = gedreht, oranger Ring = dran,
+/// grauer Ring = offen; ohne Dreh (B-Roll) bleibt der Platz leer.
+struct SzenenStandZeichen: View {
+    let stand: VideoSeiteSzenenStand
+
+    var body: some View {
         switch stand {
         case .gedreht: StandPunkt(.erledigt)
         case .dran: StandPunkt(.dran)
         case .offen: StandPunkt(.offen)
         case .ohneDreh: Color.clear
         }
-    }
-
-    private func vorlesen(_ szene: VideoSeiteSzene) -> String {
-        var teile = [String(szene.nummer), szene.name, szene.dauerText, szene.zeitText, szene.stand.wort]
-        if let liedtext = szene.liedtext { teile.append(liedtext) }
-        if let abschnitte = szene.abschnittText { teile.append(abschnitte) }
-        return teile.joined(separator: ", ")
     }
 }
 
