@@ -96,6 +96,15 @@ struct AufnahmeSeiteDaten {
     /// „Dreh beenden“ im Menü „Optionen“: zurück zur Video-Seite, die Takes bleiben. nil = die Seite hat keinen Weg zurück (die
     /// Probe); dann steht der Teil nicht im Menü (kein Knopf ohne Wirkung).
     var beenden: (() -> Void)?
+    /// E04: Wo die Steuerung gerade ist (Satz oder Anfang des Teils); nil = der Zeiger bleibt, wo man ihn hinzieht. Während des
+    /// Takes folgt der Zeiger diesem Wert.
+    var liveZeigerMs: Int?
+    /// E04: Ablesen oder Frei im ganzen Dreh (Timeline: Stichworte statt Text); nil = die Angabe am Teil.
+    var textModus: DrehTextModus?
+    /// E04: Die Teile des Menüs „Optionen“ (Kern: `AufnahmeMenueTeil.imDreh`); nil = die der Probe.
+    var menueTeile: [AufnahmeMenueTeil]?
+    /// E04: Was in einem Teil des Menüs steht, den die Seite selbst nicht kennt (Kamera vorn/hinten, Text); nil = der Teil fehlt.
+    var menueInhalt: (AufnahmeMenueTeil) -> AnyView? = { _ in nil }
 
     init(
         ansicht: AufnahmeAnsicht,

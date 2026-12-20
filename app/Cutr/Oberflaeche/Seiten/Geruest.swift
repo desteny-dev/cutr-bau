@@ -53,6 +53,8 @@ struct Geruest: View {
     /// Gemessene Höhe der Leiste unten. So viel Platz bekommt jede Seite unter ihrem Inhalt,
     /// damit die letzte Zeile über der Leiste erreichbar ist (die Leiste wächst mit der Schrift).
     @State private var leisteHoehe: CGFloat = Mass.leisteHoehe
+    /// E04: Der Dreh eines Videos, der gerade als Vollbild offen ist; nil = keiner.
+    @State private var drehLauf: DrehLauf?
     @Environment(\.scenePhase) private var szene
     private let dashboard: DashboardAnfang
     private let dreh: DrehAnfang
@@ -217,22 +219,32 @@ struct Geruest: View {
                 geheZumDreh(neu)
             }
         }
-        // „Drehen“ auf der Seite eines Videos: heute führt es zur Dreh-Seite (die echte Steuerung kommt mit E04).
+        // „Drehen“ auf der Seite eines Videos: Tab Dreh, darüber die Dreh-Seite des Videos (E04).
         .onChange(of: zustand.drehWunsch) { _, neu in
             guard let neu else { return }
             zustand.drehWunsch = nil
             geheZumDreh(neu)
         }
+        .drehVollbild(istOffen: Binding(get: { drehLauf != nil }, set: { offen in if !offen { drehLauf = nil } })) {
+            if let drehLauf {
+                DrehLaufSeite(lauf: drehLauf)
+            }
+        }
         .tint(Farbe.akzent.wert)
     }
 
-    /// Wechselt in den Tab Dreh und zeigt dort den Tag des Videos (Kern: `DrehEinstieg.tag`).
+    /// Wechselt in den Tab Dreh und zeigt dort den Tag des Videos (Kern: `DrehEinstieg.tag`). E04: Mit Konto und Plan geht
+    /// darüber gleich die Dreh-Seite des Videos auf (im Beispiel-Modus gibt es keinen Aufnahme-Dienst, dort bleibt der Tab).
     private func geheZumDreh(_ videoId: Kennung) {
         if let video = zustand.daten.videos.first(where: { $0.id == videoId }) {
             zustand.waehle(drehTag: DrehEinstieg.tag(video: video, heute: zustand.heute))
         }
         kanalOffen = false
         ort = .dreh
+        if drehLauf == nil, let lauf = DrehLauf.machen(videoId: videoId, zustand: zustand) {
+            lauf.schliessen = { drehLauf = nil }
+            drehLauf = lauf
+        }
     }
 
     /// Ein Tab mit seinem Navigations-Stapel.

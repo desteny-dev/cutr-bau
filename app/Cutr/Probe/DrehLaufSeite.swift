@@ -1,0 +1,190 @@
+import SwiftUI
+import DrehKern
+
+// Auftrag E04: die Dreh-Seite eines Videos (Vollbild, dunkel). Sie ist die Aufnahme-Seite (D10) mit dem Plan des Videos; was sie
+// zeigt und was die Knöpfe tun, kommt aus dem `DrehLauf` (der die Dreh-Steuerung bedient) und dem Kern (`DrehSeite`). Das Menü
+// „Optionen“ zeigt nur, was hier wirkt (`AufnahmeMenueTeil.imDreh`): Kamera vorn/hinten (nur vor dem Start), Text (Ablesen/Frei,
+// Größe) und Dreh beenden. Die App und die Bilder (Katalog) zeichnen dieselbe Ansicht (`DrehSeitenAnsicht`).
+
+/// Die Dreh-Seite mit dem echten Dreh-Lauf.
+struct DrehLaufSeite: View {
+    @Bindable var lauf: DrehLauf
+
+    var body: some View {
+        Group {
+            if lauf.bereit {
+                DrehSeitenAnsicht(eingabe: lauf.eingabe, bild: AnyView(bild.id(lauf.kameraSeite)), aktionen: aktionen)
+            } else {
+                // Bis die Kamera bereit ist und ein offener Dreh wiedergefunden ist: die ruhige, dunkle Fläche.
+                Farbe.hintergrund.wert
+                    .ignoresSafeArea()
+                    .accessibilityIdentifier(Bedienkennung.aufnahme("dreh_vorbereiten"))
+            }
+        }
+        .task { await lauf.oeffnen() }
+    }
+
+    private var aktionen: DrehSeitenAktionen {
+        DrehSeitenAktionen(
+            knopf: { knopf, wahl in lauf.knopf(knopf, wahl: wahl) },
+            merken: { lauf.merken() },
+            beenden: { lauf.beenden() },
+            kamera: { lauf.kameraWechseln($0) },
+            textModus: { lauf.textModusSetzen($0) },
+            schrift: { lauf.schriftStufe = $0 })
+    }
+
+    @ViewBuilder
+    private var bild: some View {
+        if let vorschau = lauf.ausruestung?.vorschau {
+            switch vorschau {
+            case .kamera(let sitzung): KameraVorschau(sitzung: sitzung)
+            case .testvideo: SimulatorVorschau()
+            case .keine: AufnahmeBildPlatzhalter()
+            }
+        } else {
+            AufnahmeBildPlatzhalter()
+        }
+    }
+}
+
+/// Was die Dreh-Seite zeigt: der Stand der Steuerung und was dazu gehört. Die Werte daraus rechnet der Kern (`DrehSeite`).
+struct DrehSeitenEingabe {
+    /// Der Stand der Steuerung; nil = noch kein Dreh auf dieser Seite.
+    var stand: DrehSeitenStand?
+    var plan: Plan
+    var tempo: Int?
+    var takes: [Kennung: [AufnahmeTakeEingabe]]
+    /// Die Auswahl an der Pille beim Öffnen (die des wiedergefundenen Drehs, sonst alles).
+    var startAuswahl: AufnahmeAuswahl = .alles
+    var textModus: DrehTextModus = .ablesen
+    /// Schriftgröße in drei Stufen: 0, 1, 2 (`ProbeSeite.schriftGroessen`).
+    var schriftStufe = 1
+    var kameraSeite: KameraSeite = .vorn
+    var geraetZustand: GeraetZustand?
+    /// Fehler oder Hinweis der Steuerung (`DrehSeite.meldung`).
+    var meldung: String?
+    /// Ein Befehl läuft: Die Knöpfe warten.
+    var beschaeftigt = false
+    /// Die Kamera ist vorbereitet (sonst kein Start).
+    var kameraBereit = true
+
+    var phase: SteuerungsPhase? { stand?.phase }
+
+    var ansicht: AufnahmeAnsicht {
+        let jetzt = stand ?? DrehSeitenStand(phase: .bereit, textModus: textModus)
+        return DrehSeite.aufnahmeAnsicht(stand: jetzt, zustand: geraetZustand, saetze: DrehSeite.saetze(stand: jetzt, plan: plan))
+    }
+
+    /// Wo der Zeiger der Timeline steht (während der Aufnahme folgt er der Steuerung).
+    var zeigerMs: Int? {
+        guard let stand else { return nil }
+        return DrehSeite.zeigerMs(stand: stand, plan: plan, tempo: tempo)
+    }
+}
+
+/// Was die Bedienung der Dreh-Seite tut (im Katalog: nichts).
+struct DrehSeitenAktionen {
+    var knopf: (AufnahmeKnopf, AufnahmeAuswahl) -> Void = { _, _ in }
+    var merken: () -> Void = {}
+    var beenden: () -> Void = {}
+    var kamera: (KameraSeite) -> Void = { _ in }
+    var textModus: (DrehTextModus) -> Void = { _ in }
+    var schrift: (Int) -> Void = { _ in }
+}
+
+/// Die Aufnahme-Seite für einen Dreh mit einem iPhone.
+struct DrehSeitenAnsicht: View {
+    let eingabe: DrehSeitenEingabe
+    let bild: AnyView
+    let aktionen: DrehSeitenAktionen
+    /// Nur für die Bilder: das Menü „Optionen“ ist offen.
+    var menueOffen = false
+
+    var body: some View {
+        AufnahmeSeite(daten: daten)
+    }
+
+    private var daten: AufnahmeSeiteDaten {
+        let stufe = min(max(eingabe.schriftStufe, 0), ProbeSeite.schriftGroessen.count - 1)
+        let ansicht = eingabe.ansicht
+        var merkenAktion: (() -> Void)?
+        if eingabe.phase == .aufnahme {
+            merkenAktion = aktionen.merken
+        }
+        var gesperrt: Set<AufnahmeKnopf> = []
+        if eingabe.beschaeftigt {
+            gesperrt = Set(AufnahmeKnopf.allCases)
+        } else if !eingabe.kameraBereit {
+            gesperrt = [.start]
+        }
+        var start = AufnahmeStart()
+        start.auswahl = eingabe.startAuswahl
+        start.zeigerMs = eingabe.zeigerMs ?? 0
+        start.kameraMenueOffen = menueOffen
+        var neu = AufnahmeSeiteDaten(
+            ansicht: ansicht,
+            bild: bild,
+            plan: AufnahmePlanDaten(plan: eingabe.plan, tempo: eingabe.tempo, takes: eingabe.takes),
+            takeNummer: eingabe.stand?.takeNummer,
+            start: start,
+            vorbereitung: vorbereitung,
+            jetztGroesse: ProbeSeite.schriftGroessen[stufe],
+            gesperrt: gesperrt,
+            merken: merkenAktion,
+            aktion: aktionen.knopf,
+            beenden: aktionen.beenden)
+        neu.liveZeigerMs = eingabe.zeigerMs
+        neu.textModus = eingabe.textModus
+        neu.menueTeile = AufnahmeMenueTeil.imDreh(
+            hatWarnung: ansicht.hatWarnung, kameraWechsel: DrehSeite.kameraWechselMoeglich(phase: eingabe.phase))
+        neu.menueInhalt = { teil in menueInhalt(teil) }
+        return neu
+    }
+
+    /// Vor dem Start: ein Fehler oder der Hinweis der Steuerung (z. B. nach einem Neustart); sonst nichts.
+    private var vorbereitung: AnyView? {
+        guard let meldung = eingabe.meldung else { return nil }
+        return AnyView(
+            Text(meldung)
+                .font(Schrift.chip.font)
+                .foregroundStyle(Farbe.text.wert)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier(Bedienkennung.aufnahme("dreh_meldung")))
+    }
+
+    // MARK: Menü „Optionen“
+
+    private func menueInhalt(_ teil: AufnahmeMenueTeil) -> AnyView? {
+        switch teil {
+        case .kameraSeite: return AnyView(kameraSchalter)
+        case .sprechArt: return AnyView(textEinstellungen)
+        case .warnungen, .kameras, .bildHilfen, .kameraDaten, .beenden: return nil
+        }
+    }
+
+    /// Vordere oder hintere Kamera (nur vor dem Start eines Drehs; der Kern entscheidet, ob der Teil da ist).
+    private var kameraSchalter: some View {
+        Schalter(
+            plaetze: KameraSeite.allCases.map {
+                SchalterPlatz(DrehSeite.kameraWort($0), wert: $0, kennung: Bedienkennung.aufnahme("kamera_" + $0.rawValue))
+            },
+            gewaehlt: Binding(get: { eingabe.kameraSeite }, set: { aktionen.kamera($0) }))
+    }
+
+    /// Ablesen oder Frei (gilt im ganzen Dreh und bleibt am Video) und die Größe des Texts.
+    private var textEinstellungen: some View {
+        VStack(alignment: .leading, spacing: Abstand.mittel) {
+            Schalter(
+                plaetze: DrehTextModus.allCases.map {
+                    SchalterPlatz(PlanErstellen.modusWort($0), wert: $0, kennung: Bedienkennung.aufnahme("text_" + $0.rawValue))
+                },
+                gewaehlt: Binding(get: { eingabe.textModus }, set: { aktionen.textModus($0) }))
+            Schalter(
+                plaetze: DrehSeite.schriftWorte.indices.map {
+                    SchalterPlatz(DrehSeite.schriftWorte[$0], wert: $0, kennung: Bedienkennung.aufnahme("schrift_" + String($0)))
+                },
+                gewaehlt: Binding(get: { eingabe.schriftStufe }, set: { aktionen.schrift($0) }))
+        }
+    }
+}

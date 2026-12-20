@@ -137,14 +137,37 @@ public enum Erkennung {
 
     /// Takes und Prüf-Stücke einer Aufnahme, schon durch die `Belegung` (nichts doppelt, jede Spanne ≥ 1 s, in der Aufnahme).
     public static func erkennen(_ e: ErkennungsEingang, regeln: AbgleichRegeln = .standard) -> TakesErkannt {
+        auswerten(e, regeln: regeln).ergebnis
+    }
+
+    /// Ergebnis einer Auswertung samt den Läufen (für die laufende Erkennung, Auftrag DA04).
+    struct Auswertung {
+        var ergebnis: TakesErkannt
+        /// Die Läufe mit mindestens `neustartWoerter` Treffern (nur Ablesen mit Erkennung; ohne den Lauf `davor`).
+        var laeufe: [Lauf]
+    }
+
+    /// Was vor dem Anfang der Aufnahme `e` schon fest ist (laufende Erkennung): der letzte feste Take als Stück und, wenn er aus
+    /// der Stimme kam, sein Lauf. Er rechnet mit, damit Nachbar-Regeln (Reihenfolge, Mitte der Pause, Bereich ohne Text) dasselbe
+    /// sehen wie die Auswertung der ganzen Aufnahme, und fällt danach wieder heraus.
+    struct Davor {
+        var stueck: Stueck
+        var lauf: Lauf?
+    }
+
+    /// Wie `erkennen`, mit dem, was die laufende Erkennung vorgibt: `folge` (sonst neu aus den Bereichen), `weg` (sonst der Weg im
+    /// Nachhinein über die Wörter von `e`) und `davor`.
+    static func auswerten(_ e: ErkennungsEingang, regeln: AbgleichRegeln, folge vorgegeben: TextFolge? = nil,
+                          weg: [WegSchritt]? = nil, davor: Davor? = nil) -> Auswertung {
         let woerter = e.woerter
             .filter { $0.vonMs >= e.aufnahme.startMs && $0.vonMs < e.aufnahme.endeMs }
             .sorted { $0.vonMs < $1.vonMs }
         var stuecke: [Stueck]
-        let folge = TextFolge(teile: e.bereiche, sprache: e.sprache)
+        var laeufe: [Lauf] = []
+        let folge = vorgegeben ?? TextFolge(teile: e.bereiche, sprache: e.sprache)
         switch e.art {
         case .ablesen where folge.anzahl > 0:
-            stuecke = ablesen(e, folge: folge, woerter: woerter, regeln: regeln)
+            (stuecke, laeufe) = ablesen(e, folge: folge, woerter: woerter, regeln: regeln, weg: weg, davor: davor)
         case .ohneErkennung:
             stuecke = ausTipps(e, woerter: woerter, nochmalSchneidet: true)
         default:
@@ -152,6 +175,7 @@ public enum Erkennung {
         }
         stuecke.sort { $0.vonMs < $1.vonMs }
         kurzeStrecken(&stuecke, aufnahme: e.aufnahme)
+        stuecke.removeAll { $0.kontext }
 
         var takes: [ErkannterTake] = []
         var pruefen: [PruefStueck] = []
@@ -168,9 +192,10 @@ public enum Erkennung {
         }
         var belegung = Belegung(aufnahmen: [e.aufnahme])
         belegung.anwenden(.einfuegen(TakesErkannt(clip: e.aufnahme.nummer, takes: takes, pruefen: pruefen)))
-        return TakesErkannt(clip: e.aufnahme.nummer,
-                            takes: belegung.takes.compactMap { $0.take },
-                            pruefen: belegung.pruefStuecke.compactMap { $0.pruefStueck })
+        let ergebnis = TakesErkannt(clip: e.aufnahme.nummer,
+                                    takes: belegung.takes.compactMap { $0.take },
+                                    pruefen: belegung.pruefStuecke.compactMap { $0.pruefStueck })
+        return Auswertung(ergebnis: ergebnis, laeufe: laeufe)
     }
 
     /// Wie `eingang` und `erkennen` hintereinander.
@@ -197,6 +222,8 @@ public enum Erkennung {
         var bisMs: Int
         /// Grenzen kommen von Tipps (nicht von Wörtern) und bleiben.
         var fest = false
+        /// Nur Umfeld (`Davor`): rechnet mit, kommt nicht ins Ergebnis.
+        var kontext = false
 
         var istTake: Bool {
             if case .take = inhalt { return true }
@@ -215,16 +242,25 @@ public enum Erkennung {
 
     // MARK: - Ablesen mit Erkennung
 
-    static func ablesen(_ e: ErkennungsEingang, folge: TextFolge, woerter: [Wort], regeln: AbgleichRegeln) -> [Stueck] {
-        let weg = Nachhinein.weg(folge: folge, woerter: woerter, regeln: regeln)
+    /// `weg`: vorgegeben von der laufenden Erkennung, sonst der Weg im Nachhinein. `davor`: siehe `Davor`.
+    static func ablesen(_ e: ErkennungsEingang, folge: TextFolge, woerter: [Wort], regeln: AbgleichRegeln,
+                        weg vorgegeben: [WegSchritt]? = nil, davor: Davor? = nil) -> (stuecke: [Stueck], laeufe: [Lauf]) {
+        let weg = vorgegeben ?? Nachhinein.weg(folge: folge, woerter: woerter, regeln: regeln)
         let alleLaeufe = laeufe(weg: weg, folge: folge, tippZeiten: e.tipps.map { $0.zeitMs }.sorted(), regeln: regeln)
-        let laeufe = alleLaeufe.filter { $0.treffer.count >= regeln.neustartWoerter }
+        let eigene = alleLaeufe.filter { $0.treffer.count >= regeln.neustartWoerter }
+        let vorne = davor?.lauf.map { [$0] } ?? []
+        let laeufe = vorne + eigene
 
         // D · sicher oder prüfen
         var stuecke: [Stueck] = []
         var anker: [Int] = []
         var unsicher: [Int: Int] = [:]
         for (k, lauf) in laeufe.enumerated() {
+            if k < vorne.count {
+                // der feste Take davor: ein Anker, sein Stück kommt unten dazu
+                anker.append(k)
+                continue
+            }
             let id = e.bereiche[lauf.bereich].teilId
             let lang = lauf.letzteMs - lauf.ersteMs + 2 * randMs >= kuerzesterMs
             if erkanntProzent(lauf, folge: folge) < sicherAb || !lang {
@@ -247,6 +283,7 @@ public enum Erkennung {
 
         // E · Rest: Wörter außerhalb aller Läufe
         restStuecke(&stuecke, woerter: woerter, laeufe: laeufe, anker: anker, unsicher: unsicher, weg: weg, e: e, regeln: regeln)
+        if let d = davor { stuecke.append(d.stueck) }
 
         // C · Grenzen
         stuecke.sort { $0.ersteMs < $1.ersteMs }
@@ -254,7 +291,7 @@ public enum Erkennung {
 
         // Bereiche ohne Text: aus Tipps (von Tipp zu Tipp) oder aus der Lücke zwischen zwei Takes.
         ohneText(&stuecke, e: e)
-        return stuecke
+        return (stuecke, eigene)
     }
 
     /// B · Läufe schneiden.

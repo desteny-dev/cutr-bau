@@ -123,9 +123,12 @@ public enum AufnahmeTimelineBau {
     ///   - gewaehlteTakes: der Take, der je Teil gilt (fehlt er: der letzte).
     ///   - auswahl: was gedreht wird (für die Markierung der Teile).
     ///   - takeNummer: Nummer des Takes, der gerade läuft oder gilt; nil = im Titel keiner.
+    ///   - textModus: Schalter Ablesen/Frei im Dreh (E04). nil = die Text-Zeilen zeigen immer die Sätze (D10); sonst je Teil, was
+    ///     `PlanRechnung.gezeigt` sagt: Sätze oder Stichworte (ohne Stichworte: der Titel des Teils).
     public static func bauen(
         plan: Plan, tempo: Int?, zeigerMs: Int, takes: [Kennung: [AufnahmeTakeEingabe]] = [:],
-        gewaehlteTakes: [Kennung: Int] = [:], auswahl: AufnahmeAuswahl = .alles, takeNummer: Int? = nil
+        gewaehlteTakes: [Kennung: Int] = [:], auswahl: AufnahmeAuswahl = .alles, takeNummer: Int? = nil,
+        textModus: DrehTextModus? = nil
     ) -> AufnahmeTimeline {
         let gesamt = PlanRechnung.dauerMs(plan: plan, tempo: tempo)
         let zeiger = min(max(0, zeigerMs), gesamt)
@@ -192,6 +195,7 @@ public enum AufnahmeTimelineBau {
                     aktuell: istAktuell, bewertung: gilt(platz.teil.id)?.bewertung, teilId: platz.teil.id,
                     gewaehlt: gewaehlteIds.contains(platz.teil.id)))
             guard PlanRechnung.wirdGesprochen(platz.teil) else { continue }
+            let alsText = textModus.map { PlanRechnung.gezeigt(platz.teil, schalter: $0) == .text } ?? true
             var woerter = 0
             var satzVon = platz.vonMs
             for (stelle, satz) in platz.teil.text.enumerated() {
@@ -205,15 +209,31 @@ public enum AufnahmeTimelineBau {
                         id: platz.teil.id.text + "-" + String(stelle), titel: satz, vonMs: satzVon, bisMs: satzBis,
                         vonPromille: promille(satzVon), bisPromille: promille(satzBis),
                         aktuell: imSatz, bewertung: nil, teilId: platz.teil.id, gewaehlt: false))
-                textZeilen.append(
-                    AufnahmeTextZeile(
-                        nummer: stelle, teilId: platz.teil.id, teilTitel: platz.teil.titel, istErster: stelle == 0,
-                        zeitText: DauerText.uhr(ms: satzVon), text: satz, rolle: .danach))
-                if imSatz && aktuelleZeile == nil {
-                    aktuelleZeile = textZeilen.count - 1
-                    aktuellerSatz = satz
+                if alsText {
+                    textZeilen.append(
+                        AufnahmeTextZeile(
+                            nummer: stelle, teilId: platz.teil.id, teilTitel: platz.teil.titel, istErster: stelle == 0,
+                            zeitText: DauerText.uhr(ms: satzVon), text: satz, rolle: .danach))
+                    if imSatz && aktuelleZeile == nil {
+                        aktuelleZeile = textZeilen.count - 1
+                        aktuellerSatz = satz
+                    }
                 }
                 satzVon = satzBis
+            }
+            // Frei sprechen: statt der Sätze die Stichworte des Teils; das erste ist „jetzt“, wenn der Teil dran ist.
+            if !alsText {
+                let stichworte = platz.teil.stichworte.isEmpty ? [platz.teil.titel] : platz.teil.stichworte
+                for (stelle, wort) in stichworte.enumerated() {
+                    textZeilen.append(
+                        AufnahmeTextZeile(
+                            nummer: stelle, teilId: platz.teil.id, teilTitel: platz.teil.titel, istErster: stelle == 0,
+                            zeitText: DauerText.uhr(ms: platz.vonMs), text: wort, rolle: .danach))
+                    if istAktuell && stelle == 0 && aktuelleZeile == nil {
+                        aktuelleZeile = textZeilen.count - 1
+                        aktuellerSatz = wort
+                    }
+                }
             }
         }
         // Rollen: vor dem Satz am Zeiger „vorher“, er selbst „jetzt“, danach „danach“.

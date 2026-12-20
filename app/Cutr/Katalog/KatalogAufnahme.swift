@@ -49,6 +49,11 @@ enum KatalogAufnahme {
                         .vor, start: AufnahmeStart(gross: .kameras, zeigerMs: elonZweiterSatzMs(), zurueckgescrollt: true),
                         takeNummer: 2))
             },
+            eintrag("aufnahme_wiedergabe_spieler", zustand: "Wiedergabe mit Spieler (E06): zurückgescrollt, in der Kamera-Box der Take mit Abspielen, Regler und Zeit; „Live“ oben rechts") {
+                AufnahmeSeite(daten: daten(
+                    .vor, start: AufnahmeStart(gross: .kameras, zeigerMs: elonZweiterSatzMs(), zurueckgescrollt: true), takeNummer: 2))
+                    .environment(\.wiedergabeQuelle, beispielWiedergabe)
+            },
             eintrag("aufnahme_text_gross", zustand: "Text groß, während des Takes: mehr Zeilen, die aktuelle (Fokus) deutlich größer, links so viel Abstand wie rechts, die Zeit dezent rechts neben jeder Zeile, oben und unten weiche Kanten, ferne Zeilen blenden aus") {
                 AufnahmeSeite(
                     daten: daten(.waehrend, start: AufnahmeStart(gross: .text, zeigerMs: elonZweiterSatzMs()), takeNummer: 2))
@@ -172,6 +177,12 @@ enum KatalogAufnahme {
             takeNummer: takeNummer, start: start, beenden: {})
     }
 
+    /// Ein Take als Film ohne echte Datei (die ruhige Fläche mit den Knöpfen des Spielers).
+    private static let beispielWiedergabe = WiedergabeQuelleWahl { teilId, _ in
+        let stelle = DateiStelle(dateiname: "beispiel_take.mov", vonMs: 0, bisMs: 12_000)
+        return FilmQuelle(film: Film.einzeln(stelle, teilId: teilId), ordner: nil)
+    }
+
     /// Wo die Teile im Beispiel-Plan beginnen (der Kern rechnet die Stellen).
     private static func raketenMs() -> Int {
         AufnahmeTimelineBau.anfangMs(teil: Beispiel.raketen, plan: Beispiel.plan, tempo: nil) ?? 0
@@ -206,8 +217,8 @@ enum KatalogAufnahme {
 
     // MARK: - Beispiel-Plan (erfunden)
 
-    /// Ein kleiner Plan mit festen Kennungen, damit die Bilder jedes Mal gleich aussehen.
-    private enum Beispiel {
+    /// Ein kleiner Plan mit festen Kennungen, damit die Bilder jedes Mal gleich aussehen (auch für die Dreh-Seite, `KatalogE04`).
+    enum Beispiel {
         static func kennung(_ nummer: Int) -> Kennung {
             let ende = (nummer < 10 ? "0" : "") + String(nummer)
             return Kennung(text: "e7a0b1c2-0000-4000-8000-0000000000" + ende) ?? Kennung()

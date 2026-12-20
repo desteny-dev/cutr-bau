@@ -225,7 +225,13 @@ enum Nachhinein {
         guard let grenze = grenzeBytes else { return max(woerter, 1) }
         let jeWort = zustaende * bytesJeZelle
         if woerter * jeWort <= grenze { return max(woerter, 1) }
-        return max(1, grenze / 2 / jeWort)
+        return zeilenHalbeGrenze(zustaende: zustaende, grenzeBytes: grenze)
+    }
+
+    /// So viele Zeilen der Rückweg-Tabelle füllen die halbe Grenze (mindestens 1). Auch die laufende Erkennung hält höchstens so
+    /// viele Zeilen und merkt sich den Abgleicher alle so viele Wörter.
+    static func zeilenHalbeGrenze(zustaende: Int, grenzeBytes: Int) -> Int {
+        max(1, grenzeBytes / 2 / (zustaende * bytesJeZelle))
     }
 
     /// `blockWoerter` nur für Tests: erzwingt eine Blockgröße (gleiches Ergebnis wie ohne Blöcke).

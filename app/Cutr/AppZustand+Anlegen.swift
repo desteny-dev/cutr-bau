@@ -157,7 +157,8 @@ extension AppZustand {
         case .video(let video): neu.videos.append(video)
         case .plan(let plan): neu.plaene.append(plan)
         case .dreh(let dreh): neu.drehs.append(DrehMitEreignissen(dreh: dreh, ereignisse: []))
-        case .schnitt, .postblatt: break
+        case .schnitt(let schnitt): neu.schnitte.append(schnitt)
+        case .postblatt: break
         }
         uebernehmen(neu)
         return .vorgemerkt

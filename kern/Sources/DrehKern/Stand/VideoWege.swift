@@ -46,8 +46,8 @@ public enum NachAnlegen: Hashable, Sendable {
     case planErstellen
 }
 
-/// „Drehen“ (Knopf auf der Video-Seite und „Direkt drehen“): Heute führt es zum Tab Dreh. Die echte Dreh-Steuerung eines Videos
-/// kommt mit E04; bis dahin zeigt der Tab Dreh den Tag des Videos.
+/// „Drehen“ (Knopf auf der Video-Seite und „Direkt drehen“): Es führt zum Tab Dreh (Tag des Videos); mit Konto und Plan geht
+/// darüber die Dreh-Seite des Videos auf (E04, `DrehSeite`).
 public enum DrehEinstieg {
     public static let knopf = "Drehen"
 

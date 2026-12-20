@@ -28,6 +28,8 @@ struct AufnahmeSeite: View {
     @State private var takesOffen: Bool
     @State private var bildHilfen: Set<AufnahmeBildHilfe>
     @State private var zurueckgescrollt: Bool
+    /// E06: woher die Wiedergabe den Film eines Takes holt (die Dreh-Seite setzt es; ohne bleibt die ruhige Fläche).
+    @Environment(\.wiedergabeQuelle) private var wiedergabeQuelle
     /// Ein Tipp auf die Pille: Die große Timeline springt zum Bereich mit den Takes und der Wahl.
     @State private var zumDetail = false
     /// Die Höhen nach dem Ziehen eines Griffs; nil = die Start-Höhen des großen Bereichs (`AufnahmeZonen.start`).
@@ -85,7 +87,7 @@ struct AufnahmeSeite: View {
             ms: zeigerMs, gliederung: PlanGliederung.bauen(plan: plan.plan, tempo: plan.tempo), zugaben: zugaben)
         return AufnahmeTimelineBau.bauen(
             plan: plan.plan, tempo: plan.tempo, zeigerMs: ohneZugabe, takes: takes, gewaehlteTakes: gewaehlteTakes,
-            auswahl: auswahl, takeNummer: daten.takeNummer)
+            auswahl: auswahl, takeNummer: daten.takeNummer, textModus: daten.textModus)
     }
 
     private var durchlauf: AufnahmeDurchlauf? {
@@ -132,7 +134,8 @@ struct AufnahmeSeite: View {
 
     /// Die Teile des Menüs „Optionen“ (Kern). Die Sprech-Art fehlt, bis die Timeline der Aufnahme sie umsetzt (Bericht D10).
     private var menueTeile: [AufnahmeMenueTeil] {
-        AufnahmeMenueTeil.teile(
+        if let eigene = daten.menueTeile { return eigene }
+        return AufnahmeMenueTeil.teile(
             hatWarnung: daten.ansicht.hatWarnung, kameraAnzahl: daten.ansicht.kameras.count, mitText: false)
     }
 
@@ -149,7 +152,8 @@ struct AufnahmeSeite: View {
                     kameraTipp: kameraUmschalten,
                     hilfeTipp: { bildHilfen = AufnahmeBildHilfe.umschalten(bildHilfen, $0) },
                     beenden: daten.beenden,
-                    schliessen: { Bewegung.mit(.ueberlagerung) { kameraMenueOffen = false } })
+                    schliessen: { Bewegung.mit(.ueberlagerung) { kameraMenueOffen = false } },
+                    zusatz: daten.menueInhalt)
             }
             if takesOffen, let szene = timeline?.szene {
                 AufnahmeTakesPopup(
@@ -162,6 +166,16 @@ struct AufnahmeSeite: View {
         }
         .background(Farbe.hintergrund.wert)
         .preferredColorScheme(Werte.drehModus)
+        // E04: Takes und Zeiger kommen während des Drehs neu aus der Steuerung.
+        .onChange(of: daten.plan?.takes) { _, neu in
+            takes = neu ?? [:]
+        }
+        .onChange(of: daten.liveZeigerMs) { _, neu in
+            if let neu, daten.ansicht.zustand == .waehrend {
+                zeigerMs = neu
+                zurueckgescrollt = false
+            }
+        }
     }
 
     private var inhalt: some View {
@@ -382,6 +396,9 @@ struct AufnahmeSeite: View {
                 if bildHilfen.contains(.gitter) {
                     AufnahmeGitter()
                 }
+            } else if buchstabe == bildBei, let wiedergabe, let teilId = timeline?.szene?.teilId, let quelleFuer = wiedergabeQuelle {
+                // Auftrag E06: der Take läuft hier wirklich (Spieler-Modul); „Live“ steht schon oben rechts.
+                TakeWiedergabeAnsicht(teilId: teilId, takeNummer: wiedergabe.takeNummer, startMs: wiedergabe.positionMs, quelleFuer: quelleFuer)
             } else {
                 AufnahmeBildPlatzhalter()
                 if buchstabe == bildBei {
@@ -571,6 +588,10 @@ struct AufnahmeSeite: View {
 
     private var unten: some View {
         VStack(spacing: Abstand.mittel) {
+            // Mit Plan steht der Text-Bereich voll mit dem Text; ein Satz vor dem Start (E04: Fehler, Neustart) steht darum hier.
+            if mitTimeline, daten.ansicht.zustand == .vor, let vorbereitung = daten.vorbereitung {
+                vorbereitung
+            }
             wahlZeile
             AufnahmeKnopfReihe(
                 knoepfe: knoepfe, haupt: hauptKnopf, daten: daten, aktion: knopfAktion)

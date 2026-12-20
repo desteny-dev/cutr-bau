@@ -1,0 +1,292 @@
+import Foundation
+
+// Auftrag E04: die Dreh-Seite am echten Dreh (ein iPhone, mit Knöpfen). Hier stehen die Regeln, mit denen die Aufnahme-Seite (D10)
+// an `DrehSteuerung`, dem Plan des Videos und dem `AufnahmeDienst` hängt. Die Seite zeichnet nur; was ein Knopf tut, welcher Dreh
+// weiterläuft, wie viele Takes ein Teil hat und wo der Zeiger steht, kommt von hier.
+
+/// Was die Dreh-Seite vom laufenden Dreh zeigt. Entsteht aus der `SteuerungsAnsicht`; der eigene Typ (mit öffentlichem init) erlaubt
+/// Bilder der Seite ohne laufende Steuerung (Seiten-Katalog).
+public struct DrehSeitenStand: Hashable, Sendable {
+    public var phase: SteuerungsPhase
+    public var teilId: Kennung?
+    /// Nummer des Teils im Plan (1, 2, …).
+    public var teilNummer: Int?
+    /// Satz im Teil, der gerade dran ist (ab 0).
+    public var satz: Int?
+    /// Nummer des Takes, der läuft oder als Nächstes beginnt (je Teil über alle Drehs).
+    public var takeNummer: Int?
+    public var zeitText: String
+    public var countdownRestMs: Int?
+    public var bilanzText: String
+    /// Ein Satz an den Nutzer (Neustart, Abbruch der Kamera, Speicher); nil, wenn es keinen gibt.
+    public var hinweis: String?
+    public var textModus: DrehTextModus
+
+    public init(phase: SteuerungsPhase, teilId: Kennung? = nil, teilNummer: Int? = nil, satz: Int? = nil, takeNummer: Int? = nil,
+                zeitText: String = DauerText.uhr(ms: 0), countdownRestMs: Int? = nil, bilanzText: String = "",
+                hinweis: String? = nil, textModus: DrehTextModus = .ablesen) {
+        self.phase = phase
+        self.teilId = teilId
+        self.teilNummer = teilNummer
+        self.satz = satz
+        self.takeNummer = takeNummer
+        self.zeitText = zeitText
+        self.countdownRestMs = countdownRestMs
+        self.bilanzText = bilanzText
+        self.hinweis = hinweis
+        self.textModus = textModus
+    }
+
+    public init(_ a: SteuerungsAnsicht) {
+        self.init(phase: a.phase, teilId: a.teilId, teilNummer: a.teilNummer, satz: a.satz, takeNummer: a.takeNummer,
+                  zeitText: a.zeitText, countdownRestMs: a.countdownRestMs, bilanzText: a.bilanzText, hinweis: a.hinweis,
+                  textModus: a.textModus)
+    }
+}
+
+/// Was ein Tipp auf einen Knopf der Dreh-Seite tut.
+public enum DrehBefehl: String, Hashable, Sendable, CaseIterable {
+    /// Es gibt noch keinen Dreh (oder der letzte ist fertig): einen neuen anlegen, dann starten.
+    case neuerDreh
+    /// Countdown, danach läuft die Kamera (aus „bereit“: Start; aus der Pause: weiter beim selben Teil).
+    case starten
+    case countdownAbbrechen
+    /// Der Take ist abgebrochen, die Kamera stoppt; „Start“ macht beim selben Teil weiter.
+    case pause
+    /// Der Take ist schlecht, derselbe Teil beginnt neu (neuer Take).
+    case nochmal
+    /// Der Take ist gut, der nächste Teil beginnt; nach dem letzten läuft die Kamera kurz nach, dann ist der Dreh fertig.
+    case weiter
+    /// Der Dreh ist fertig, „Weiter“ nach dem Durchlauf: Die Seite geht zu.
+    case schliessen
+    /// Der Knopf tut in dieser Phase nichts.
+    case keiner
+}
+
+public enum DrehSeite {
+    /// Das iPhone ist hier Regie und einzige Kamera: Buchstabe D wie bei der Kopplung ohne Kamera-Wahl.
+    public static let geraetBuchstabe: KameraBuchstabe = .d
+
+    // MARK: Dreh anlegen und wiederfinden
+
+    /// Die Art des Drehs auf der Dreh-Seite. Bis die Erkennung kommt (DA12), entstehen Takes nur aus den Knöpfen; das tun sie
+    /// nur bei „Teil für Teil“ und „Nachdrehen“ (`TakeAbleitung`, Takes.swift: Knöpfe zählen nicht bei „In einem durch“ und
+    /// „dynamisch“). Darum dreht auch „Alles“, „Ab hier“ und „Bereich“ Teil für Teil – Teil nach Teil, ohne die Zuordnung am Ende
+    /// (DA 3.7). `AufnahmeAuswahl.drehArt` bleibt die Art der Planung (Bereich, Dauer).
+    public static func drehArt(_ auswahl: AufnahmeAuswahl) -> DrehArt {
+        if case .nochmal = auswahl { return .nachdrehen }
+        return .teilFuerTeil
+    }
+
+    /// Der neue Dreh zur Auswahl; nil, wenn darin nichts vor der Kamera gedreht wird (nur B-Roll oder nichts gewählt).
+    /// Die Nummer ist eins mehr als die höchste bisherige dieses Videos.
+    public static func drehAnlegen(videoId: Kennung, plan: Plan, auswahl: AufnahmeAuswahl, bisherige: [Dreh],
+                                   start: Zeitpunkt, id: Kennung = Kennung()) -> Dreh? {
+        let teilIds = auswahl.teilIds(plan: plan)
+        let dreh = Dreh(id: id, videoId: videoId, nummer: naechsteNummer(videoId: videoId, bisherige: bisherige),
+                        art: drehArt(auswahl), teilIds: teilIds, start: start)
+        // Dieselbe Regel wie im Ablauf: B-Roll wird nicht vor der Kamera gedreht.
+        guard !DrehAblauf(dreh: dreh, plan: plan, geraetId: Kennung()).teile.isEmpty else { return nil }
+        return dreh
+    }
+
+    /// Laufende Nummer des nächsten Drehs dieses Videos (für Clip-Namen: `L02`).
+    public static func naechsteNummer(videoId: Kennung, bisherige: [Dreh]) -> Int {
+        (bisherige.filter { $0.videoId == videoId }.map(\.nummer).max() ?? 0) + 1
+    }
+
+    /// Der Dreh dieses Videos, der nach App-Ende oder Absturz weiterläuft: der letzte ohne Ende (`Dreh.ende`), den die
+    /// Dreh-Seite angelegt hat (Teil für Teil oder Nachdrehen), dessen Ablauf nicht fertig ist. nil = ein neuer Dreh beginnt.
+    public static func offenerDreh(videoId: Kennung, drehs: [DrehMitEreignissen], plan: Plan, geraetId: Kennung) -> Dreh? {
+        let kandidaten = drehs.filter {
+            $0.dreh.videoId == videoId && $0.dreh.ende == nil && ($0.dreh.art == .teilFuerTeil || $0.dreh.art == .nachdrehen)
+        }
+        guard let letzter = kandidaten.max(by: { $0.dreh.nummer < $1.dreh.nummer }) else { return nil }
+        let ablauf = DrehAblauf.wiederherstellen(dreh: letzter.dreh, plan: plan, geraetId: geraetId, ereignisse: letzter.ereignisse)
+        return ablauf.zustand == .fertig ? nil : letzter.dreh
+    }
+
+    /// Die Auswahl, mit der ein Dreh angelegt wurde (nach einem Neustart steht sie wieder an der Pille).
+    public static func auswahl(dreh: Dreh, plan: Plan) -> AufnahmeAuswahl {
+        let alle = plan.alleTeile.map(\.id)
+        let ids = alle.filter { dreh.teilIds.contains($0) }
+        if dreh.art == .nachdrehen { return .nochmal(ids) }
+        guard let erster = ids.first, let letzter = ids.last else { return .alles }
+        if ids == alle { return .alles }
+        if ids.count == 1 { return .teil(erster) }
+        if letzter == alle.last, AufnahmeAuswahl.abHier(erster).teilIds(plan: plan) == ids { return .abHier(erster) }
+        if AufnahmeAuswahl.vonBis(von: erster, bis: letzter).teilIds(plan: plan) == ids { return .vonBis(von: erster, bis: letzter) }
+        return .nochmal(ids)
+    }
+
+    // MARK: Takes
+
+    /// Die Drehs mit dem laufenden Dreh an seiner Stelle (seine Ereignisse sind neuer als die gespeicherten).
+    public static func mitLaufendem(_ drehs: [DrehMitEreignissen], laufend: DrehMitEreignissen?) -> [DrehMitEreignissen] {
+        guard let laufend else { return drehs }
+        return drehs.filter { $0.dreh.id != laufend.dreh.id } + [laufend]
+    }
+
+    /// Die Takes je Teil, wie Timeline und Pillen sie zeigen (`TakeAbleitung`; Nummer je Teil über alle Drehs).
+    /// Der Take, der gerade läuft (`stand` in der Aufnahme), zählt noch nicht: `TakeAbleitung` schließt ihn am Ende der
+    /// Ereignisse als abgebrochen ab; an der Pille steht er erst, wenn Nochmal, Weiter oder Pause über ihn entschieden hat.
+    public static func takes(_ drehs: [DrehMitEreignissen], laufend stand: DrehSeitenStand? = nil) -> [Kennung: [AufnahmeTakeEingabe]] {
+        var alle = TakeAbleitung.takes(drehs)
+        if let stand, stand.phase == .aufnahme, let teil = stand.teilId, let nummer = stand.takeNummer {
+            alle.removeAll { $0.teilId == teil && $0.nummer == nummer }
+        }
+        return Dictionary(grouping: alle, by: \.teilId).mapValues { AufnahmeTakes.eingaben(aus: $0) }
+    }
+
+    /// Takes je Teil aus den anderen Drehs (für die Take-Nummer im neuen oder weiterlaufenden Dreh).
+    public static func bisherigeTakes(_ drehs: [DrehMitEreignissen], ohne drehId: Kennung?) -> [Kennung: Int] {
+        let andere = drehs.filter { $0.dreh.id != drehId }
+        var zahl: [Kennung: Int] = [:]
+        for take in TakeAbleitung.takes(andere) {
+            zahl[take.teilId] = max(zahl[take.teilId] ?? 0, take.nummer)
+        }
+        return zahl
+    }
+
+    // MARK: Steuerung
+
+    /// Die Einstellungen der Steuerung für ein Video: Sprache der Videos des Kanals (für den Zuhörer), Kürzel für die
+    /// Clip-Namen (`FolgeFarbe.dateiKuerzel`; ohne Kürzel heißen die Clips `Clip_001`), ein iPhone = D.
+    public static func einstellungen(video: Video, kanaele: [Kanal], formate: [Format], videos: [Video]) -> SteuerungsEinstellungen {
+        var einstellungen = SteuerungsEinstellungen(geraet: geraetBuchstabe)
+        if let kanal = kanaele.first(where: { $0.id == video.kanalId }) {
+            einstellungen.sprache = kanal.spracheVideos
+        }
+        einstellungen.videoKuerzel = FolgeFarbe.dateiKuerzel(von: video, formate: formate, videos: videos) ?? ""
+        return einstellungen
+    }
+
+    /// Die Steuerung für einen neuen Dreh. Der Schalter Ablesen/Frei der Seite gilt im ganzen Dreh (auch gegen die Angabe am
+    /// Teil, Regel M9): Er steht darum von Anfang an als Ereignis im Dreh. Der Ablauf schreibt ein Umschalten nur, wenn es sich
+    /// vom Startwert unterscheidet; deshalb beginnt er mit dem anderen Wert und schaltet sofort um.
+    public static func steuerungAnlegen(dienst: AufnahmeDienst, dreh: Dreh, plan: Plan, textModus: DrehTextModus,
+                                        drehs: [DrehMitEreignissen], einstellungen: SteuerungsEinstellungen,
+                                        uhrMs: @escaping @Sendable () -> Int = DrehSteuerung.echteUhr) async throws -> DrehSteuerung {
+        let anderer: DrehTextModus = textModus == .ablesen ? .frei : .ablesen
+        let steuerung = await dienst.neuerDreh(dreh, plan: plan, textModus: anderer,
+                                               bisherigeTakes: bisherigeTakes(drehs, ohne: dreh.id),
+                                               einstellungen: einstellungen, uhrMs: uhrMs)
+        try await steuerung.textModusWechseln(textModus)
+        return steuerung
+    }
+
+    /// Die Steuerung des Drehs, der nach App-Ende oder Absturz weiterläuft (offene Aufnahme wird beendet, Phase Pause).
+    public static func steuerungWiederaufnehmen(dienst: AufnahmeDienst, dreh: Dreh, plan: Plan, drehs: [DrehMitEreignissen],
+                                                einstellungen: SteuerungsEinstellungen,
+                                                uhrMs: @escaping @Sendable () -> Int = DrehSteuerung.echteUhr)
+        async throws -> DrehSteuerung {
+        try await dienst.wiederaufnehmen(dreh, plan: plan, bisherigeTakes: bisherigeTakes(drehs, ohne: dreh.id),
+                                         einstellungen: einstellungen, uhrMs: uhrMs)
+    }
+
+    /// Was ein Knopf in dieser Phase tut. `phase` nil: Es gibt noch keine Steuerung (vor dem ersten Start).
+    /// Nach dem Durchlauf (fertig) stehen „Von vorn · Nochmal · Weiter“ (`AufnahmeDurchlauf.knoepfe`): Von vorn und Nochmal
+    /// legen einen neuen Dreh an (alles oder die schlechten Teile; die Seite stellt die Auswahl ein), Weiter schließt die Seite.
+    /// „Von vorn“ im Nachlauf beendet den Dreh und legt gleich einen neuen an.
+    public static func befehl(knopf: AufnahmeKnopf, phase: SteuerungsPhase?) -> DrehBefehl {
+        guard let phase else { return knopf == .start ? .neuerDreh : .keiner }
+        switch (knopf, phase) {
+        case (.start, .fertig): return .neuerDreh
+        case (.start, .bereit), (.start, .pause): return .starten
+        case (.stopp, .countdown): return .countdownAbbrechen
+        case (.stopp, .aufnahme): return .pause
+        case (.nochmal, .aufnahme), (.nochmal, .nachlauf): return .nochmal
+        case (.nochmal, .fertig): return .neuerDreh
+        case (.vonVorn, .nachlauf), (.vonVorn, .fertig): return .neuerDreh
+        case (.weiter, .aufnahme), (.weiter, .nachlauf): return .weiter
+        case (.weiter, .fertig): return .schliessen
+        default: return .keiner
+        }
+    }
+
+    /// Führt einen Befehl an der Steuerung aus (`neuerDreh`, `schliessen` und `keiner` tun hier nichts: das macht die Seite).
+    public static func ausfuehren(_ befehl: DrehBefehl, an steuerung: DrehSteuerung) async throws {
+        switch befehl {
+        case .starten: _ = try await steuerung.teilStarten()
+        case .countdownAbbrechen: await steuerung.countdownAbbrechen()
+        case .pause: _ = try await steuerung.pause()
+        case .nochmal: _ = try await steuerung.nochmal()
+        case .weiter: _ = try await steuerung.weiter()
+        case .neuerDreh, .schliessen, .keiner: break
+        }
+    }
+
+    /// „Dreh beenden“: Countdown ab, laufender Take abgebrochen, Aufnahme zu, Dreh fertig. Danach trägt die Seite das Ende
+    /// in den Dreh ein (`Dreh.ende`), damit er nach einem Neustart nicht wieder aufgeht.
+    public static func beenden(_ steuerung: DrehSteuerung) async {
+        await steuerung.countdownAbbrechen()
+        // Höchstens drei Schritte: Aufnahme oder Nachlauf → Pause → fertig.
+        for _ in 0..<3 {
+            let phase = await steuerung.ansicht().phase
+            guard phase == .aufnahme || phase == .nachlauf || phase == .pause else { return }
+            do { _ = try await steuerung.fertig() } catch { return }
+        }
+    }
+
+    /// Die Kamera (vorn/hinten) lässt sich nur vor dem Start eines Drehs wechseln (keine Steuerung oder der letzte Dreh ist
+    /// fertig): Der Wechsel baut die Kamera neu auf. Mitten im Dreh (Pause) kommt später.
+    public static func kameraWechselMoeglich(phase: SteuerungsPhase?) -> Bool {
+        guard let phase else { return true }
+        return phase == .fertig
+    }
+
+    // MARK: Texte
+
+    /// Die Auswahl enthält nur B-Roll (oder nichts): Es gibt keinen Dreh (`drehAnlegen` liefert nil).
+    public static let nichtsZuDrehen = "In dieser Auswahl wird nichts vor der Kamera gedreht."
+    /// Der neue Dreh ließ sich auf dem Gerät nicht speichern.
+    public static let nichtGespeichert = "Der Dreh ließ sich nicht speichern."
+    /// Die Wörter der drei Schriftgrößen im Menü „Optionen“ (Stufe 0, 1, 2).
+    public static let schriftWorte = ["klein", "mittel", "groß"]
+
+    /// Das Wort für die Kamera im Menü „Optionen“.
+    public static func kameraWort(_ seite: KameraSeite) -> String {
+        switch seite {
+        case .vorn: return "Vorne"
+        case .hinten: return "Hinten"
+        }
+    }
+
+    /// Der Satz über den Knöpfen vor dem Start: ein Fehler hat Vorrang, sonst der Hinweis der Steuerung (z. B. nach einem
+    /// Neustart); nil = keiner.
+    public static func meldung(fehler: String?, stand: DrehSeitenStand?) -> String? {
+        if let fehler, !fehler.isEmpty { return fehler }
+        return stand?.hinweis
+    }
+
+    // MARK: Ansicht
+
+    /// Alles, was die Aufnahme-Seite zeigt, für ein iPhone allein (Regie und einzige Kamera).
+    public static func aufnahmeAnsicht(stand: DrehSeitenStand, zustand: GeraetZustand?, saetze: [String]) -> AufnahmeAnsicht {
+        let nimmtAuf = stand.phase == .aufnahme || stand.phase == .nachlauf
+        let geraet = AufnahmeGeraet(buchstabe: geraetBuchstabe, name: "Dieses iPhone", istRegie: true,
+                                    stand: nimmtAuf ? .nimmtAuf : .bereit, zustand: zustand, bildGewaehlt: true)
+        return AufnahmeAnsicht.bauen(
+            phase: stand.phase, teilNummer: stand.teilNummer, takeNummer: stand.takeNummer, zeitText: stand.zeitText,
+            countdownRestMs: stand.countdownRestMs, satz: stand.satz, saetze: saetze, vonVornMoeglich: false,
+            bilanzText: stand.bilanzText, geraete: [geraet], gewaehlt: geraetBuchstabe)
+    }
+
+    /// Die Sätze des Teils, der dran ist, wenn er als Text gezeigt wird; sonst keine.
+    public static func saetze(stand: DrehSeitenStand, plan: Plan) -> [String] {
+        guard let id = stand.teilId, let teil = plan.alleTeile.first(where: { $0.id == id }) else { return [] }
+        return PlanRechnung.gezeigt(teil, schalter: stand.textModus) == .text ? teil.text : []
+    }
+
+    /// Wo der Zeiger der Timeline steht: am Satz, der dran ist, sonst am Anfang des Teils; nil ohne Teil.
+    public static func zeigerMs(stand: DrehSeitenStand, plan: Plan, tempo: Int?) -> Int? {
+        guard let id = stand.teilId else { return nil }
+        if let satz = stand.satz {
+            let timeline = AufnahmeTimelineBau.bauen(plan: plan, tempo: tempo, zeigerMs: 0)
+            let stueckId = id.text + "-" + String(satz)
+            let saetze = timeline.ebenen.first { $0.art == .satz }?.stuecke ?? []
+            if let stueck = saetze.first(where: { $0.id == stueckId }) { return stueck.vonMs }
+        }
+        return AufnahmeTimelineBau.anfangMs(teil: id, plan: plan, tempo: tempo)
+    }
+}

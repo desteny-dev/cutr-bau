@@ -475,6 +475,8 @@ enum Mass {
     static let plattformGross: CGFloat = 32
     /// Höhe der Vorschau auf der Probe-Seite.
     static let probeVorschauHoehe: CGFloat = 190
+    /// Auftrag E06: so hoch wird das Bild des Spielers höchstens (ein Hochformat-Film wird nicht höher als der Bildschirm).
+    static let wiedergabeHoehe: CGFloat = 320
     /// Deckkraft eines Knopfs, der gerade nichts tut (z. B. „Weiter“ vor dem Start der Probe).
     static let gesperrt: Double = 0.4
     /// Der große Kreis oben auf der Seite „Kanal hinzufügen“.

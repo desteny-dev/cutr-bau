@@ -15,6 +15,8 @@ struct AufnahmeAusruestung {
     var bereitmachen: () async throws -> Void
     /// Was die Seite als Vorschau zeigt.
     var vorschau: ProbeVorschauArt
+    /// Hält die Kamera an (Wechsel vorn/hinten, Seite geht zu).
+    var schliessen: () async -> Void
 
     /// Schlüssel der Geräte-Kennung in den Einstellungen.
     static let geraetSchluessel = "cutr.geraet_kennung"
@@ -60,7 +62,8 @@ struct AufnahmeAusruestung {
         return AufnahmeAusruestung(
             dienst: dienst,
             bereitmachen: { try await kamera.bereitmachen() },
-            vorschau: .kamera(kamera.sitzung))
+            vorschau: .kamera(kamera.sitzung),
+            schliessen: { await kamera.beenden() })
     }
 
     /// Im Simulator: das Test-Video als Kamera, ein Test-Zuhörer, der den deutschen Probe-Text in Echtzeit „spricht“.
@@ -75,6 +78,7 @@ struct AufnahmeAusruestung {
         return AufnahmeAusruestung(
             dienst: dienst,
             bereitmachen: { _ = try? AudioSitzung.vorbereiten() },
-            vorschau: .testvideo)
+            vorschau: .testvideo,
+            schliessen: {})
     }
 }

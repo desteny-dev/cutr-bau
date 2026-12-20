@@ -102,6 +102,14 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         }
     }
 
+    /// Hält die Sitzung an (E04: vor dem Wechsel vorn/hinten und wenn die Dreh-Seite zugeht). Danach braucht es ein neues
+    /// `bereitmachen()`; eine laufende Aufnahme stoppt vorher die Dreh-Steuerung.
+    func beenden() async {
+        _ = try? await aufWarteschlange { [self] in
+            if sitzung.isRunning { sitzung.stopRunning() }
+        }
+    }
+
     private struct Gewaehlt: Sendable {
         var format: KameraFormat
         var moeglichkeiten: String

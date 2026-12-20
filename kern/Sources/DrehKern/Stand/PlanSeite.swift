@@ -297,12 +297,13 @@ public struct PlanErstellen: Hashable, Sendable {
     }
 }
 
-// MARK: - Schneiden (Platzhalter bis D11)
+// MARK: - Schneiden
 
-/// Der Einstieg „Schneiden“ auf der Video-Seite (D10): nur ein Platzhalter, der Schnitt kommt mit D11.
+/// Der Einstieg „Schneiden“ auf der Video-Seite (D10). Seit E06 führt er zum Rohschnitt zum Ansehen (nur Abspielen);
+/// das Schneiden von Hand kommt später. Was die Seite zeigt: `SchneidenInhalt` (Rohschnitt/SchneidenInhalt.swift).
 public enum SchneidenEinstieg {
     public static let titel = "Schneiden"
-    public static let zeile = "Kommt mit dem nächsten Bau"
+    public static let zeile = "Rohschnitt ansehen"
     /// Der Einstieg ist sichtbar, sobald es einen Take gibt (vorher gibt es nichts zu schneiden).
     public static func sichtbar(zaehlung: SzenenZaehlung?) -> Bool { (zaehlung?.gedreht ?? 0) > 0 }
 }

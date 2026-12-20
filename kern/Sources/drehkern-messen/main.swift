@@ -1,5 +1,5 @@
 // drehkern-messen <ordner> [--text <probetext.txt>] [--texte <ordner mit probetext_<sprache>.txt>] [--aus <tabelle.md>]
-//                 [--ohne-grenze]
+//                 [--ohne-grenze] [--live]
 //
 // Misst den Text-Abgleich und gibt eine Markdown-Tabelle aus:
 // Anteil der Zeit mit richtiger Stelle (±1 Satz), erkannte und verpasste Neustarts, falsche Neustarts je 10 min.
@@ -16,6 +16,7 @@
 //
 // DA03: Proben mit Dreh-Art "dynamisch" messen die Erkennung danach (Takes und Prüf-Stücke, eigene Tabelle).
 // --ohne-grenze: der Weg im Nachhinein ohne Speichergrenze (nur zum Vergleich von Speicher und Zeit).
+// DA04: --live spielt jede Aufnahme Wort für Wort nach (Erkennung laufend): feste Takes gegen den End-Durchgang, Rechenzeit je Wort.
 import DrehKern
 import Foundation
 
@@ -40,8 +41,13 @@ if let i = argumente.firstIndex(of: "--ohne-grenze") {
     argumente.remove(at: i)
     regeln.wegGrenzeBytes = nil
 }
+var laufend = false
+if let i = argumente.firstIndex(of: "--live") {
+    argumente.remove(at: i)
+    laufend = true
+}
 guard argumente.count == 1 else {
-    beenden("Aufruf: drehkern-messen <ordner> [--text <probetext.txt>] [--texte <ordner>] [--aus <tabelle.md>] [--ohne-grenze]",
+    beenden("Aufruf: drehkern-messen <ordner> [--text <probetext.txt>] [--texte <ordner>] [--aus <tabelle.md>] [--ohne-grenze] [--live]",
             code: 2)
 }
 
@@ -114,7 +120,11 @@ do {
         beenden("Keine Proben (*.probe) und keine Durchgänge (transkript.json) in \(ordner.path)", code: 1)
     }
     var teile: [String] = []
-    if !proben.isEmpty { teile.append(Messung.tabelle(proben.map { Messung.messen($0, regeln: regeln) })) }
+    if laufend {
+        teile.append(Messung.tabelleLaufend(proben.map { Messung.messenLaufend($0, regeln: regeln) }))
+    } else if !proben.isEmpty {
+        teile.append(Messung.tabelle(proben.map { Messung.messen($0, regeln: regeln) }))
+    }
     if !sprechen.isEmpty { teile.append(Sprechauswertung.tabelle(sprechen)) }
     let tabelle = teile.joined(separator: "\n\n")
     print(tabelle)

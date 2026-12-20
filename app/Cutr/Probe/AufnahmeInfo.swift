@@ -29,12 +29,20 @@ struct AufnahmeOptionenMenue: View {
     /// „Dreh beenden“; nil = der Teil fehlt (die Seite hat keinen Weg zurück).
     let beenden: (() -> Void)?
     let schliessen: () -> Void
+    /// E04: Inhalt der Teile, die die Seite mitbringt (Kamera vorn/hinten, Text); nil = der Teil fehlt.
+    var zusatz: (AufnahmeMenueTeil) -> AnyView? = { _ in nil }
 
     private let spalten = [GridItem(.flexible(), spacing: Abstand.mittel), GridItem(.flexible(), spacing: Abstand.mittel)]
 
-    /// Nur die Teile, die hier auch wirken („Dreh beenden“ nur mit einem Weg zurück).
+    /// Nur die Teile, die hier auch wirken („Dreh beenden“ nur mit einem Weg zurück, Kamera und Text nur mit Inhalt).
     private var sichtbareTeile: [AufnahmeMenueTeil] {
-        teile.filter { $0 != .beenden || beenden != nil }
+        teile.filter { teil in
+            switch teil {
+            case .beenden: return beenden != nil
+            case .kameraSeite, .sprechArt: return zusatz(teil) != nil
+            case .warnungen, .kameras, .bildHilfen, .kameraDaten: return true
+            }
+        }
     }
 
     var body: some View {
@@ -92,7 +100,7 @@ struct AufnahmeOptionenMenue: View {
         case .warnungen: achtung
         case .kameras: vorschauen
         case .bildHilfen: hilfen
-        case .sprechArt: EmptyView()
+        case .kameraSeite, .sprechArt: zusatz(teil) ?? AnyView(EmptyView())
         case .kameraDaten: daten
         case .beenden: beendenKnopf
         }

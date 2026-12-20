@@ -183,6 +183,8 @@ public enum AufnahmeMenueTeil: String, Hashable, Sendable, CaseIterable {
     case warnungen
     /// Welche Kameras im Video zu sehen sind.
     case kameras
+    /// Vordere oder hintere Kamera des iPhones (Dreh-Seite, E04; nur vor dem Start eines Drehs).
+    case kameraSeite
     /// Bildhilfen (Schärfe, Zebra, Gitter).
     case bildHilfen
     /// Sprech-Art: ganzer Text zum Ablesen oder nur Stichworte (`Sprechtext.gezeigt`).
@@ -196,6 +198,7 @@ public enum AufnahmeMenueTeil: String, Hashable, Sendable, CaseIterable {
         switch self {
         case .warnungen: return "Achtung"
         case .kameras: return "Kameras"
+        case .kameraSeite: return "Kamera"
         case .bildHilfen: return "Bildhilfen"
         case .sprechArt: return "Text"
         case .kameraDaten: return "Kamera-Daten"
@@ -208,6 +211,7 @@ public enum AufnahmeMenueTeil: String, Hashable, Sendable, CaseIterable {
         switch self {
         case .warnungen: return "Eine Kamera gefährdet den Take (Akku, Speicher, Wärme, Verbindung)."
         case .kameras: return "Wählen, welche Bilder zu sehen sind."
+        case .kameraSeite: return "Vordere oder hintere Kamera wählen, bevor der Dreh beginnt."
         case .bildHilfen: return "Schärfe, Belichtung und gerades Bild prüfen."
         case .sprechArt: return "Zwischen Ablesen und freiem Sprechen wechseln, ohne den Dreh zu verlassen."
         case .kameraDaten: return "Zustand aller Kameras nachsehen."
@@ -224,6 +228,18 @@ public enum AufnahmeMenueTeil: String, Hashable, Sendable, CaseIterable {
         liste.append(.bildHilfen)
         if mitText { liste.append(.sprechArt) }
         if kameraAnzahl > 0 { liste.append(.kameraDaten) }
+        liste.append(.beenden)
+        return liste
+    }
+
+    /// Die Teile auf der Dreh-Seite (E04, ein iPhone): nur, was dort wirklich wirkt. Warnungen nur, wenn es eine gibt; die Kamera
+    /// vorn/hinten nur, solange sie sich wechseln lässt (`DrehSeite.kameraWechselMoeglich`); Text (Ablesen/Frei, Größe) und
+    /// Dreh beenden immer. Bildhilfen und Kamera-Daten kommen später.
+    public static func imDreh(hatWarnung: Bool, kameraWechsel: Bool) -> [AufnahmeMenueTeil] {
+        var liste: [AufnahmeMenueTeil] = []
+        if hatWarnung { liste.append(.warnungen) }
+        if kameraWechsel { liste.append(.kameraSeite) }
+        liste.append(.sprechArt)
         liste.append(.beenden)
         return liste
     }

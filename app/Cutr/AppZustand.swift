@@ -21,6 +21,8 @@ struct AppDaten: Sendable {
     var abgelehnt: [String] = []
     /// Auftrag E01: Die Aufträge an Claude (aus dem Abgleich); aus ihnen folgt der Stand der Seite „Plan erstellen“.
     var auftraege: [AuftragStand] = []
+    /// Auftrag E06: Die Schnitt-Dokumente (Haupt-Kamera, Ton-Gerät, Korrekturen); aus ihnen und den Drehs rechnet der Kern den Film.
+    var schnitte: [SchnittDokument] = []
 
     static let leer = AppDaten(nutzer: nil, kanaele: [], formate: [], videos: [], plaene: [])
 
@@ -47,7 +49,8 @@ struct AppDaten: Sendable {
             case .video(let video): daten.videos.append(video)
             case .plan(let plan): daten.plaene.append(plan)
             case .dreh(let dreh): daten.drehs.append(DrehMitEreignissen(dreh: dreh, ereignisse: []))
-            case .schnitt, .postblatt: break
+            case .schnitt(let schnitt): daten.schnitte.append(schnitt)
+            case .postblatt: break
             }
         }
         if let drehs { daten.drehs = drehs }
