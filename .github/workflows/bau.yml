@@ -22,6 +22,11 @@ concurrency:
 permissions:
   contents: read
 
+# Fehlerzeilen umbenennen, sonst macht GitHub daraus Hinweise OHNE Datei und Zeile (20.12.: 4 Fehler ohne Ort).
+defaults:
+  run:
+    shell: bash -o pipefail -e {0}
+
 env:
   BUNDLE_ID: at.desteny.cutr
   APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -39,13 +44,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Xcode-Projekt erzeugen
-        run: bash app/ci.sh projekt
+        run: bash app/ci.sh projekt 2>&1 | sed -u "s/: error:/: FEHLER:/"
       - name: Bauen (Simulator)
         run: |
-          if [ "$BILDER" = "true" ]; then bash app/ci.sh bauen-tests; else bash app/ci.sh bauen; fi
+          if [ "$BILDER" = "true" ]; then bash app/ci.sh bauen-tests 2>&1 | sed -u "s/: error:/: FEHLER:/"; else bash app/ci.sh bauen 2>&1 | sed -u "s/: error:/: FEHLER:/"; fi
       - name: Bilder-Test
         if: env.BILDER == 'true'
-        run: bash app/ci.sh bilder
+        run: bash app/ci.sh bilder 2>&1 | sed -u "s/: error:/: FEHLER:/"
       - name: Start im Simulator
         run: bash app/ci.sh start
       - name: Ergebnisse verschluesselt ablegen
@@ -79,7 +84,7 @@ jobs:
           N=$(app-store-connect apps list --bundle-id-identifier "$BUNDLE_ID" --strict-match-identifier --json | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
           if [ "$N" = "0" ]; then echo "::error::App $BUNDLE_ID fehlt in App Store Connect"; exit 1; fi
       - name: Xcode-Projekt erzeugen
-        run: bash app/ci.sh projekt
+        run: bash app/ci.sh projekt 2>&1 | sed -u "s/: error:/: FEHLER:/"
       - name: Signierung einrichten
         run: |
           keychain initialize
@@ -95,6 +100,6 @@ jobs:
           perl -pi -e "s/CURRENT_PROJECT_VERSION = [0-9]+;/CURRENT_PROJECT_VERSION = $NEUE;/g" app/Cutr.xcodeproj/project.pbxproj
           grep -q "CURRENT_PROJECT_VERSION = $NEUE;" app/Cutr.xcodeproj/project.pbxproj
       - name: .ipa bauen
-        run: xcode-project build-ipa --project app/Cutr.xcodeproj --scheme Cutr > /tmp/ipa.log 2>&1 || { grep -E "error:" /tmp/ipa.log | head -30; exit 1; }
+        run: xcode-project build-ipa --project app/Cutr.xcodeproj --scheme Cutr > /tmp/ipa.log 2>&1 || { grep -E "error:" /tmp/ipa.log | sed "s/: error:/: FEHLER:/" | head -30; exit 1; }
       - name: Nach TestFlight hochladen
         run: app-store-connect publish --path "build/ios/ipa/*.ipa"

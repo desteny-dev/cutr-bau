@@ -5,8 +5,8 @@ import DrehKern
 /// und „Plan erstellen“ mit Fehler und „Plan ist da“. Alle Einträge zeigen erfundene Werte; es wird nichts gesendet.
 /// Die Uhr steht fest (`BeispielDaten.jetzt`), die Zeilen sagen darum immer „vor 3 Tagen“ und „gestern“.
 enum KatalogE01 {
-    private static let tag: Int64 = 86_400_000
-    private static let jetzt: Int64 = 1_796_900_400_000
+    private static let tag: Int = 86_400_000
+    private static let jetzt: Int = 1_796_900_400_000
 
     private static var clients: [ClaudeVerbindung] {
         [
@@ -29,7 +29,7 @@ enum KatalogE01 {
             eintrag("claude_verbinden_getrennt", "Ein Client zum Trennen vorgemerkt: „Rückgängig“", .dunkel,
                   AnmeldeZustand.fuerKontoBild(claude: clients, vorgemerkt: ["bbbbbbbbbbbbbbbbbbbbbbbb"])),
             eintrag("claude_verbinden_fehler", "Die Liste ging nicht: Satz statt Liste", .dunkel,
-                  AnmeldeZustand.fuerKontoBild(claudeFehler: ClaudeVerbinden.fehlerSatz(.keinNetz))),
+                  AnmeldeZustand.fuerKontoBild(claudeFehler: ClaudeVerbinden.fehlerSatz(.keinNetz("Keine Verbindung")))),
             KatalogEintrag(name: "konto_claude", seite: "Konto", zustand: "Mit „Claude verbinden“ (verbunden) und „Server ändern“", modus: .dunkel) {
                 let zustand = AppZustand.beispiel()
                 zustand.anmeldung = AnmeldeZustand.fuerKontoBild(claude: clients)
