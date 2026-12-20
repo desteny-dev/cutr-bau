@@ -25,8 +25,9 @@ struct KatalogEintrag {
 /// Alle Einträge zeigen die erfundenen Beispiel-Daten aus `beispiele/day13/`, die Uhr steht fest (`BeispielDaten.jetzt`),
 /// und nichts bewegt sich beim Erscheinen (`ohneBewegung`): das Bild zeigt den fertigen Zustand.
 enum SeitenKatalog {
-    /// In mehreren kurzen Listen, damit Xcode die Typen schnell prüft. Obergrenze: `SeitenKatalog.hoechstens` Einträge
-    /// (der Bilder-Test prüft sie): Jeder Eintrag kostet drei Bilder; die Bau-Zeit schützt `app/bilder_auswahl.txt`.
+    /// In mehreren kurzen Listen, damit Xcode die Typen schnell prüft. Keine Obergrenze für die Zahl der Einträge: Der Bilder-Test
+    /// rechnet die Blöcke aus der Zahl der Seiten (`BilderTests.blockAnzahl(fuer:)`); die Bau-Zeit schützt `ci.sh` (Zeit-Grenze)
+    /// und `app/bilder_auswahl.txt`. Jeder Eintrag kostet drei Bilder.
     @MainActor
     static var eintraege: [KatalogEintrag] {
         var alle: [KatalogEintrag] = dashboard
@@ -48,11 +49,9 @@ enum SeitenKatalog {
         alle.append(contentsOf: KatalogE01.eintraege)
         alle.append(contentsOf: KatalogE05.eintraege)
         alle.append(contentsOf: KatalogE04.eintraege)
+        alle.append(contentsOf: KatalogDA14.eintraege)
         return alle
     }
-
-    /// So viele Einträge höchstens (mal drei Größen = Bilder). Die Bau-Zeit schützt die Auswahl (`app/bilder_auswahl.txt`), nicht diese Zahl.
-    static let hoechstens = 200
 
     // MARK: - Dashboard
 

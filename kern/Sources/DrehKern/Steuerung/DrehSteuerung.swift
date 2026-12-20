@@ -74,6 +74,9 @@ public actor DrehSteuerung {
         var abHier: Bool
     }
 
+    /// Auftrag DA12: der Start der ersten Aufnahme, wie die Seite ihn gewählt hat (`DrehSeite.start(auswahl:)`); nil = das ganze Video.
+    private var gewaehlterStart: DynamischerStart?
+
     /// - Parameters:
     ///   - ablauf: ein neuer `DrehAblauf` oder ein wiederhergestellter (`wiederaufnehmen`).
     ///   - nullUhrMs: Uhr bei Dreh-Zeit 0 (nur nach einem Neustart; sonst nil).
@@ -455,6 +458,12 @@ public actor DrehSteuerung {
         erkennungAn = an
     }
 
+    /// Wo die erste Aufnahme des dynamischen Drehs beginnt: im Bereich (nil = das ganze Video), mit „Ab hier“ oder nur dort. Gilt bis
+    /// zum ersten Start; danach bestimmt der Zeiger die nächste Aufnahme. Bei den anderen Drehs ohne Wirkung.
+    public func startSetzen(bereichId: Kennung?, abHier: Bool) {
+        gewaehlterStart = DynamischerStart(bereichId: bereichId, abHier: abHier)
+    }
+
     /// Ist die Erkennung (für die nächste Aufnahme) an?
     public func erkennungIstAn() -> Bool {
         erkennungAn
@@ -474,7 +483,7 @@ public actor DrehSteuerung {
     /// und „Ab hier“ war schon gewählt oder die erste Aufnahme hatte keinen Bereich (dann reicht die Auswahl bis zum Ende, wie vorher).
     private func dynamischerStart() -> DynamischerStart {
         guard let erste = ablauf.ereignisse.first(where: { $0.art == .aufnahmeStart }) else {
-            return DynamischerStart(bereichId: nil, abHier: false)
+            return gewaehlterStart ?? DynamischerStart(bereichId: nil, abHier: false)
         }
         return DynamischerStart(bereichId: ablauf.bereichZeiger, abHier: erste.aufnahmeAbHier || erste.aufnahmeBereichId == nil)
     }

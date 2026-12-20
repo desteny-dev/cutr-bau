@@ -4,7 +4,7 @@
 #   app/ci.sh projekt        Xcode-Projekt aus app/project.yml erzeugen (XcodeGen, lädt es bei Bedarf herunter)
 #   app/ci.sh bauen          App für den Simulator bauen
 #   app/ci.sh bauen-tests    App und Bilder-Test für den Simulator bauen
-#   app/ci.sh bilder         Bilder-Test laufen lassen → _lauf/bilder/<name>__<geraet>.png (je 20 Seiten ein eigener xcodebuild-Aufruf, Logs bilder_block_<n>.log)
+#   app/ci.sh bilder         Bilder-Test laufen lassen → _lauf/bilder/<name>__<geraet>.png (je Block ein eigener xcodebuild-Aufruf, Zahl der Blöcke aus dem Katalog, Logs bilder_block_<n>.log)
 #                            Welche Seiten: Datei app/bilder_auswahl.txt (leer = alle, sonst nur diese Seiten und dashboard)
 #   app/ci.sh auswahl        druckt, was aus app/bilder_auswahl.txt an den Test und an „video“ ginge (BILDER_AUSWAHL, VIDEO)
 #   app/ci.sh start          App im Simulator starten; grün nur, wenn binnen 30 s „CUTR_START ok“ im Log steht
@@ -162,37 +162,51 @@ case "${1:-}" in
     simulator_bereit "$UDID"
     zeit "simulator bereit"
     # Auftrag D7: Der Bilder-Test zeichnete alle Seiten in einem Prozess; bei über 140 Seiten × 3 Größen lief der Speicher von
-    # SwiftUI voll (Lauf 26: „exhausted data space“). Jetzt zeichnet jeder Block (20 Seiten, `BilderTests.blockGroesse`) in einem
-    # eigenen xcodebuild-Aufruf, also in einem frischen Prozess. Teil 1 sind alle übrigen Tests (Katalog-Prüfung, Proben, App-Tests).
-    BLOCK_GROESSE=20
-    BLOCK_ANZAHL=10
-    UEBERSPRINGEN=(-skip-testing:CutrVorfuehrung)
-    for n in $(seq 0 $((BLOCK_ANZAHL - 1))); do
-      UEBERSPRINGEN+=("-skip-testing:CutrBilderTests/BilderTests/testSeitenBlock_$n")
-    done
+    # SwiftUI voll (Lauf 26: „exhausted data space“). Jetzt zeichnet jeder Block (`BilderTests.blockGroesse` Seiten) in einem
+    # eigenen xcodebuild-Aufruf, also in einem frischen Prozess. Auftrag VB3: Es gibt nur einen Test `testSeitenBlock`; er liest
+    # seinen Block aus `BILDER_BLOCK`. Wie viele Blöcke es gibt, meldet der Test selbst (`bloecke=` in der Zeile `CUTR_BILDER`,
+    # gerechnet aus der Zahl der gewählten Seiten): keine Obergrenze für Seiten, keine zweite Zahl hier.
+    # Schutz vor zu langen Läufen ist die Zeit, nicht die Seitenzahl: Der Job darf `BILDER_JOB_GRENZE_MIN` (Standard 75) dauern.
+    # Vor jedem Block gilt: bisherige Zeit des Jobs (Schritte davor aus _lauf/logs/zeit.txt + dieser Schritt) + Dauer des letzten
+    # Blocks + `BILDER_RESERVE_MIN` (Standard 8, für „start“ und „video“ danach) muss unter der Grenze liegen, sonst hört der
+    # Schritt sauber auf (rot, mit Namen) statt vom Job abgebrochen zu werden, wobei nichts hochgeladen würde.
+    # Teil 1 sind alle übrigen Tests (Katalog-Prüfung, Proben, App-Tests).
+    JOB_GRENZE=$(( ${BILDER_JOB_GRENZE_MIN:-75} * 60 ))
+    RESERVE=$(( ${BILDER_RESERVE_MIN:-8} * 60 ))
+    VORHER=$(awk '{ s += $2 } END { print s + 0 }' "$LAUF/logs/zeit.txt" 2>/dev/null || echo 0)
+    BILDER_START=$SECONDS
+    LETZTER_BLOCK=0
     GESCHEITERT=""
     xcodebuild_versuch bilder_test -project app/Cutr.xcodeproj -scheme Cutr -configuration Debug \
         -destination "id=$UDID" -derivedDataPath "$ABGELEITET" -parallel-testing-enabled NO \
-        "${UEBERSPRINGEN[@]}" test-without-building || GESCHEITERT="$GESCHEITERT übrige-Tests"
+        -skip-testing:CutrVorfuehrung -skip-testing:CutrBilderTests/BilderTests/testSeitenBlock \
+        test-without-building || GESCHEITERT="$GESCHEITERT übrige-Tests"
     zeit "bilder-test (ohne Seiten) fertig"
     BLOECKE=1
     BLOCK=0
     while [ "$BLOCK" -lt "$BLOECKE" ]; do
-      if [ "$BLOCK" -ge "$BLOCK_ANZAHL" ]; then
-        echo "FEHLER: mehr Seiten als Block-Fälle ($BLOCK_ANZAHL × $BLOCK_GROESSE): testSeitenBlock_N in BilderTests.swift ergänzen"
-        GESCHEITERT="$GESCHEITERT zu-wenige-Blöcke"
+      BISHER=$((VORHER + SECONDS - BILDER_START))
+      if [ $((BISHER + LETZTER_BLOCK + RESERVE)) -gt "$JOB_GRENZE" ]; then
+        echo "FEHLER: Zeit-Grenze: bisher $((BISHER / 60)) min + letzter Block $((LETZTER_BLOCK / 60)) min + Reserve $((RESERVE / 60)) min > $((JOB_GRENZE / 60)) min; Block $BLOCK von $BLOECKE nicht mehr gestartet (Auswahl in app/bilder_auswahl.txt verkleinern oder BILDER_JOB_GRENZE_MIN anheben)"
+        GESCHEITERT="$GESCHEITERT zeit-grenze-vor-block_$BLOCK"
         break
       fi
+      BLOCK_START=$SECONDS
+      export TEST_RUNNER_BILDER_BLOCK="$BLOCK"
       xcodebuild_versuch "bilder_block_$BLOCK" -project app/Cutr.xcodeproj -scheme Cutr -configuration Debug \
         -destination "id=$UDID" -derivedDataPath "$ABGELEITET" -parallel-testing-enabled NO \
-        "-only-testing:CutrBilderTests/BilderTests/testSeitenBlock_$BLOCK" test-without-building \
+        "-only-testing:CutrBilderTests/BilderTests/testSeitenBlock" test-without-building \
         || GESCHEITERT="$GESCHEITERT block_$BLOCK"
-      # Die Zahl der gewählten Seiten steht in der Zeile des Blocks; daraus folgt, wie viele Blöcke es braucht.
-      GEWAEHLT=$(grep -h "CUTR_BILDER block=$BLOCK " "$LAUF/logs/bilder_block_$BLOCK.log" | grep -o 'gewaehlt=[0-9]*' | tail -n 1 | cut -d= -f2 || true)
-      if [ -n "$GEWAEHLT" ]; then
-        BLOECKE=$(( (GEWAEHLT + BLOCK_GROESSE - 1) / BLOCK_GROESSE ))
+      # Die Zeile des Blocks nennt, wie viele Blöcke es braucht (`bloecke=`); fehlt sie, ist der Block abgestürzt.
+      GEMELDET=$(grep -h "CUTR_BILDER block=$BLOCK " "$LAUF/logs/bilder_block_$BLOCK.log" | grep -o 'bloecke=[0-9]*' | tail -n 1 | cut -d= -f2 || true)
+      if [ -n "$GEMELDET" ]; then
+        BLOECKE=$GEMELDET
         if [ "$BLOECKE" -lt 1 ]; then BLOECKE=1; fi
+      else
+        echo "WARNUNG: Block $BLOCK meldete keine Zeile „CUTR_BILDER block=$BLOCK“; die Zahl der Blöcke bleibt $BLOECKE"
+        GESCHEITERT="$GESCHEITERT block_${BLOCK}-ohne-Meldung"
       fi
+      LETZTER_BLOCK=$((SECONDS - BLOCK_START))
       zeit "bilder-block $BLOCK von $BLOECKE fertig"
       BLOCK=$((BLOCK + 1))
     done

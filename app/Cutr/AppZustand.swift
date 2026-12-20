@@ -300,6 +300,14 @@ final class AppZustand {
         }
     }
 
+    /// Auftrag DA14: Hängt Ereignisse an einen Dreh in den Daten im Speicher (Beispiel-Modus und Bilder, wo es keinen Abgleich gibt).
+    func ereignisseImSpeicher(_ ereignisse: [Ereignis], dreh: Kennung) {
+        var neu = daten
+        guard let stelle = neu.drehs.firstIndex(where: { $0.dreh.id == dreh }) else { return }
+        neu.drehs[stelle].ereignisse.append(contentsOf: ereignisse)
+        uebernehmen(neu)
+    }
+
     /// Übernimmt die Dokumente aus dem Abgleich (Auftrag 11); das Konto bleibt.
     func uebernehmen(dokumente: [Dokument]) {
         uebernehmen(AppDaten.aus(dokumente: dokumente, nutzer: daten.nutzer))

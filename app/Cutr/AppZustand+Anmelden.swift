@@ -515,6 +515,20 @@ final class AnmeldeZustand {
         await datenUebernehmen()
     }
 
+    /// Auftrag DA14: Take-Tipps (Ereignisse eines Drehs) sofort auf dem Gerät speichern und zeigen; gesendet wird im Hintergrund.
+    /// - Returns: false, wenn es keinen Dienst gibt oder das Speichern scheiterte (dann ist nichts geändert).
+    func ereignisseSpeichern(_ ereignisse: [Ereignis], dreh: Kennung) async -> Bool {
+        guard let dienst else { return false }
+        do {
+            try await dienst.ereignisseAnhaengen(ereignisse, dreh: dreh)
+        } catch {
+            return false
+        }
+        await datenUebernehmen()
+        sendeImHintergrund()
+        return true
+    }
+
     /// Sendet, was wartet; das Ende wird wie nach jedem Abgleich behandelt (Daten übernehmen, „kein Netz“ merken).
     private func sendeImHintergrund() {
         guard phase == .app, let dienst else { return }

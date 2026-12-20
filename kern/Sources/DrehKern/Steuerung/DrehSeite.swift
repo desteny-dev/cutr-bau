@@ -80,18 +80,31 @@ public enum DrehSeite {
     /// nur bei „Teil für Teil“ und „Nachdrehen“ (`TakeAbleitung`, Takes.swift: Knöpfe zählen nicht bei „In einem durch“ und
     /// „dynamisch“). Darum dreht auch „Alles“, „Ab hier“ und „Bereich“ Teil für Teil – Teil nach Teil, ohne die Zuordnung am Ende
     /// (DA 3.7). `AufnahmeAuswahl.drehArt` bleibt die Art der Planung (Bereich, Dauer).
-    public static func drehArt(_ auswahl: AufnahmeAuswahl) -> DrehArt {
+    ///
+    /// Auftrag DA12: `dynamisch` (iPhone allein, Schalter „Takes von selbst erkennen“ da): Der Dreh ist die Art `dynamisch`, ob
+    /// die Erkennung an ist oder aus (der Schalter steht in jedem `aufnahme_start`; aus: Takes nur aus den Tipps). Nur das Nachdrehen
+    /// nach dem Durchlauf bleibt `nachdrehen`. Mit Kameras (E07) bleibt alles wie bisher.
+    public static func drehArt(_ auswahl: AufnahmeAuswahl, dynamisch: Bool = false) -> DrehArt {
         if case .nochmal = auswahl { return .nachdrehen }
-        return .teilFuerTeil
+        return dynamisch ? .dynamisch : .teilFuerTeil
     }
 
     /// Der neue Dreh zur Auswahl; nil, wenn darin nichts vor der Kamera gedreht wird (nur B-Roll oder nichts gewählt).
     /// Die Nummer ist eins mehr als die höchste bisherige dieses Videos.
+    /// `dynamisch` (DA12): ein Dreh der Art `dynamisch` hat keine Teile (sein Start kennt nur den Bereich, `start(auswahl:)`); es
+    /// gibt ihn, sobald der Plan irgendetwas vor der Kamera hat.
     public static func drehAnlegen(videoId: Kennung, plan: Plan, auswahl: AufnahmeAuswahl, bisherige: [Dreh],
-                                   start: Zeitpunkt, id: Kennung = Kennung()) -> Dreh? {
-        let teilIds = auswahl.teilIds(plan: plan)
+                                   start: Zeitpunkt, id: Kennung = Kennung(), dynamisch: Bool = false) -> Dreh? {
+        let art = drehArt(auswahl, dynamisch: dynamisch)
+        let teilIds = art == .dynamisch ? [] : auswahl.teilIds(plan: plan)
         let dreh = Dreh(id: id, videoId: videoId, nummer: naechsteNummer(videoId: videoId, bisherige: bisherige),
-                        art: drehArt(auswahl), teilIds: teilIds, start: start)
+                        art: art, teilIds: teilIds, start: start)
+        if art == .dynamisch {
+            // Dieselbe Regel wie im Ablauf: B-Roll wird nicht vor der Kamera gedreht.
+            let gewaehlt = Set(auswahl.teilIds(plan: plan))
+            guard plan.alleTeile.contains(where: { gewaehlt.contains($0.id) && $0.art != .bRoll }) else { return nil }
+            return dreh
+        }
         // Dieselbe Regel wie im Ablauf: B-Roll wird nicht vor der Kamera gedreht.
         guard !DrehAblauf(dreh: dreh, plan: plan, geraetId: Kennung()).teile.isEmpty else { return nil }
         return dreh
@@ -106,7 +119,8 @@ public enum DrehSeite {
     /// Dreh-Seite angelegt hat (Teil für Teil oder Nachdrehen), dessen Ablauf nicht fertig ist. nil = ein neuer Dreh beginnt.
     public static func offenerDreh(videoId: Kennung, drehs: [DrehMitEreignissen], plan: Plan, geraetId: Kennung) -> Dreh? {
         let kandidaten = drehs.filter {
-            $0.dreh.videoId == videoId && $0.dreh.ende == nil && ($0.dreh.art == .teilFuerTeil || $0.dreh.art == .nachdrehen)
+            $0.dreh.videoId == videoId && $0.dreh.ende == nil
+                && ($0.dreh.art == .teilFuerTeil || $0.dreh.art == .nachdrehen || $0.dreh.art == .dynamisch)
         }
         guard let letzter = kandidaten.max(by: { $0.dreh.nummer < $1.dreh.nummer }) else { return nil }
         let ablauf = DrehAblauf.wiederherstellen(dreh: letzter.dreh, plan: plan, geraetId: geraetId, ereignisse: letzter.ereignisse)
@@ -114,7 +128,14 @@ public enum DrehSeite {
     }
 
     /// Die Auswahl, mit der ein Dreh angelegt wurde (nach einem Neustart steht sie wieder an der Pille).
-    public static func auswahl(dreh: Dreh, plan: Plan) -> AufnahmeAuswahl {
+    /// Ein dynamischer Dreh (DA12) hat keine Teile; seine Auswahl steht im ersten `aufnahme_start` (Bereich, „Ab hier“), sonst gilt „alles“.
+    public static func auswahl(dreh: Dreh, plan: Plan, ereignisse: [Ereignis] = []) -> AufnahmeAuswahl {
+        if dreh.art == .dynamisch {
+            guard let erste = TakeAbleitung.gueltig(ereignisse).first(where: { $0.art == .aufnahmeStart }),
+                  let bereich = erste.aufnahmeBereichId,
+                  let teil = plan.alleTeile.first(where: { $0.id == bereich })?.id else { return .alles }
+            return erste.aufnahmeAbHier ? .abHier(teil) : .teil(teil)
+        }
         let alle = plan.alleTeile.map(\.id)
         let ids = alle.filter { dreh.teilIds.contains($0) }
         if dreh.art == .nachdrehen { return .nochmal(ids) }

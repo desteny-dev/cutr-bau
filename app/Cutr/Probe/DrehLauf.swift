@@ -55,6 +55,14 @@ final class DrehLauf {
     /// Schriftgröße in drei Stufen: 0, 1, 2 (`ProbeSeite.schriftGroessen`).
     var schriftStufe = 1
     private(set) var geraetZustand: GeraetZustand?
+    /// DA12: „Takes von selbst erkennen“ (Standard: an beim Ablesen, aus bei Frei, bis der Nutzer es selbst schaltet).
+    private(set) var erkennung: ErkennungsSchalter
+    /// DA12: der Ablauf, die laufende Erkennung und der Bereich unter dem Zeiger des dynamischen Drehs (aus der Steuerung) und die
+    /// Dreh-Zeit; daraus baut der Kern die freie Timeline.
+    private var dynamischerAblauf: DrehAblauf?
+    private var laufenderStand: LaufenderStand?
+    private var zeigerBereich: Kennung?
+    private var drehZeitMs = 0
 
     /// Auftrag E07: die Punkte [A][B][C] aus der Kopplung (die Regie zuerst); nil = dieses iPhone dreht allein.
     private(set) var kameraGeraete: [AufnahmeGeraet]?
@@ -77,6 +85,7 @@ final class DrehLauf {
         self.abgleich = abgleich
         self.einstellungen = einstellungen
         self.textModus = textModus
+        self.erkennung = ErkennungsSchalter(textModus: textModus)
         self.umgebung = umgebung
     }
 
@@ -117,13 +126,27 @@ final class DrehLauf {
         DrehSeitenEingabe(
             stand: phase == nil ? nil : stand, plan: plan, tempo: tempo, takes: takes, startAuswahl: startAuswahl,
             textModus: textModus, schriftStufe: schriftStufe, kameraSeite: kameraSeite, geraetZustand: geraetZustand,
-            meldung: meldung, beschaeftigt: beschaeftigt, kameraBereit: ausruestung != nil, geraete: kameraGeraete)
+            meldung: meldung, beschaeftigt: beschaeftigt, kameraBereit: ausruestung != nil, geraete: kameraGeraete,
+            timeline: freieTimeline, erkennungAn: erkennung.an, erkennungSichtbar: erkennungSichtbar)
+    }
+
+    /// DA12: Die Erkennung gibt es im Dreh mit einem iPhone; mit gekoppelten Kameras dreht die Seite wie bisher.
+    private var mitKameras: Bool { kopplung != nil || (geraete?.drehMitKameras() ?? false) }
+
+    var erkennungSichtbar: Bool { DrehSeite.erkennungMoeglich(mitKameras: mitKameras) }
+
+    /// DA12: Die freie Timeline mit dem laufenden Dreh an seiner Stelle (Kern); nil im Dreh mit Kameras.
+    private var freieTimeline: DrehTimelineStand? {
+        guard erkennungSichtbar else { return nil }
+        return DrehSeite.timelineStand(
+            plan: plan, tempo: tempo, drehs: umgebung.drehs(), laufend: dynamischerAblauf, stand: laufenderStand,
+            zeigerBereich: zeigerBereich, jetztMs: drehZeitMs, aufnahmeLaeuft: phase == .aufnahme)
     }
 
     /// Die Auswahl an der Pille beim Öffnen: die des wiedergefundenen Drehs, sonst alles.
     var startAuswahl: AufnahmeAuswahl {
         guard let dreh else { return .alles }
-        return DrehSeite.auswahl(dreh: dreh, plan: plan)
+        return DrehSeite.auswahl(dreh: dreh, plan: plan, ereignisse: ereignisse)
     }
 
     var kameraWechselMoeglich: Bool { DrehSeite.kameraWechselMoeglich(phase: phase) }
@@ -147,12 +170,18 @@ final class DrehLauf {
                 if mitKameras, let leitung = await geraete?.drehBeginnen() {
                     try await kameraDrehWiederaufnehmen(offen, leitung: leitung, ausruestung: ausruestung, drehs: drehs)
                 } else {
-                    steuerung = try await DrehSeite.steuerungWiederaufnehmen(
+                    let wieder = try await DrehSeite.steuerungWiederaufnehmen(
                         dienst: ausruestung.dienst, dreh: offen, plan: plan, drehs: drehs, einstellungen: einstellungen)
+                    steuerung = wieder
+                    if offen.art == .dynamisch { await wieder.erkennungSchalten(erkennung.an) }
                 }
                 dreh = offen
                 await auffrischen()
-                if let stand { textModus = stand.textModus }
+                if let stand {
+                    textModus = stand.textModus
+                    erkennung.textModusGewechselt(textModus)
+                    await erkennungAnSteuerung()
+                }
             } catch {
                 fehler = ProbeAblauf.text(error)
             }
@@ -216,8 +245,10 @@ final class DrehLauf {
         guard let ausruestung else { return }
         await bisherigenBeenden()
         let drehs = umgebung.drehs()
+        // DA12: Mit einem iPhone ist der Dreh dynamisch (Takes entstehen aus Tipps und, wenn an, aus der Erkennung).
         guard let neu = DrehSeite.drehAnlegen(
-            videoId: videoId, plan: plan, auswahl: wahl, bisherige: drehs.map(\.dreh), start: umgebung.jetzt()) else {
+            videoId: videoId, plan: plan, auswahl: wahl, bisherige: drehs.map(\.dreh), start: umgebung.jetzt(),
+            dynamisch: DrehSeite.erkennungMoeglich(mitKameras: mitKameras)) else {
             fehler = DrehSeite.nichtsZuDrehen
             return
         }
@@ -237,6 +268,11 @@ final class DrehLauf {
             dreh = neu
             ereignisse = []
             fehler = nil
+            if neu.art == .dynamisch {
+                let start = DrehSeite.start(auswahl: wahl, plan: plan)
+                await neueSteuerung.startSetzen(bereichId: start.bereichId, abHier: start.abHier)
+                await neueSteuerung.erkennungSchalten(erkennung.an)
+            }
             _ = try await neueSteuerung.teilStarten()
         } catch {
             fehler = ProbeAblauf.text(error)
@@ -339,6 +375,10 @@ final class DrehLauf {
         }
         steuerung = nil
         stand = nil
+        dynamischerAblauf = nil
+        laufenderStand = nil
+        zeigerBereich = nil
+        drehZeitMs = 0
     }
 
     /// Das Ende des Drehs im Dreh selbst (`Dreh.ende`): So geht er nach einem Neustart nicht wieder auf.
@@ -367,7 +407,9 @@ final class DrehLauf {
     func textModusSetzen(_ modus: DrehTextModus) {
         guard modus != textModus else { return }
         textModus = modus
+        erkennung.textModusGewechselt(modus)
         Task {
+            await erkennungAnSteuerung()
             if let steuerung, phase != .fertig {
                 do { _ = try await steuerung.textModusWechseln(modus) } catch { fehler = ProbeAblauf.text(error) }
                 await auffrischen()
@@ -375,6 +417,30 @@ final class DrehLauf {
             if let video = umgebung.video(), let schritt = PlanErstellen.modusSchritt(video: video, modus: modus) {
                 _ = await umgebung.ausfuehren(schritt)
             }
+        }
+    }
+
+    /// DA12: „Takes von selbst erkennen“ an oder aus. Es gilt ab der nächsten Aufnahme (Kern: `DrehSteuerung.erkennungSchalten`).
+    func erkennungSetzen(_ an: Bool) {
+        guard erkennungSichtbar, an != erkennung.an else { return }
+        erkennung.setzen(an)
+        Task { await erkennungAnSteuerung() }
+    }
+
+    /// Gibt den Schalter an die Steuerung des dynamischen Drehs weiter.
+    private func erkennungAnSteuerung() async {
+        guard let steuerung, dreh?.art == .dynamisch else { return }
+        await steuerung.erkennungSchalten(erkennung.an)
+    }
+
+    /// DA12: Ein Tipp auf eine Pille während der Aufnahme: Es geht dort weiter (die Steuerung setzt den Zeiger). Vor dem Start wählt
+    /// die Seite selbst die Szene, mit der es beginnt.
+    func pille(_ pille: GrossePille) {
+        guard let steuerung, dreh?.art == .dynamisch, phase == .aufnahme,
+              let id = DrehSeite.szeneId(pille: pille, plan: plan) else { return }
+        Task {
+            do { _ = try await steuerung.pille(id) } catch { fehler = ProbeAblauf.text(error) }
+            await auffrischen()
         }
     }
 
@@ -425,6 +491,14 @@ final class DrehLauf {
             neu = DrehSeitenStand(ansicht)
             let punkte = ansicht.geraete.map { AufnahmeGeraet($0) }
             if punkte != kameraGeraete { kameraGeraete = punkte }
+        } else if dreh?.art == .dynamisch {
+            // DA12: Im dynamischen Dreh kennt die Steuerung keinen Teil; Nummer und Text liefert die Szene unter dem Zeiger.
+            let ansicht = await steuerung.ansicht()
+            zeigerBereich = await steuerung.bereichZeiger()
+            laufenderStand = await steuerung.laufenderStand()
+            dynamischerAblauf = await steuerung.ablaufStand()
+            drehZeitMs = ansicht.zeitMs
+            neu = DrehSeite.dynamischerStand(ansicht, zeigerBereich: zeigerBereich, plan: plan)
         } else {
             neu = DrehSeitenStand(await steuerung.ansicht())
         }

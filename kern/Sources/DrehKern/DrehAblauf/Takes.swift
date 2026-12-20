@@ -114,17 +114,25 @@ public enum TakeAbleitung {
         take.urteil == .nochmal
     }
 
-    /// Die Bewertung, die je Take eines Drehs gilt (`take_bewertet`, nach Zeit): die letzte des Nutzers, sonst die letzte Empfehlung.
-    /// Die Bewertung des Nutzers geht immer vor (Konzept DA 4.11). Nur, was gespeichert ist; die Regel-Empfehlung selbst kommt in DA19.
-    public static func bewertungen(_ d: DrehMitEreignissen) -> [Kennung: AufnahmeBewertung] {
-        var nutzer: [Kennung: AufnahmeBewertung] = [:]
-        var empfehlung: [Kennung: AufnahmeBewertung] = [:]
-        for e in gueltig(d.ereignisse) {
-            guard case .takeBewertet(let b)? = e.dynamisch else { continue }
-            if let n = b.nutzer { nutzer[b.takeId] = n }
-            if let em = b.empfehlung { empfehlung[b.takeId] = em.wert }
+    /// Die Bewertung, die je Take eines Drehs gilt: deine Bewertung, sonst die Empfehlung einer KI, sonst die der Regel der App
+    /// (Konzept DA 4.11, Auftrag DA19; eine Stelle: `TakeBewertungen.lagen`). Takes ohne Bewertung fehlen.
+    public static func bewertungen(_ d: DrehMitEreignissen, modus: DrehTextModus = .ablesen) -> [Kennung: AufnahmeBewertung] {
+        TakeBewertungen.lagen(d, modus: modus).compactMapValues { $0.wirksam }
+    }
+
+    /// Wie `bewertungen`, aber mit dem, was die Oberfläche zeigt: ◆ deine Bewertung oder ◇ die Empfehlung mit ihrer Quelle (DA09).
+    /// Der Wert kommt aus `TakeBewertungen.lagen` (Vorrang deine Bewertung > Claude > Regel der App, DA19), hier nur in der Form
+    /// für Bibliothek und Vorschau.
+    public static func bewertungsLage(_ d: DrehMitEreignissen, modus: DrehTextModus = .ablesen) -> [Kennung: TakeBewertung] {
+        var ergebnis: [Kennung: TakeBewertung] = [:]
+        for (id, lage) in TakeBewertungen.lagen(d, modus: modus) {
+            if let n = lage.nutzer {
+                ergebnis[id] = TakeBewertung(wert: n, vomNutzer: true)
+            } else if let em = lage.empfehlung {
+                ergebnis[id] = TakeBewertung(wert: em.wert, vomNutzer: false, quelle: em.quelle)
+            }
         }
-        return empfehlung.merging(nutzer) { _, vomNutzer in vomNutzer }
+        return ergebnis
     }
 
     // MARK: - intern
@@ -282,7 +290,14 @@ public enum TakeAbleitung {
             .map { $0.element }
     }
 
-    /// Ereignisse, die ein Rückgängig binnen der Frist aufhebt (nur Take-Wechsel und Aufnahme-Ende).
+    /// Die Arten, die ein Rückgängig binnen der Frist aufheben darf: Take-Wechsel und Aufnahme-Ende (beim Dreh) und die Tipps
+    /// auf den Seiten Bibliothek, Vorschau und Bitte prüfen (DA14: jede Änderung 5 s rückgängig).
+    static let zuruecknehmbareArten: Set<EreignisArt> = [
+        .takeEnde, .takeStart, .aufnahmeEnde,
+        .besterTake, .takeBewertet, .takeGrenzen, .takeVerworfen, .takeKamera, .pruefenGeloest,
+    ]
+
+    /// Ereignisse, die ein Rückgängig binnen der Frist aufhebt (`zuruecknehmbareArten`).
     static func aufgehoben(_ ereignisse: [Ereignis]) -> Set<Kennung> {
         var nachId: [Kennung: Ereignis] = [:]
         for e in ereignisse { nachId[e.id] = e }
@@ -290,7 +305,7 @@ public enum TakeAbleitung {
         for r in ereignisse where r.art == .rueckgaengig {
             for id in r.aufgehobeneIds {
                 guard let ziel = nachId[id],
-                      [EreignisArt.takeEnde, EreignisArt.takeStart, EreignisArt.aufnahmeEnde].contains(ziel.art),
+                      zuruecknehmbareArten.contains(ziel.art),
                       r.zeitMs >= ziel.zeitMs, r.zeitMs - ziel.zeitMs <= rueckgaengigFristMs
                 else { continue }
                 ergebnis.insert(id)
@@ -463,18 +478,19 @@ public enum TakeAbleitung {
     }
 
     /// Die Takes eines dynamischen Drehs: die Takes der `Belegung` (ohne verworfene), nach Aufnahme und Beginn. `teilId` ist der
-    /// Bereich des Takes (Abschnitt oder Szene). Urteil (Konzept DA 2.5, DA05): Bewertung „schlecht“ (`bewertungen`) zählt wie „Nochmal“
-    /// (nie von selbst), ein Take mit `ganz` nein wie abgebrochen (nur zum Zusammensetzen), sonst wie gut. Die Regel-Empfehlung kommt in DA19.
+    /// Bereich des Takes (Abschnitt oder Szene). Urteil (Konzept DA 2.5, DA05, DA19): gesperrt (`TakeBewertungsLage.sperrt`: deine
+    /// Bewertung „schlecht“, sonst eine Empfehlung „schlecht“, bei der Regel nicht wegen Abbruch) zählt wie „Nochmal“ (nie von selbst),
+    /// ein Take mit `ganz` nein wie abgebrochen (nur zum Zusammensetzen), sonst wie gut.
     /// Zeit des Schritts ist das Ende des Takes (wie bei den Knöpfen).
     static func dynamischeTakes(_ d: DrehMitEreignissen, drehId: Kennung) -> [ZeitSchritt] {
         let belegung = Belegung.aus(d)
-        let bewertet = bewertungen(d)
+        let lagen = TakeBewertungen.lagen(d)
         var starts: [Int: Int] = [:]
         for a in belegung.aufnahmen { starts[a.nummer] = a.startMs }
         return belegung.takes.compactMap { s -> ZeitSchritt? in
             guard let t = s.take else { return nil }
             let urteil: TakeUrteil
-            if bewertet[t.takeId] == .schlecht {
+            if lagen[t.takeId]?.sperrt == true {
                 urteil = .nochmal
             } else {
                 urteil = t.ganz == false ? .abgebrochen : .gut

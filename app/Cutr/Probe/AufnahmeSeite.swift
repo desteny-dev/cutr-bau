@@ -478,7 +478,13 @@ struct AufnahmeSeite: View {
 
     @ViewBuilder
     private func timelineInhalt(gross: Bool) -> some View {
-        if let stellen {
+        if let dreh = daten.drehTimeline {
+            // DA12: die freie Timeline des Drehs (Zoom, Scrollen, Mitlaufen, Takes an den Pillen).
+            DrehTimelineAnsicht(
+                daten: dreh, gross: gross, ruhigerZeigerMs: ruhigerDrehZeiger(dreh),
+                kopf: stellen.map { AnyView(AufnahmeKopfPillen(kopf: kopf($0))) },
+                pilleTipp: { drehPilleAntippen($0, dreh: dreh) })
+        } else if let stellen {
             if gross {
                 ScrollViewReader { leser in
                     ScrollView {
@@ -503,6 +509,27 @@ struct AufnahmeSeite: View {
                 AufnahmeStellenKlein(timeline: stellen, kopf: kopf(stellen))
             }
         }
+    }
+
+    /// DA12: Wo der Zeiger der freien Timeline steht, solange nicht aufgenommen wird: am Anfang der Szene, an der der Dreh beginnt.
+    private func ruhigerDrehZeiger(_ dreh: DrehTimelineDaten) -> Int? {
+        guard let id = timeline?.szene?.teilId else { return nil }
+        return dreh.stand.timeline.pille(id)?.vonMs
+    }
+
+    /// DA12: Ein Tipp auf eine Pille der freien Timeline. Während der Aufnahme geht es dort weiter (die Steuerung setzt den Zeiger);
+    /// davor wählt er die Szene, mit der der Dreh beginnt (Regel im Kern: `AufnahmeAuswahl.angetippt`, `DrehSeite.szeneId`).
+    private func drehPilleAntippen(_ pille: GrossePille, dreh: DrehTimelineDaten) {
+        if daten.ansicht.zustand == .waehrend {
+            dreh.pille(pille)
+            return
+        }
+        guard let plan = daten.plan, let id = DrehSeite.szeneId(pille: pille, plan: plan.plan) else { return }
+        auswahl = auswahl.angetippt(id)
+        if let ms = AufnahmeTimelineBau.anfangMs(teil: id, plan: plan.plan, tempo: plan.tempo) {
+            zeigerMs = ms
+        }
+        zurueckgescrollt = daten.ansicht.zustand != .waehrend
     }
 
     @ViewBuilder

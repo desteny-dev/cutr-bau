@@ -31,7 +31,9 @@ struct DrehLaufSeite: View {
             beenden: { lauf.beenden() },
             kamera: { lauf.kameraWechseln($0) },
             textModus: { lauf.textModusSetzen($0) },
-            schrift: { lauf.schriftStufe = $0 })
+            schrift: { lauf.schriftStufe = $0 },
+            erkennung: { lauf.erkennungSetzen($0) },
+            pille: { lauf.pille($0) })
     }
 
     @ViewBuilder
@@ -70,6 +72,14 @@ struct DrehSeitenEingabe {
     var kameraBereit = true
     /// Auftrag E07: die Punkte [A][B][C] im Dreh mit Kameras (aus der Kopplung); nil = dieses iPhone dreht allein.
     var geraete: [AufnahmeGeraet]? = nil
+    /// DA12: die freie Timeline des Drehs (Kern: `DrehSeite.timelineStand`); nil = die alte Timeline (Dreh mit Kameras).
+    var timeline: DrehTimelineStand? = nil
+    /// DA12: „Takes von selbst erkennen“ ist an; `erkennungSichtbar`: Der Schalter steht im Menü (nicht im Dreh mit Kameras).
+    var erkennungAn = false
+    var erkennungSichtbar = false
+    /// Nur für die Bilder: Zoom der freien Timeline (Punkte je Sekunde) und die Stelle (ms) in der Mitte.
+    var zoomPunkte: Double? = nil
+    var zoomUmMs: Int? = nil
 
     var phase: SteuerungsPhase? { stand?.phase }
 
@@ -99,6 +109,10 @@ struct DrehSeitenAktionen {
     var kamera: (KameraSeite) -> Void = { _ in }
     var textModus: (DrehTextModus) -> Void = { _ in }
     var schrift: (Int) -> Void = { _ in }
+    /// DA12: „Takes von selbst erkennen“ an oder aus.
+    var erkennung: (Bool) -> Void = { _ in }
+    /// DA12: Ein Tipp auf eine Pille während der Aufnahme.
+    var pille: (GrossePille) -> Void = { _ in }
 }
 
 /// Die Aufnahme-Seite für einen Dreh mit einem iPhone oder, ab E07, mit den gekoppelten Kameras ([A][B][C]).
@@ -144,6 +158,11 @@ struct DrehSeitenAnsicht: View {
             beenden: aktionen.beenden)
         neu.liveZeigerMs = eingabe.zeigerMs
         neu.textModus = eingabe.textModus
+        if let stand = eingabe.timeline {
+            neu.drehTimeline = DrehTimelineDaten(
+                stand: stand, aufnahmeLaeuft: eingabe.phase == .aufnahme, erkennungAn: eingabe.erkennungAn,
+                pille: aktionen.pille, zoomPunkte: eingabe.zoomPunkte, zoomUmMs: eingabe.zoomUmMs)
+        }
         neu.menueTeile = AufnahmeMenueTeil.imDreh(
             hatWarnung: ansicht.hatWarnung, kameraWechsel: DrehSeite.kameraWechselMoeglich(phase: eingabe.phase))
         neu.menueInhalt = { teil in menueInhalt(teil) }
@@ -180,6 +199,21 @@ struct DrehSeitenAnsicht: View {
             gewaehlt: Binding(get: { eingabe.kameraSeite }, set: { aktionen.kamera($0) }))
     }
 
+    /// DA12: „Takes von selbst erkennen“ (gilt ab der nächsten Aufnahme).
+    private var erkennungSchalter: some View {
+        VStack(alignment: .leading, spacing: Abstand.klein) {
+            Text(DrehSeite.erkennungWort)
+                .font(Schrift.beschriftung.font)
+                .foregroundStyle(Farbe.text.wert)
+            Schalter(
+                plaetze: [
+                    SchalterPlatz("Aus", wert: false, kennung: Bedienkennung.aufnahme("erkennung_aus")),
+                    SchalterPlatz("An", wert: true, kennung: Bedienkennung.aufnahme("erkennung_an")),
+                ],
+                gewaehlt: Binding(get: { eingabe.erkennungAn }, set: { aktionen.erkennung($0) }))
+        }
+    }
+
     /// Ablesen oder Frei (gilt im ganzen Dreh und bleibt am Video) und die Größe des Texts.
     private var textEinstellungen: some View {
         VStack(alignment: .leading, spacing: Abstand.mittel) {
@@ -188,6 +222,9 @@ struct DrehSeitenAnsicht: View {
                     SchalterPlatz(PlanErstellen.modusWort($0), wert: $0, kennung: Bedienkennung.aufnahme("text_" + $0.rawValue))
                 },
                 gewaehlt: Binding(get: { eingabe.textModus }, set: { aktionen.textModus($0) }))
+            if eingabe.erkennungSichtbar {
+                erkennungSchalter
+            }
             Schalter(
                 plaetze: DrehSeite.schriftWorte.indices.map {
                     SchalterPlatz(DrehSeite.schriftWorte[$0], wert: $0, kennung: Bedienkennung.aufnahme("schrift_" + String($0)))

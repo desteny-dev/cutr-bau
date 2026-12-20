@@ -358,7 +358,7 @@ public enum GeltendeTakes {
             }
             let gedeckt = Set(stuecke.flatMap { $0.saetze })
             let fehlend = grund == .keiner ? [] : (0..<n).filter { !gedeckt.contains($0) }
-            let wartet = offen.contains { p in p.vorschlag.contains(blatt.id) || p.vorschlag.contains { blatt.vorfahren.contains($0) } }
+            let wartet = offen.contains { GeltendeTakes.nenntBereich($0, bereich: blatt.id, vorfahren: blatt.vorfahren) }
             let stand: AufnahmeStellenStand
             if grund == .keiner {
                 stand = .offen
@@ -385,8 +385,7 @@ public enum GeltendeTakes {
         /// Die Sätze, die ein ganzer Take deckt: Mit Erkennung am Bereich die Sätze mit mindestens `Zuordnen.sicherAb` % (bei „ganz“
         /// alle). Ohne Erkennung, beim freien Sprechen, aus Knöpfen oder an einem größeren Bereich (ungeteilt): alle.
         func gedeckteSaetze(_ t: Take, blatt: Baum.Blatt, n: Int) -> [Int] {
-            guard let ek = erkenntSaetze(t, blatt: blatt), ek.ganz == false else { return Array(0..<n) }
-            return Array(Set(ek.saetze.filter { $0.abdeckung >= Zuordnen.sicherAb && $0.satz < n }.map { $0.satz })).sorted()
+            GeltendeTakes.gedeckteSaetze(erkenntSaetze(t, blatt: blatt), n: n)
         }
 
         /// Der erkannte Take mit Sätzen, wenn er am Bereich selbst hängt und eine Erkennung hatte.
@@ -491,6 +490,19 @@ public enum GeltendeTakes {
 
     static func summe(_ bereiche: [BereichGilt], _ wert: (BereichGilt) -> Int) -> Int {
         bereiche.reduce(0) { $0 + wert($1) }
+    }
+
+    /// Die Sätze (ab 0), die ein ganzer Take deckt, wenn `erkannt` seine Erkennung am Bereich ist (nil: keine, dann alle `n`).
+    /// Mit Erkennung die Sätze mit mindestens `Zuordnen.sicherAb` % (bei „ganz“ alle). Die eine Stelle dieser Regel.
+    static func gedeckteSaetze(_ erkannt: ErkannterTake?, n: Int) -> [Int] {
+        guard let ek = erkannt, ek.ganz == false else { return Array(0..<n) }
+        return Array(Set(ek.saetze.filter { $0.abdeckung >= Zuordnen.sicherAb && $0.satz < n }.map { $0.satz })).sorted()
+    }
+
+    /// Nennt der Vorschlag eines Prüf-Stücks diesen Bereich oder einen größeren darüber (`vorfahren`)? Die eine Stelle dieser Regel:
+    /// `pruefungWartet` und die Prüfliste (DA09) rufen sie auf.
+    static func nenntBereich(_ stueck: PruefStueck, bereich: Kennung, vorfahren: [Kennung]) -> Bool {
+        stueck.vorschlag.contains(bereich) || stueck.vorschlag.contains { vorfahren.contains($0) }
     }
 
     /// „Satz 2 fehlt“, „Sätze 2, 3 fehlen“ (Nummern ab 1); nil, wenn nichts fehlt.

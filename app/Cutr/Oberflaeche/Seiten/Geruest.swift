@@ -22,11 +22,15 @@ enum Ziel: Hashable {
     case planErstellen(Kennung)
     /// Der Platzhalter „Schneiden“ eines Videos (D10; der Schnitt kommt mit D11).
     case schneiden(Kennung)
+    /// Die Take-Seiten eines Videos (DA14): Bibliothek, Vorschau, Bitte prüfen, Bewertung.
+    case takes(Kennung)
+    /// Die Liste „Bitte prüfen“ eines Videos (DA14); mit Knoten nur die Stellen dieser Szene oder dieses Kapitels.
+    case takesPruefen(Kennung, Kennung?)
 
     /// Auf der Seite eines Videos und auf der Seite „Kanal hinzufügen“ (Tastatur, Hauptknopf) ist die Leiste mit den Tabs nicht zu sehen (Vorgabe §7).
     var zeigtLeiste: Bool {
         switch self {
-        case .video, .kanalAnlegen, .probe, .geraete, .plan, .planErstellen, .schneiden: return false
+        case .video, .kanalAnlegen, .probe, .geraete, .plan, .planErstellen, .schneiden, .takes, .takesPruefen: return false
         default: return true
         }
     }
@@ -453,6 +457,10 @@ struct TabStapel: View {
                         PlanErstellenSeite(videoId: videoId, oeffne: { pfad.append($0) })
                     case .schneiden(let videoId):
                         SchneidenSeite(videoId: videoId)
+                    case .takes(let videoId):
+                        TakesSeite(videoId: videoId, oeffne: { pfad.append($0) })
+                    case .takesPruefen(let videoId, let knotenId):
+                        TakesPruefenSeite(videoId: videoId, knotenId: knotenId)
                     case .format(let formatId):
                         FormatSeite(
                             formatId: formatId, oeffne: { pfad.append($0) },

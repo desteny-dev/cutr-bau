@@ -68,6 +68,7 @@ struct VideoSeite: View {
         }
         if SchneidenEinstieg.sichtbar(zaehlung: inhalt.timeline?.zaehlung) {
             schneidenKarte
+            takesKarte
         }
         if let beschreibung = inhalt.beschreibung {
             Karte { VideoBeschreibungBlock(beschreibung: beschreibung) }
@@ -140,6 +141,21 @@ struct VideoSeite: View {
                 })
             }
             .accessibilityIdentifier(Bedienkennung.videoSeite("schneiden"))
+        }
+    }
+
+    // MARK: - Takes (DA14)
+
+    private var takesKarte: some View {
+        Karte {
+            Taste(haptik: .leicht, stil: .zeile, aktion: { oeffne(.takes(videoId)) }) {
+                Zeile(TakeSeitenText.titel, unten: {
+                    Nebentext(TakeSeitenText.einstieg)
+                }, hinten: {
+                    ZeilenPfeil()
+                })
+            }
+            .accessibilityIdentifier(Bedienkennung.videoSeite("takes"))
         }
     }
 

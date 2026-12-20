@@ -76,7 +76,6 @@ final class AppZustandTests: XCTestCase {
     func testKatalogStartetMitDashboard() {
         let namen = SeitenKatalog.eintraege.map(\.name)
         XCTAssertEqual(namen.first, "dashboard")
-        XCTAssertLessThanOrEqual(namen.count, SeitenKatalog.hoechstens, "Der Katalog hat eine Obergrenze")
         let erwartet = [
             "dashboard_hell", "dashboard_leer", "dashboard_gross", "dashboard_instagram",
             "dashboard_hervor", "dashboard_kanal_offen", "verlauf", "verlauf_1j", "verlauf_alles", "verlauf_instagram",

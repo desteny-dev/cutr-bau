@@ -105,6 +105,8 @@ struct AufnahmeSeiteDaten {
     var menueTeile: [AufnahmeMenueTeil]?
     /// E04: Was in einem Teil des Menüs steht, den die Seite selbst nicht kennt (Kamera vorn/hinten, Text); nil = der Teil fehlt.
     var menueInhalt: (AufnahmeMenueTeil) -> AnyView? = { _ in nil }
+    /// DA12: die freie Timeline des Drehs (Kern: `GrosseTimeline`) statt der alten Stellen; nil = die alte Timeline (Probe, Kameras).
+    var drehTimeline: DrehTimelineDaten?
 
     init(
         ansicht: AufnahmeAnsicht,

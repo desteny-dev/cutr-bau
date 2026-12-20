@@ -65,4 +65,15 @@ public struct Kamerawahl: Hashable, Sendable {
         }
         return wahl
     }
+
+    /// Das erste Gerät mit diesem Buchstaben, das den Bereich (Dreh-Zeit) ganz aufgenommen hat, mit dem Stück im Clip.
+    /// Die eine Stelle für „hat die Kamera es ganz?“: Rohschnitt und Take-Vorschau (DA09) rufen sie auf.
+    static func geraetDasGanzHat(
+        _ buchstabe: KameraBuchstabe, in geraete: [Geraet], zeit: DrehZeit, vonMs: Int, bisMs: Int
+    ) -> (geraet: Geraet, stueck: ClipStueck)? {
+        for g in geraete where g.buchstabe == buchstabe {
+            if case .ganz(let s) = zeit.stelle(geraetId: g.id, vonMs: vonMs, bisMs: bisMs) { return (geraet: g, stueck: s) }
+        }
+        return nil
+    }
 }

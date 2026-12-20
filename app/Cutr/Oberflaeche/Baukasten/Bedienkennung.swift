@@ -196,6 +196,9 @@ enum Bedienkennung {
     static func planErstellen(_ stelle: String) -> String { "plan_erstellen_" + stelle }
     /// Die Seite „Schneiden“ (D11, ab E06 mit Spieler): `drehen`, `leer`, `inhalt`.
     static func schneiden(_ stelle: String) -> String { "schneiden_" + stelle }
+    /// Die Take-Seiten (DA14): Bibliothek (`takes_…`), Vorschau (`takes_vorschau_…`), Bitte prüfen (`takes_pruefen_…`).
+    /// Die Stelle trägt, wo nötig, die Kennung des Takes oder Stücks (`takes_waehlen_<take>`).
+    static func takes(_ stelle: String) -> String { "takes_" + stelle }
     /// Auftrag E06: der Spieler (Take auf der Dreh-Seite, Rohschnitt auf „Schneiden“): `spielen`, `regler`, `zeit`, `live`, `zurueck`, `weiter`, `bild`, `streifen`.
     static func wiedergabe(_ stelle: String) -> String { "wiedergabe_" + stelle }
     /// Ein Feld im Blatt „Neues Video“; `teil` ist `NeuesVideoFeld.kennungTeil`.

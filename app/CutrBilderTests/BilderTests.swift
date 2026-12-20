@@ -34,9 +34,6 @@ final class BilderTests: XCTestCase {
     func testKatalogIstGueltig() {
         let eintraege = SeitenKatalog.eintraege
         XCTAssertEqual(eintraege.first?.name, "dashboard", "Erster Eintrag muss dashboard sein")
-        XCTAssertLessThanOrEqual(eintraege.count, SeitenKatalog.hoechstens, "Katalog über der Obergrenze")
-        let platz: Int = Self.blockGroesse * Self.blockAnzahl
-        XCTAssertGreaterThanOrEqual(platz, eintraege.count, "Mehr Seiten als Block-Fälle: weitere testSeitenBlock_N anlegen und blockAnzahl erhöhen")
         let namen = eintraege.map(\.name)
         XCTAssertEqual(Set(namen).count, namen.count, "Namen im Katalog doppelt: \(namen)")
         for name in namen {
@@ -50,25 +47,59 @@ final class BilderTests: XCTestCase {
     /// füllten den Speicher von SwiftUI (`exhausted data space`). Darum zeichnet jeder Block nur 20 Seiten (60 Bilder), und
     /// `app/ci.sh bilder` startet jeden Block in einem eigenen xcodebuild-Aufruf, also in einem frischen Prozess:
     /// Der Speicher kann nie über die Grenze eines Blocks hinaus wachsen, egal wie viele Seiten es gibt.
+    /// Diese Zahl steht nur hier; wie viele Blöcke es gibt, folgt aus der Zahl der Seiten (`blockAnzahl(fuer:)`).
     static let blockGroesse = 20
-    /// So viele Block-Fälle gibt es (`testSeitenBlock_0` … `_9`). Reicht für `SeitenKatalog.hoechstens` Seiten.
-    static let blockAnzahl = 10
+
+    /// So viele Blöcke braucht es für `seiten` Seiten (mindestens 1: Block 0 meldet auch, wenn es nichts zu zeichnen gibt).
+    static func blockAnzahl(fuer seiten: Int) -> Int {
+        max(1, (seiten + blockGroesse - 1) / blockGroesse)
+    }
 
     /// Die Seiten eines Blocks (die `nummer`-ten `blockGroesse` Einträge der gewählten Seiten).
     static func block(aus gewaehlt: [KatalogEintrag], nummer: Int) -> [KatalogEintrag] {
         Array(gewaehlt.dropFirst(nummer * blockGroesse).prefix(blockGroesse))
     }
 
-    func testSeitenBlock_0() throws { try seitenZeichnen(block: 0) }
-    func testSeitenBlock_1() throws { try seitenZeichnen(block: 1) }
-    func testSeitenBlock_2() throws { try seitenZeichnen(block: 2) }
-    func testSeitenBlock_3() throws { try seitenZeichnen(block: 3) }
-    func testSeitenBlock_4() throws { try seitenZeichnen(block: 4) }
-    func testSeitenBlock_5() throws { try seitenZeichnen(block: 5) }
-    func testSeitenBlock_6() throws { try seitenZeichnen(block: 6) }
-    func testSeitenBlock_7() throws { try seitenZeichnen(block: 7) }
-    func testSeitenBlock_8() throws { try seitenZeichnen(block: 8) }
-    func testSeitenBlock_9() throws { try seitenZeichnen(block: 9) }
+    /// Nummer des Blocks aus der Umgebung `BILDER_BLOCK` (beim Aufruf als `TEST_RUNNER_BILDER_BLOCK=…`); fehlt sie, ist es Block 0.
+    static func blockNummer(aus text: String?) -> Int? {
+        guard let text else { return 0 }
+        let rein = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if rein.isEmpty { return 0 }
+        guard let nummer = Int(rein), nummer >= 0 else { return nil }
+        return nummer
+    }
+
+    /// Der einzige Test für alle Seiten: `ci.sh` ruft ihn je Block einmal auf (`BILDER_BLOCK=0, 1, 2 …`), bis die Blöcke reichen.
+    func testSeitenBlock() throws {
+        let text = ProcessInfo.processInfo.environment["BILDER_BLOCK"]
+        let nummer = try XCTUnwrap(Self.blockNummer(aus: text), "BILDER_BLOCK ist keine Zahl: \(text ?? "")")
+        try seitenZeichnen(block: nummer)
+    }
+
+    /// Die Block-Rechnung hat keine Obergrenze: 0 Seiten → 1 Block, 20 → 1, 21 → 2, 202 → 11, 1000 → 50.
+    func testBlockRechnungHatKeineGrenze() {
+        XCTAssertEqual(Self.blockAnzahl(fuer: 0), 1)
+        XCTAssertEqual(Self.blockAnzahl(fuer: Self.blockGroesse), 1)
+        XCTAssertEqual(Self.blockAnzahl(fuer: Self.blockGroesse + 1), 2)
+        let elfBloecke: Int = 10 * Self.blockGroesse + 2
+        XCTAssertEqual(Self.blockAnzahl(fuer: elfBloecke), 11)
+        let fuenfzigBloecke: Int = 50 * Self.blockGroesse
+        XCTAssertEqual(Self.blockAnzahl(fuer: fuenfzigBloecke), 50)
+        XCTAssertEqual(Self.blockNummer(aus: nil), 0)
+        XCTAssertEqual(Self.blockNummer(aus: " 12 "), 12)
+        XCTAssertNil(Self.blockNummer(aus: "x"))
+        XCTAssertNil(Self.blockNummer(aus: "-1"))
+    }
+
+    /// Alle Blöcke zusammen decken den Katalog genau einmal ab (keine Seite doppelt, keine fehlt), egal wie groß er ist.
+    func testBlockeDeckenKatalogGanzAb() {
+        let alle = SeitenKatalog.eintraege
+        var namen: [String] = []
+        for nummer in 0..<Self.blockAnzahl(fuer: alle.count) {
+            namen.append(contentsOf: Self.block(aus: alle, nummer: nummer).map(\.name))
+        }
+        XCTAssertEqual(namen, alle.map(\.name))
+    }
 
     /// Zeichnet die Seiten eines Blocks in drei Größen. Scheitert eine Seite, nennt der Test ihren Namen und macht mit der
     /// nächsten weiter. Das Log trägt vor jeder Seite `CUTR_SEITE <name>`, bei einem Absturz steht die letzte dort.
@@ -107,8 +138,9 @@ final class BilderTests: XCTestCase {
             }
         }
         let angabe = anfaenge.isEmpty ? "alle" : anfaenge.joined(separator: ",")
-        // `ci.sh` liest `gewaehlt=` und rechnet daraus, wie viele Blöcke es braucht.
-        print("CUTR_BILDER block=\(nummer) auswahl=\(angabe) gezeichnet=\(gezeichnet) von=\(teil.count) gewaehlt=\(gewaehlt.count) alle=\(alle.count)")
+        // `ci.sh` liest `bloecke=` (so viele Blöcke braucht die Auswahl) und läuft bis dahin; die Rechnung steht nur hier.
+        let bloecke = Self.blockAnzahl(fuer: gewaehlt.count)
+        print("CUTR_BILDER block=\(nummer) bloecke=\(bloecke) auswahl=\(angabe) gezeichnet=\(gezeichnet) von=\(teil.count) gewaehlt=\(gewaehlt.count) alle=\(alle.count)")
     }
 
     /// Probe, dass eine Liste in einer Navigation richtig abgebildet wird

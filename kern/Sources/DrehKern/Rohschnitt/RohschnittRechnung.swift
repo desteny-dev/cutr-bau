@@ -489,12 +489,8 @@ struct RohschnittRechner {
 
     /// Das erste Gerät mit diesem Buchstaben, das den Bereich ganz aufgenommen hat.
     func deckt(_ buchstabe: KameraBuchstabe, vonMs: Int, bisMs: Int, zeit: DrehZeit) -> Treffer? {
-        for g in geraete[buchstabe] ?? [] {
-            if case .ganz(let s) = zeit.stelle(geraetId: g.id, vonMs: vonMs, bisMs: bisMs) {
-                return Treffer(geraet: g, stueck: s)
-            }
-        }
-        return nil
+        Kamerawahl.geraetDasGanzHat(buchstabe, in: geraete[buchstabe] ?? [], zeit: zeit, vonMs: vonMs, bisMs: bisMs)
+            .map { Treffer(geraet: $0.geraet, stueck: $0.stueck) }
     }
 
     static func stelleImClip(_ s: ClipStueck, _ g: Geraet) -> StelleImClip {

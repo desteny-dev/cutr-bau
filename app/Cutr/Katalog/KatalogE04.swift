@@ -10,22 +10,47 @@ enum KatalogE04 {
     static var eintraege: [KatalogEintrag] {
         [
             eintrag("drehen_vor", zustand: "Dreh-Seite vor dem Start, so wie man sie normal sieht: Kamera-Bild groß mit „Optionen“, darunter die Timeline des Videos mit den Takes an den Pillen, die Pille „Alles am Stück“ und der Knopf Start") {
-                ansicht(DrehSeitenEingabe(plan: plan, takes: takes))
+                ansicht(DrehSeitenEingabe(plan: plan, takes: takes, timeline: vorStart, erkennungAn: true, erkennungSichtbar: true))
             },
             eintrag("drehen_laeuft", zustand: "Während des Takes (Ablesen): rote Zeit, der Satz, der dran ist, groß; Knöpfe Pause, Nochmal, Weiter und Merken") {
-                ansicht(DrehSeitenEingabe(stand: laeuft(.ablesen), plan: plan, takes: takes))
+                ansicht(DrehSeitenEingabe(stand: laeuft(.ablesen), plan: plan, takes: takes, timeline: mitErkennung(),
+                                          erkennungAn: true, erkennungSichtbar: true))
             },
-            eintrag("drehen_frei", zustand: "Während des Takes, Frei sprechen: keine Sätze zum Ablesen, nur Stichworte (der Beispiel-Teil hat keine), die Timeline und die Knöpfe") {
-                ansicht(DrehSeitenEingabe(stand: laeuft(.frei), plan: plan, takes: takes, textModus: .frei))
+            eintrag("drehen_frei", zustand: "Während des Takes, Frei sprechen: keine Sätze zum Ablesen, nur Stichworte (der Beispiel-Teil hat keine), die Timeline ohne Erkennung (aus bei Frei) und die Knöpfe") {
+                ansicht(DrehSeitenEingabe(stand: laeuft(.frei), plan: plan, takes: takes, textModus: .frei,
+                                          timeline: ohneErkennung(), erkennungAn: false, erkennungSichtbar: true))
+            },
+            // Auftrag DA12: Erkennung der Takes in der Dreh-Seite und die freie Timeline.
+            eintrag("drehen_erkennung_an", zustand: "Takes von selbst erkennen ist an: Zwei Takes stehen fest, der dritte läuft noch (vorläufig, gestrichelt); an den Pillen steht, wie viele Takes sie haben") {
+                ansicht(DrehSeitenEingabe(stand: laeuft(.ablesen), plan: plan, takes: takes, timeline: mitErkennung(),
+                                          erkennungAn: true, erkennungSichtbar: true))
+            },
+            eintrag("drehen_erkennung_aus", zustand: "Takes von selbst erkennen ist aus: Die Timeline zeigt nur die Pillen und den Zeiger, die Takes entstehen erst aus den Tipps auf Nochmal, Weiter und Merken") {
+                ansicht(DrehSeitenEingabe(stand: laeuft(.ablesen), plan: plan, takes: takes, timeline: ohneErkennung(),
+                                          erkennungAn: false, erkennungSichtbar: true))
+            },
+            eintrag("drehen_erkennung_menue", zustand: "Menü „Optionen“ mit dem Schalter „Takes von selbst erkennen“ (Aus/An) neben Kamera, Ablesen/Frei und Text") {
+                ansicht(DrehSeitenEingabe(plan: plan, takes: takes, timeline: vorStart, erkennungAn: true, erkennungSichtbar: true),
+                        menueOffen: true)
+            },
+            eintrag("drehen_zoom_nah", zustand: "Timeline herangezoomt (zwei Finger auseinander, um die Stelle zwischen den Fingern): wenige Pillen, dafür breit, mit dem Text des Takes; waagrecht wischen verschiebt, der Zeiger läuft mit") {
+                ansicht(DrehSeitenEingabe(stand: laeuft(.ablesen), plan: plan, takes: takes, timeline: mitErkennung(),
+                                          erkennungAn: true, erkennungSichtbar: true, zoomPunkte: 60, zoomUmMs: 9_000))
+            },
+            eintrag("drehen_zoom_raus", zustand: "Timeline ganz herausgezoomt (so beginnt sie): das ganze Video auf einen Blick, die Pillen schmal") {
+                ansicht(DrehSeitenEingabe(stand: laeuft(.ablesen), plan: plan, takes: takes, timeline: mitErkennung(),
+                                          erkennungAn: true, erkennungSichtbar: true))
             },
             eintrag("drehen_pause_neustart", zustand: "Nach einem Absturz oder Neustart: Der Dreh steht auf Pause beim zweiten Teil, darüber der Satz „App neu gestartet …“, Weiterdrehen mit Start") {
                 ansicht(DrehSeitenEingabe(stand: neustart, plan: plan, takes: takes, meldung: DrehKern.DrehSeite.meldung(fehler: nil, stand: neustart)))
             },
-            eintrag("drehen_optionen", zustand: "Menü „Optionen“ vor dem Start: Kamera Vorne/Hinten, Ablesen/Frei sprechen, Text klein/mittel/groß und Dreh beenden – nur was wirkt") {
-                ansicht(DrehSeitenEingabe(plan: plan, takes: takes), menueOffen: true)
+            eintrag("drehen_optionen", zustand: "Menü „Optionen“ vor dem Start: Kamera Vorne/Hinten, Ablesen/Frei sprechen, Takes von selbst erkennen, Text klein/mittel/groß und Dreh beenden – nur was wirkt") {
+                ansicht(DrehSeitenEingabe(plan: plan, takes: takes, timeline: vorStart, erkennungAn: true, erkennungSichtbar: true),
+                        menueOffen: true)
             },
-            eintrag("drehen_optionen_im_dreh", zustand: "Menü „Optionen“ während des Takes: ohne Kamera-Wechsel (geht nur vor dem Start), Text und Dreh beenden") {
-                ansicht(DrehSeitenEingabe(stand: laeuft(.ablesen), plan: plan, takes: takes), menueOffen: true)
+            eintrag("drehen_optionen_im_dreh", zustand: "Menü „Optionen“ während des Takes: ohne Kamera-Wechsel (geht nur vor dem Start), mit dem Schalter für die Erkennung (gilt ab der nächsten Aufnahme), Text und Dreh beenden") {
+                ansicht(DrehSeitenEingabe(stand: laeuft(.ablesen), plan: plan, takes: takes, timeline: mitErkennung(),
+                                          erkennungAn: true, erkennungSichtbar: true), menueOffen: true)
             },
             eintrag("drehen_durchlauf", zustand: "Nach dem letzten Weiter: die Bilanz des Drehs, die Teile mit ihren Takes, Knöpfe Von vorn, Nochmal (schlechte Teile) und Weiter (schließt die Seite)") {
                 ansicht(DrehSeitenEingabe(stand: fertig, plan: plan, takes: takes))
@@ -48,6 +73,25 @@ enum KatalogE04 {
 
     private static var plan: Plan { KatalogAufnahme.Beispiel.plan }
     private static var takes: [Kennung: [AufnahmeTakeEingabe]] { KatalogAufnahme.Beispiel.takes }
+
+    /// DA12: Die freie Timeline, gebaut vom Kern auf demselben Weg wie in der App (`DrehSeite.timelineStand`), mit erfundenen Takes.
+    private static var vorStart: DrehTimelineStand {
+        DrehKern.DrehSeite.beispielTimeline(plan: plan, tempo: nil, fest: [KatalogAufnahme.Beispiel.elon], vorlaeufig: nil, laeuft: false)
+    }
+
+    /// Zwei feste Takes (Elon, Raketen), ein vorläufiger (Raketen), der Zeiger steht dort.
+    private static func mitErkennung() -> DrehTimelineStand {
+        DrehKern.DrehSeite.beispielTimeline(
+            plan: plan, tempo: nil, fest: [KatalogAufnahme.Beispiel.elon, KatalogAufnahme.Beispiel.raketen],
+            vorlaeufig: KatalogAufnahme.Beispiel.raketen)
+    }
+
+    /// Ohne Erkennung: keine Chips, der Zeiger steht beim Teil „Elon“.
+    private static func ohneErkennung() -> DrehTimelineStand {
+        DrehKern.DrehSeite.beispielTimeline(
+            plan: plan, tempo: nil, fest: [KatalogAufnahme.Beispiel.elon], vorlaeufig: nil, erkennung: false,
+            zeigerBereich: KatalogAufnahme.Beispiel.elon)
+    }
 
     /// Take 3 des ersten Teils, zweiter Satz.
     private static func laeuft(_ modus: DrehTextModus) -> DrehSeitenStand {

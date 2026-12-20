@@ -298,6 +298,9 @@ final class GeraeteDienst {
         speicher.set(daten, forKey: GeraeteDienst.gedaechtnisSchluessel)
     }
 
+    /// Auftrag DA14: die Geräte der Regie, wie sie beim letzten Dreh gemerkt wurden (für die Take-Seiten: Kamera-Zeile).
+    func gemerkteGeraete() -> [Geraet] { gedaechtnis() }
+
     private func gedaechtnis() -> [Geraet] {
         guard let daten = speicher.data(forKey: GeraeteDienst.gedaechtnisSchluessel),
               let geraete = try? JSONDecoder().decode([Geraet].self, from: daten) else { return [] }
