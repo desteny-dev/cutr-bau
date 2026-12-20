@@ -77,9 +77,8 @@ enum KatalogVideoSeite {
         }
     }
 
-    /// Ein Video, das wirklich nur geplant ist (Bild „geplant“, keine Datei, nichts gedreht), im Quer- oder Hochformat.
-    @MainActor
     /// Ein Plan-Auftrag mit erfundenem Thema für die Bilder von „Plan erstellen“ (G2, A11).
+    @MainActor
     private static func planAuftrag(status: ClaudeAuftragStatus, antwort: String?) -> ClaudeAuftrag {
         var auftrag = PlanErstellen.auftrag(
             videoId: Kennung(), modus: .frei, thema: "Wie eine Glocke gegossen wird", jetzt: BeispielDaten.jetzt)
@@ -88,6 +87,8 @@ enum KatalogVideoSeite {
         return auftrag
     }
 
+    /// Ein Video, das wirklich nur geplant ist (Bild „geplant“, keine Datei, nichts gedreht), im Quer- oder Hochformat.
+    @MainActor
     private static func geplantesVideo(quer: Bool) -> Kennung {
         let zustand = AppZustand.beispiel()
         let treffer = zustand.videos.first {
