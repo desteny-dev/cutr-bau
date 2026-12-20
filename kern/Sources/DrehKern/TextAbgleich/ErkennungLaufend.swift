@@ -118,7 +118,8 @@ public struct LaufendeErkennung: Sendable {
         // Ein Wort vor dem festen Punkt (zu spät gekommen) zählt erst im End-Durchgang.
         guard w.vonMs >= festBisMs else { return }
         offeneWoerter.append(w)
-        vorwaerts?.hinzu(folge.gehoert(w))
+        let gehoert = folge.gehoert(w)   // erst lesen, dann ändern (Swift 6.2 am Mac verlangt exklusiven Zugriff)
+        vorwaerts?.hinzu(gehoert)
         neuSeitRechnung = true
         if jetztMs - letzteRechnungMs >= Self.spaetestensMs { rechnen(jetztMs) }
     }
