@@ -47,28 +47,34 @@ struct WiedergabeAnsicht: View {
     ///   - startMs: wo der Zeiger zuerst steht (ms im Film).
     ///   - seitenverhaeltnis: Breite durch Höhe des Bildes; nil = das Bild füllt den Platz, den die Ansicht bekommt.
     ///   - live: „Live“ zurück zur Kamera; nil = der Knopf steht nicht da (kein Knopf ohne Wirkung).
-    init(quelle: FilmQuelle, startMs: Int = 0, seitenverhaeltnis: CGFloat? = 16.0 / 9.0, live: (() -> Void)? = nil) {
+    init(quelle: FilmQuelle, startMs: Int = 0, seitenverhaeltnis: CGFloat? = 16.0 / 9.0, live: (() -> Void)? = nil,
+         mitStreifen: Bool = true) {
         _spieler = State(initialValue: FilmSpieler())
         self.quelle = quelle
         self.startMs = startMs
         self.seitenverhaeltnis = seitenverhaeltnis
         self.live = live
+        self.mitStreifen = mitStreifen
     }
 
     /// Nur ein Zustand zum Zeigen (Bilder und Katalog): ohne Spieler, die ruhige Fläche mit dem Abspiel-Zeichen.
     init(still film: Film, positionMs: Int = 0, laeuft: Bool = false, seitenverhaeltnis: CGFloat? = 16.0 / 9.0,
-         live: (() -> Void)? = nil) {
+         live: (() -> Void)? = nil, mitStreifen: Bool = true) {
         _spieler = State(initialValue: FilmSpieler(still: film, positionMs: positionMs, laeuft: laeuft))
         quelle = nil
         startMs = positionMs
         self.seitenverhaeltnis = seitenverhaeltnis
         self.live = live
+        self.mitStreifen = mitStreifen
     }
+
+    /// Der Streifen unter dem Bild; die Schnitt-Seite (D11) zeigt statt dessen ihre Reihen Kapitel · Stücke · Kamera.
+    private let mitStreifen: Bool
 
     var body: some View {
         VStack(spacing: Abstand.normal) {
             bild
-            if spieler.film.stuecke.count > 1 {
+            if mitStreifen, spieler.film.stuecke.count > 1 {
                 WiedergabeStreifen(spieler: spieler)
             }
             steuerung

@@ -306,12 +306,19 @@ struct DrehFormat2Tests {
         #expect(!maengel(ohneTeil).isEmpty)
     }
 
-    @Test("auslassen: der Rohschnitt ändert sich nicht (die Rechnung dazu kommt später)")
-    func rohschnittUnveraendert() {
+    @Test("auslassen: ein Vorschlag ändert den Rohschnitt nicht, „gilt“ nimmt die Spanne heraus (DA20)")
+    func rohschnittUnveraendert() throws {
         let ohne = K.einTake([])
         let vorschlag = Self.auslassung(1, quelle: .ki, zustand: .vorschlag, von: 12_000, bis: 14_000)
         let gilt = Self.auslassung(2, quelle: .hand, zustand: .gilt, von: 15_000, bis: 16_000)
-        #expect(K.einTake([vorschlag, gilt]) == ohne)
+        #expect(K.einTake([vorschlag]) == ohne)
+        let mit = K.einTake([vorschlag, gilt])
+        let vorher = try #require(ohne.stuecke.first)
+        let nachher = try #require(mit.stuecke.first)
+        let weg = gilt.bisMs.map { b in b - (gilt.vonMs ?? 0) } ?? 0
+        #expect(nachher.dauerMs == vorher.dauerMs - weg)
+        let ids = nachher.auslassungen.map { $0.korrekturIds }
+        #expect(ids == [[gilt.id]])
         // Im Klartext je Teil taucht die Auslassung nicht auf (sie gehört zu keinem Teil).
         let dokument = K.dokument([vorschlag, gilt])
         let zeilen = SchnittKorrekturen.zeilen(teil: K.teil1, in: dokument)

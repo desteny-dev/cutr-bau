@@ -4,7 +4,7 @@ import DrehKern
 /// Katalog-Einträge der Video-Seite (Auftrag D6, Punkt 7; Fassung 1 ist gelöscht): geplant (quer und hoch), im Schnitt und online.
 /// Die Beispiel-Daten bringen erfundene Zahlen mit (`mitBeispielZahlen`); „online_leer“ zeigt dasselbe Video ohne Zahlen: dort steht
 /// überall „–“. Der erste Eintrag zeigt die Seite so, wie man sie normal sieht. D10: die Seiten dahinter (Plan, Plan erstellen in
-/// drei Ständen, Schneiden) und die Video-Seite ohne Plan (Eingang „Plan erstellen“).
+/// drei Ständen; die Schnitt-Seite steht seit D11 in `KatalogD11`) und die Video-Seite ohne Plan (Eingang „Plan erstellen“).
 enum KatalogVideoSeite {
     @MainActor
     static var eintraege: [KatalogEintrag] {
@@ -48,15 +48,6 @@ enum KatalogVideoSeite {
             eintrag("plan_erstellen_plant", seite: "Plan erstellen", zustand: "„Claude plant…“ mit Ladekreis, Sprech-Art fest", modus: .dunkel) {
                 NavigationStack { PlanErstellenSeite(videoId: geplantesVideo(quer: true), stand: .plant(.claude)) }
             },
-            eintrag("schneiden", seite: "Schneiden", zustand: "der Rohschnitt als ein Film: Bild mit Abspiel-Zeichen, Regler und Zeit, Streifen mit zwei Schnitten, darunter „3 Szenen“ und die Länge", modus: .dunkel) {
-                NavigationStack { SchneidenSeite(videoId: teilsGedrehtesVideo(), vorgabe: SchneidenVorgabe(film: beispielFilm(luecke: false), positionMs: 11_000)) }
-            },
-            eintrag("schneiden_luecken", seite: "Schneiden", zustand: "bei einer Szene fehlt die Aufnahme auf diesem iPhone: blasses Feld im Streifen, schwarzes Bild mit „Aufnahme fehlt“, darunter der Satz dazu", modus: .dunkel) {
-                NavigationStack { SchneidenSeite(videoId: teilsGedrehtesVideo(), vorgabe: SchneidenVorgabe(film: beispielFilm(luecke: true), positionMs: 10_000)) }
-            },
-            eintrag("schneiden_leer", seite: "Schneiden", zustand: "noch nichts gedreht: der Eingang „Drehen“", modus: .dunkel) {
-                NavigationStack { SchneidenSeite(videoId: teilsGedrehtesVideo(), vorgabe: SchneidenVorgabe(film: .leer, positionMs: 0)) }
-            },
         ]
     }
 
@@ -71,22 +62,6 @@ enum KatalogVideoSeite {
         KatalogEintrag(name: name, seite: seite, zustand: zustand, modus: modus) {
             AnyView(baue().environment(AppZustand.beispiel()).environment(\.ohneBewegung, true))
         }
-    }
-
-    /// Ein erfundener Rohschnitt mit drei Szenen ohne echte Dateien (für die Bilder); mit `luecke` fehlt bei der zweiten die Aufnahme.
-    private static func beispielFilm(luecke: Bool) -> Film {
-        let laengen = [8_000, 6_000, 10_000]
-        var stuecke: [FilmStueck] = []
-        var start = 0
-        for (nummer, laenge) in laengen.enumerated() {
-            let fehlt = luecke && nummer == 1
-            let datei = fehlt ? nil : DateiStelle(dateiname: "beispiel_" + String(nummer + 1) + ".mov", vonMs: 0, bisMs: laenge)
-            stuecke.append(FilmStueck(
-                teilId: Kennung(), abschnittId: Kennung(), kamera: .d, filmVonMs: start, filmBisMs: start + laenge,
-                bild: datei, ton: datei))
-            start += laenge
-        }
-        return Film(dauerMs: start, stuecke: stuecke)
     }
 
     /// Ein Video, das wirklich nur geplant ist (Bild „geplant“, keine Datei, nichts gedreht), im Quer- oder Hochformat.
@@ -104,7 +79,7 @@ enum KatalogVideoSeite {
     /// Ein Video mit Plan, von dem schon Szenen gedreht sind (D9: der Plan zeigt gedreht · als Nächstes · offen);
     /// gibt es keins, das geplante Video im Querformat.
     @MainActor
-    private static func teilsGedrehtesVideo() -> Kennung {
+    static func teilsGedrehtesVideo() -> Kennung {
         let zustand = AppZustand.beispiel()
         let treffer = zustand.videos.first { video in
             guard let timeline = zustand.videoSeiteInhalt(von: video).timeline else { return false }

@@ -233,22 +233,10 @@ extension SchnittDokument {
     /// Je Spanne die Auslassung mit dem letzten Wort: eine Auslassung mit `dazu_id` löst die frühere (und alle davor in der Kette)
     /// ab. Reihenfolge wie angelegt. Enthält auch `abgelehnt` und `vorschlag`; wer nur Geltendes braucht, nimmt `geltendeAuslassungen`.
     public var wirksameAuslassungen: [Korrektur] {
-        var eintraege: [(wurzel: Kennung, korrektur: Korrektur)] = []
-        var wurzelVon: [Kennung: Kennung] = [:]
-        for k in wirksameKorrekturen where k.art == .auslassen {
-            var wurzel = k.id
-            if let frueher = k.dazuId, let w = wurzelVon[frueher] { wurzel = w }
-            wurzelVon[k.id] = wurzel
-            if let stelle = eintraege.firstIndex(where: { $0.wurzel == wurzel }) {
-                eintraege[stelle] = (wurzel, k)
-            } else {
-                eintraege.append((wurzel, k))
-            }
-        }
-        return eintraege.map { $0.korrektur }
+        Korrektur.wirksameAuslassungen(wirksameKorrekturen)
     }
 
-    /// Die Auslassungen, die den Rohschnitt später ändern (Zustand „gilt“). Vorschläge und abgelehnte zählen nicht.
+    /// Die Auslassungen von Hand und von der KI, die den Rohschnitt ändern (Zustand „gilt“). Vorschläge und abgelehnte zählen nicht.
     public var geltendeAuslassungen: [Korrektur] {
         wirksameAuslassungen.filter { $0.zustand == .gilt }
     }

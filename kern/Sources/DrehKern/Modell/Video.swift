@@ -46,6 +46,8 @@ public struct Video: Codable, Hashable, Sendable {
     public var zielLaengeMs: Int?
     /// Format 2 (DA17): wie bei diesem Video gesprochen wird, Ablesen oder Frei. nil = es gilt die Vorgabe des Nutzers.
     public var drehText: DrehTextModus?
+    /// DA20: ob der Rohschnitt Stille überspringt. nil = es gilt die Vorgabe (`wirksamesStilleAuslassen`).
+    public var stilleAuslassen: Bool?
     /// Folge-Nummer im Format (Day 13 → 13); ohne Format die laufende Nummer (E1, E2 …).
     public var folgeNummer: Int?
     /// Bei Shorts: das Langvideo, aus dem der Short stammt.
@@ -68,6 +70,7 @@ public struct Video: Codable, Hashable, Sendable {
         art: VideoArt = .langvideo,
         zielLaengeMs: Int? = nil,
         drehText: DrehTextModus? = nil,
+        stilleAuslassen: Bool? = nil,
         folgeNummer: Int? = nil,
         originalId: Kennung? = nil,
         termin: Kalendertag? = nil,
@@ -87,6 +90,7 @@ public struct Video: Codable, Hashable, Sendable {
         self.art = art
         self.zielLaengeMs = zielLaengeMs
         self.drehText = drehText
+        self.stilleAuslassen = stilleAuslassen
         self.folgeNummer = folgeNummer
         self.originalId = originalId
         self.termin = termin
@@ -118,6 +122,7 @@ public struct Video: Codable, Hashable, Sendable {
         case art
         case zielLaengeMs = "ziel_laenge_ms"
         case drehText = "dreh_text"
+        case stilleAuslassen = "stille_auslassen"
         case folgeNummer = "folge_nummer"
         case originalId = "original_id"
         case termin

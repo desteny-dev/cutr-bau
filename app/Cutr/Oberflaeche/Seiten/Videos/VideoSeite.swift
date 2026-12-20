@@ -7,7 +7,8 @@ import DrehKern
 /// (Kapitel → Szenen → Abschnitte, mit einer Zeile Text je Szene; sie zeigt, was gedreht ist); online folgen die Beschreibung des
 /// Posts und die Hook-Kurve. „Gedreht x von y“ und die Timeline kommen aus einer Zählung im Kern (`SzenenZaehlung`).
 /// D10: Vom Plan zeigt die Seite nur Gliederung und Thema; ein Tipp auf die Plan-Karte öffnet die Plan-Seite. Ohne Plan steht
-/// dort der Eingang „Plan erstellen“. Sobald etwas gedreht ist, führt „Schneiden“ zum Platzhalter (der Schnitt kommt mit D11).
+/// dort der Eingang „Plan erstellen“. Sobald etwas gedreht ist, führt „Schneiden“ zur Schnitt-Seite (D11). Die Seite ist die Mitte: Plan, Drehen und Schneiden
+/// sind je eine eigene Seite, und jede führt hierher zurück.
 /// Die Seite rechnet nichts: Alle Angaben und Texte kommen aus dem Kern (`VideoSeiteInhalt`, `SchneidenEinstieg`).
 /// Die Leiste mit den Tabs ist hier nicht zu sehen (`Ziel.zeigtLeiste`).
 struct VideoSeite: View {
@@ -129,13 +130,13 @@ struct VideoSeite: View {
         }
     }
 
-    // MARK: - Schneiden (Platzhalter bis D11)
+    // MARK: - Schneiden (D11: die Schnitt-Seite)
 
     private var schneidenKarte: some View {
         Karte {
             Taste(haptik: .leicht, stil: .zeile, aktion: { oeffne(.schneiden(videoId)) }) {
                 Zeile(SchneidenEinstieg.titel, unten: {
-                    Nebentext(SchneidenEinstieg.zeile)
+                    Nebentext(SchnittText.einstieg)
                 }, hinten: {
                     ZeilenPfeil()
                 })

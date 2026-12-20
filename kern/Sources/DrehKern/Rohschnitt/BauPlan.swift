@@ -209,9 +209,13 @@ public struct BauPlan: Codable, Hashable, Sendable {
             var ebenen: [BauEbene] = []
             for s in teile {
                 let bild: StelleImClip? = s.kamera.geraetId.flatMap { id in s.bild.first(where: { $0.geraetId == id }) }
-                stuecke.append(BauStueck(teilId: s.teilId, kamera: s.kamera.buchstabe, filmVonMs: s.filmVonMs,
-                                         filmBisMs: s.filmBisMs, zoomPromille: s.zoomPromille,
-                                         bild: datei(bild), ton: s.ton.map { datei($0) }))
+                // Ohne Auslassung ein Bau-Stück; mit Auslassungen (DA20) eins je Spanne, die bleibt.
+                for rest in Self.imFilm(s) {
+                    stuecke.append(BauStueck(teilId: s.teilId, kamera: s.kamera.buchstabe, filmVonMs: rest.filmVonMs,
+                                             filmBisMs: rest.filmBisMs, zoomPromille: s.zoomPromille,
+                                             bild: datei(bild.map { Self.verschoben($0, s, rest.spanne) }),
+                                             ton: s.ton.map { datei(Self.verschoben($0, s, rest.spanne)) }))
+                }
                 ebenen += Self.ebenen(s, materialMit)
             }
             return BauAbschnitt(abschnittId: a.abschnittId, filmVonMs: a.filmVonMs, filmBisMs: a.filmBisMs,
@@ -219,6 +223,30 @@ public struct BauPlan: Codable, Hashable, Sendable {
                                 fingerabdruck: Self.fingerabdruck(stuecke: stuecke, ebenen: ebenen, ab: a.filmVonMs))
         }
         return BauPlan(dauerMs: rohschnitt.dauerMs, abschnitte: abschnitte)
+    }
+
+    /// Was von einem Stück im Film bleibt (DA20): je Spanne die Lage im Film. Ohne Auslassung das ganze Stück.
+    static func imFilm(_ s: RohschnittStueck) -> [(spanne: DrehSpanne, filmVonMs: Int, filmBisMs: Int)] {
+        guard !s.auslassungen.isEmpty else {
+            return [(DrehSpanne(vonMs: s.drehVonMs, bisMs: s.drehBisMs), s.filmVonMs, s.filmBisMs)]
+        }
+        var film = s.filmVonMs
+        var aus: [(spanne: DrehSpanne, filmVonMs: Int, filmBisMs: Int)] = []
+        for spanne in s.behalten {
+            aus.append((spanne, film, film + spanne.dauerMs))
+            film += spanne.dauerMs
+        }
+        return aus
+    }
+
+    /// Die Stelle im Clip für einen Teil des Stücks (Dreh-Zeit): um den Abstand zum Anfang des Stücks verschoben,
+    /// nie über die Stelle des ganzen Stücks hinaus.
+    static func verschoben(_ stelle: StelleImClip, _ s: RohschnittStueck, _ spanne: DrehSpanne) -> StelleImClip {
+        guard spanne.vonMs != s.drehVonMs || spanne.bisMs != s.drehBisMs else { return stelle }
+        var neu = stelle
+        neu.vonImClipMs = min(stelle.vonImClipMs + spanne.vonMs - s.drehVonMs, stelle.bisImClipMs)
+        neu.bisImClipMs = min(stelle.vonImClipMs + spanne.bisMs - s.drehVonMs, stelle.bisImClipMs)
+        return neu
     }
 
     /// Die Ebenen eines Stücks: Zugaben aus dem Plan am Anfang (B-Roll und Overlay über das ganze Stück), dann die aus

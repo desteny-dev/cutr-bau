@@ -210,15 +210,20 @@ public enum FilmBau {
     /// - Parameters:
     ///   - schnitt: das Schnitt-Dokument des Videos (Haupt-Kamera, Ton-Gerät, Korrekturen); `nil` oder im Papierkorb = keins.
     ///   - vorhandeneDateien: Namen der Dateien, die auf dem Gerät liegen (Originale und Vorschauen).
+    ///   - stille, transkripte, sprechstellen, weitereAuslassungen: Auslassungen (DA20, `RohschnittEingabe`); ohne Angabe
+    ///     keine Stille. Auslassungen im Schnitt-Dokument mit Zustand „gilt“ wirken immer.
     public static func bauen(
         plan: Plan, drehs: [DrehMitEreignissen], clips: [Clip], geraete: [Geraet] = [], schnitt: SchnittDokument? = nil,
-        material: [Material] = [], uhren: [Kennung: DrehUhren] = [:], vorhandeneDateien: Set<String>
+        material: [Material] = [], uhren: [Kennung: DrehUhren] = [:], vorhandeneDateien: Set<String>,
+        stille: StilleEinstellung = .aus, transkripte: [Transkript] = [], sprechstellen: [Sprechstelle] = [],
+        weitereAuslassungen: [AuslassungsSpanne] = []
     ) -> FilmErgebnis {
         let dokument = schnitt.flatMap { $0.geloeschtAm == nil ? $0 : nil }
         let eingabe = RohschnittEingabe(
             plan: plan, drehs: drehs, clips: clips, geraete: Self.geraete(clips: clips, drehs: drehs, bekannt: geraete),
             hauptKamera: dokument?.hauptKamera ?? .d, tonGeraet: dokument?.tonGeraet ?? .d,
-            korrekturen: dokument?.wirksameKorrekturen ?? [], uhren: uhren, material: material.isEmpty ? nil : material)
+            korrekturen: dokument?.wirksameKorrekturen ?? [], uhren: uhren, material: material.isEmpty ? nil : material,
+            stille: stille, transkripte: transkripte, sprechstellen: sprechstellen, weitereAuslassungen: weitereAuslassungen)
         let rohschnitt = Rohschnitt.rechnen(eingabe)
         let bauPlan = BauPlan.bauen(rohschnitt, clips: clips, material: material, vorhandeneDateien: vorhandeneDateien)
         return FilmErgebnis(rohschnitt: rohschnitt, bauPlan: bauPlan, film: Film.aus(bauPlan))

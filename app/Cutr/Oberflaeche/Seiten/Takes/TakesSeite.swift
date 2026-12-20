@@ -26,7 +26,8 @@ struct TakesSeite: View {
                     lage: lage, jetzt: { zustand.jetzt }, still: false,
                     tippen: { ereignisse in Task { await zustand.takeTippen(ereignisse) } },
                     drehen: { zustand.drehWunsch = videoId },
-                    pruefen: { oeffne(.takesPruefen(videoId, $0)) })
+                    pruefen: { oeffne(.takesPruefen(videoId, $0)) },
+                    schnitt: { oeffne(.schneiden(videoId)) })
             } else {
                 ohnePlan
             }
@@ -58,12 +59,15 @@ struct TakesAnsicht: View {
     let drehen: () -> Void
     /// „Bitte prüfen“: nil = alles am Video, sonst die Stelle des Knotens.
     let pruefen: (Kennung?) -> Void
+    /// D11: „Im Schnitt ansehen“ öffnet die Schnitt-Seite des Videos; nil = kein Knopf (Katalog der Takes).
+    let schnitt: (() -> Void)?
     /// Der Take, dessen Vorschau offen ist (für die Bilder von Anfang an gesetzt).
     @State private var vorschau: VorschauWahl?
 
     init(
         lage: TakeLage, jetzt: @escaping () -> Zeitpunkt, still: Bool, vorschau: Kennung? = nil,
-        tippen: @escaping ([Ereignis]) -> Void, drehen: @escaping () -> Void, pruefen: @escaping (Kennung?) -> Void
+        tippen: @escaping ([Ereignis]) -> Void, drehen: @escaping () -> Void, pruefen: @escaping (Kennung?) -> Void,
+        schnitt: (() -> Void)? = nil
     ) {
         self.lage = lage
         self.jetzt = jetzt
@@ -71,6 +75,7 @@ struct TakesAnsicht: View {
         self.tippen = tippen
         self.drehen = drehen
         self.pruefen = pruefen
+        self.schnitt = schnitt
         _vorschau = State(initialValue: vorschau.map { VorschauWahl(id: $0) })
     }
 
@@ -87,6 +92,7 @@ struct TakesAnsicht: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Abstand.normal) {
                     pruefenKnopf
+                    SchnittWeg(schnitt: schnitt)
                     ForEach(knoten, id: \.id) { k in
                         BibliothekKarte(
                             lage: lage, knotenId: k.id, jetzt: jetzt, tippe: tippe,

@@ -16,6 +16,9 @@ import Foundation
 /// 6. Korrekturen von Hand (S24): Kamera, Take, Schnitt, Übergang und Overlay-Text (je Zugabe) – die neueste gilt;
 ///    B-Roll, Sound, Effekt, Kritzelei sammeln sich. Fehlt Teil, Take, Zugabe oder Material, wird die Korrektur
 ///    übersprungen („verwaist“) und bleibt im Dokument. Kamera ohne Bild: übersprungen („kein Bild“).
+/// 7. Auslassungen (DA20, Regeln in `Auslassungen`): Stille, weitere gerechnete Spannen und Auslassungen mit Zustand
+///    „gilt“ fallen aus dem Stück heraus, nachdem Take, Kamera und Schnitt feststehen. Das Stück bleibt eins (je Teil
+///    eins); seine Länge im Film ist die Länge im Dreh ohne die Auslassungen.
 /// Gleiche Eingabe ergibt immer dasselbe Ergebnis; Zeiten in ganzen ms.
 extension Rohschnitt {
     /// Zugabe vorn und hinten an jedem Take: dieselbe Regel wie in der Übergabe (eine Stelle).
@@ -56,6 +59,8 @@ struct RohschnittRechner {
     let reihe: [Kennung: Int]
     /// Kennungen des Materials, das es gibt (nicht im Papierkorb); `nil` = nicht geprüft.
     let materialIds: Set<Kennung>?
+    /// Die wirksamen Auslassungen der Korrekturen (je Kette die neueste, DA20).
+    let auslassungKorrekturen: [Korrektur]
 
     /// Die Korrekturen eines Teils, nach Art aufgeteilt.
     struct TeilKorrekturen {
@@ -112,7 +117,7 @@ struct RohschnittRechner {
         var ohneTeil: [Korrektur] = []
         for (i, k) in geordnet.enumerated() where reihe[k.id] == nil {
             reihe[k.id] = i
-            // Eine Auslassung gehört zu keinem Teil. Wie sie wirkt, rechnet DA20; bis dahin ändert sie den Rohschnitt nicht.
+            // Eine Auslassung gehört zu keinem Teil; sie wirkt über `auslassungKorrekturen` (DA20).
             // Ohne Teil bei jeder anderen Art ist ungültig (das Daten-Format nimmt es nicht an) und wird übergangen.
             guard k.art != .auslassen, let teil = k.teilId else { continue }
             guard teilIds.contains(teil) else {
@@ -135,6 +140,7 @@ struct RohschnittRechner {
         self.ohneTeil = ohneTeil
         self.reihe = reihe
         self.materialIds = eingabe.material.map { Set($0.filter { !$0.imPapierkorb }.map(\.id)) }
+        self.auslassungKorrekturen = Korrektur.wirksameAuslassungen(geordnet)
     }
 
     /// Ein Gerät, das einen Bereich ganz aufgenommen hat, mit dem Stück im Clip.
@@ -280,15 +286,18 @@ struct RohschnittRechner {
                 let zahl = lauf?.buchstabe == buchstabe ? (lauf?.zahl ?? 0) + 1 : 1
                 lauf = (buchstabe, zahl)
 
+                // Auslassungen (DA20): erst jetzt, Take, Kamera und Schnitt stehen fest.
+                let auslassungen = auslassungenRechnen(take, zeit, vonMs: von, bisMs: bis)
+                let ausgelassen = auslassungen.reduce(0) { $0 + $1.dauerMs }
                 let filmVon = film
-                film += bis - von
-                let dauer = bis - von
+                let dauer = bis - von - ausgelassen
+                film += dauer
 
                 // Zugaben aus dem Plan (Overlay-Text von Hand) und aus Korrekturen
                 let zugaben = zugabenRechnen(teil, kor, ueberspringen: ueberspringen)
 
                 let geraet = bildTreffer?.geraet ?? geraete[buchstabe]?.first
-                stuecke.append(RohschnittStueck(
+                let stueck = RohschnittStueck(
                     teilId: teil.id, abschnittId: abschnitt.id,
                     take: RohschnittTake(drehId: take.drehId, nummer: take.nummer, vonMs: take.vonMs, bisMs: take.bisMs),
                     filmVonMs: filmVon, filmBisMs: film, drehVonMs: von, drehBisMs: bis,
@@ -298,7 +307,8 @@ struct RohschnittRechner {
                         grund: grund, geraetId: bildTreffer?.geraet.id),
                     zoomPromille: zahl % 2 == 0 ? Rohschnitt.zoomPromille : Rohschnitt.ohneZoomPromille,
                     bild: bild, ton: ton,
-                    dazu: zugaben.dazu, zusatz: zugaben.zusatz))
+                    dazu: zugaben.dazu, zusatz: zugaben.zusatz, auslassungen: auslassungen)
+                stuecke.append(stueck)
                 if !gruende.isEmpty {
                     unsicher.append(UnsichereStelle(teilId: teil.id, filmMs: filmVon, gruende: gruende))
                 }
@@ -316,8 +326,7 @@ struct RohschnittRechner {
                     hier.append(RohschnittMarker(art: .kameraA, text: "KAMERA A", filmMs: filmVon, teilId: teil.id))
                 }
                 for merk in merkStellen(take) {
-                    let imStueck = min(max(merk - von, 0), dauer)
-                    hier.append(RohschnittMarker(art: .merken, text: "Merken", filmMs: filmVon + imStueck, teilId: teil.id))
+                    hier.append(RohschnittMarker(art: .merken, text: "Merken", filmMs: stueck.filmMs(drehMs: merk), teilId: teil.id))
                 }
                 for k in kor.sammeln where k.art == .effekt {
                     if let name = k.name, let stelle = k.stelleMs {
@@ -421,6 +430,25 @@ struct RohschnittRechner {
     /// Gibt es dieses Material (nicht im Papierkorb)? Ohne Material-Liste: ja.
     func materialDa(_ id: Kennung) -> Bool {
         materialIds?.contains(id) ?? true
+    }
+
+    // MARK: - Auslassungen (DA20)
+
+    /// Die Auslassungen eines Stücks `[vonMs, bisMs]` (Dreh-Zeit): Stille aus den Wörtern des Clips der Regie und den
+    /// weiteren Sprechstellen, dazu die weiteren gerechneten Spannen und die Korrekturen (`Auslassungen.imStueck`).
+    func auslassungenRechnen(_ take: Take, _ zeit: DrehZeit, vonMs: Int, bisMs: Int) -> [RohschnittAuslassung] {
+        var stille: [DrehSpanne] = []
+        if e.stille.an {
+            var sprechen = e.sprechstellen.filter { $0.drehId == take.drehId }
+            if let clip = zeit.regieClip(nummer: take.clip),
+               let transkript = e.transkripte.first(where: { $0.clipId == clip.id }) {
+                sprechen += Auslassungen.sprechstellen(transkript, drehId: take.drehId,
+                                                       startDrehMs: clip.startDrehMs ?? take.clipStartMs)
+            }
+            stille = Auslassungen.stille(sprechen, vonMs: vonMs, bisMs: bisMs, einstellung: e.stille)
+        }
+        return Auslassungen.imStueck(drehId: take.drehId, vonMs: vonMs, bisMs: bisMs, stille: stille,
+                                     weitere: e.weitereAuslassungen, korrekturen: auslassungKorrekturen)
     }
 
     // MARK: - Take

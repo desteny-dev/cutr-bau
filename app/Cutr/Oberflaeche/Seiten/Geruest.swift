@@ -20,8 +20,10 @@ enum Ziel: Hashable {
     case plan(Kennung)
     /// Die Seite „Plan erstellen“ eines Videos (D10): Claude plant lassen, Sprech-Art wählen.
     case planErstellen(Kennung)
-    /// Der Platzhalter „Schneiden“ eines Videos (D10; der Schnitt kommt mit D11).
+    /// Die Schnitt-Seite eines Videos (D11): Film ansehen, Stücke wählen, Take tauschen, Kamera wechseln, Stellen raus.
     case schneiden(Kennung)
+    /// Die Seite „Film sichern“ eines Videos (D11): Stücke von den Kamera-iPhones holen, Film bauen, in Fotos legen.
+    case filmSichern(Kennung)
     /// Die Take-Seiten eines Videos (DA14): Bibliothek, Vorschau, Bitte prüfen, Bewertung.
     case takes(Kennung)
     /// Die Liste „Bitte prüfen“ eines Videos (DA14); mit Knoten nur die Stellen dieser Szene oder dieses Kapitels.
@@ -30,7 +32,7 @@ enum Ziel: Hashable {
     /// Auf der Seite eines Videos und auf der Seite „Kanal hinzufügen“ (Tastatur, Hauptknopf) ist die Leiste mit den Tabs nicht zu sehen (Vorgabe §7).
     var zeigtLeiste: Bool {
         switch self {
-        case .video, .kanalAnlegen, .probe, .geraete, .plan, .planErstellen, .schneiden, .takes, .takesPruefen: return false
+        case .video, .kanalAnlegen, .probe, .geraete, .plan, .planErstellen, .schneiden, .filmSichern, .takes, .takesPruefen: return false
         default: return true
         }
     }
@@ -456,11 +458,13 @@ struct TabStapel: View {
                     case .planErstellen(let videoId):
                         PlanErstellenSeite(videoId: videoId, oeffne: { pfad.append($0) })
                     case .schneiden(let videoId):
-                        SchneidenSeite(videoId: videoId)
+                        SchnittSeite(videoId: videoId, oeffne: { pfad.append($0) })
+                    case .filmSichern(let videoId):
+                        FilmSichernSeite(videoId: videoId)
                     case .takes(let videoId):
                         TakesSeite(videoId: videoId, oeffne: { pfad.append($0) })
                     case .takesPruefen(let videoId, let knotenId):
-                        TakesPruefenSeite(videoId: videoId, knotenId: knotenId)
+                        TakesPruefenSeite(videoId: videoId, knotenId: knotenId, oeffne: { pfad.append($0) })
                     case .format(let formatId):
                         FormatSeite(
                             formatId: formatId, oeffne: { pfad.append($0) },

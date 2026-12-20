@@ -194,8 +194,11 @@ enum Bedienkennung {
     /// Die Plan-Seite (Kapitel → Szene → Abschnitt) und die Seite „Plan erstellen“; die Stelle schreibt die Seite selbst.
     static func planSeite(_ stelle: String) -> String { "plan_seite_" + stelle }
     static func planErstellen(_ stelle: String) -> String { "plan_erstellen_" + stelle }
-    /// Die Seite „Schneiden“ (D11, ab E06 mit Spieler): `drehen`, `leer`, `inhalt`.
+    /// Die Seite „Schneiden“ (Schnitt-Seite, D11): `drehen`, `leer`, Reihen (`reihe_stuecke`, `stueck_<n>`, `zeiger`, `strich_<n>`),
+    /// Knöpfe (`take`, `kamera`, `uebergang`, `teilen`, `stelle_raus`, `raus`, `sichern`), Blätter (`take_<n>`, `kamera_<k>`, …).
     static func schneiden(_ stelle: String) -> String { "schneiden_" + stelle }
+    /// Die Seite „Film sichern“ (D11): `starten`, `abbrechen`, `weiter`, `nochmal`, `fotos`, `zurueck`.
+    static func filmSichern(_ stelle: String) -> String { "film_sichern_" + stelle }
     /// Die Take-Seiten (DA14): Bibliothek (`takes_…`), Vorschau (`takes_vorschau_…`), Bitte prüfen (`takes_pruefen_…`).
     /// Die Stelle trägt, wo nötig, die Kennung des Takes oder Stücks (`takes_waehlen_<take>`).
     static func takes(_ stelle: String) -> String { "takes_" + stelle }

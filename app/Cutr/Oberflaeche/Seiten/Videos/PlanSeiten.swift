@@ -2,8 +2,8 @@ import SwiftUI
 import DrehKern
 
 // Auftrag D10, Video-Seite: die Seiten hinter der Video-Seite. „Plan“ zeigt den ganzen Plan (Kapitel → Szene → Abschnitt mit
-// Text, Dauer, Kamera-Wunsch und Stand je Bereich); „Plan erstellen“ lässt Claude planen und fragt die Sprech-Art; „Schneiden“
-// ist ein ruhiger Platzhalter bis D11. Alle Texte, Zeiten und Stände kommen aus dem Kern (`PlanSeite`, `PlanErstellen`,
+// Text, Dauer, Kamera-Wunsch und Stand je Bereich); „Plan erstellen“ lässt Claude planen und fragt die Sprech-Art. „Schneiden“
+// ist seit D11 die Schnitt-Seite (`Seiten/Schnitt/`). Alle Texte, Zeiten und Stände kommen aus dem Kern (`PlanSeite`, `PlanErstellen`,
 // `SchneidenEinstieg`); die Seiten zeichnen nur.
 
 // MARK: - Plan
@@ -354,93 +354,5 @@ struct PlanErstellenSeite: View {
     private func planenLassen() {
         let gewaehlt = modus
         Task { await zustand.planenLassen(videoId: videoId, modus: gewaehlt) }
-    }
-}
-
-// MARK: - Schneiden (Auftrag E06: den Rohschnitt ansehen)
-
-/// Nur für Bilder und Katalog: ein fester Film ohne Dateien und die Stelle des Zeigers (die Seite hat dann keinen Spieler).
-struct SchneidenVorgabe {
-    let film: Film
-    let positionMs: Int
-}
-
-/// „Schneiden“, erste Fassung: Der Rohschnitt, den der Kern rechnet, läuft als ein Film (Stücke nahtlos hintereinander). Unter dem
-/// Bild: Abspielen, Regler, Zeit und der Streifen mit den Schnitten. Nichts wird gespeichert und nichts verändert: nur ansehen.
-/// Welche Stücke, welche Dateien, was fehlt und alle Wörter kommen aus dem Kern (`FilmBau`, `Film`, `SchneidenInhalt`).
-struct SchneidenSeite: View {
-    @Environment(AppZustand.self) private var zustand
-    let videoId: Kennung
-    private let vorgabe: SchneidenVorgabe?
-    @State private var geladen: FilmQuelle?
-
-    init(videoId: Kennung, vorgabe: SchneidenVorgabe? = nil) {
-        self.videoId = videoId
-        self.vorgabe = vorgabe
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.normal) {
-                if let vorgabe {
-                    inhalt(film: vorgabe.film) {
-                        WiedergabeAnsicht(still: vorgabe.film, positionMs: vorgabe.positionMs, seitenverhaeltnis: verhaeltnis)
-                    }
-                } else if let geladen {
-                    inhalt(film: geladen.film) {
-                        WiedergabeAnsicht(quelle: geladen, seitenverhaeltnis: verhaeltnis)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Abstand.seite)
-            .padding(.top, Abstand.mittel)
-            .padding(.bottom, Mass.platzUnten)
-        }
-        .weicheKanten(.bottom)
-        .background(Farbe.hintergrund.wert)
-        .navigationTitle(SchneidenEinstieg.titel)
-        .navigationBarTitleDisplayMode(.inline)
-        .task {
-            guard vorgabe == nil else { return }
-            if let video = zustand.video(kennung: videoId) {
-                geladen = zustand.filmQuelle(von: video)
-            } else {
-                geladen = .leer
-            }
-        }
-    }
-
-    /// Breite durch Höhe des Bildes: das Bildformat des Videos (Kern).
-    private var verhaeltnis: CGFloat {
-        zustand.video(kennung: videoId)?.art.bildformat.seitenverhaeltnis ?? Bildformat.quer.seitenverhaeltnis
-    }
-
-    @ViewBuilder
-    private func inhalt<Spieler: View>(film: Film, @ViewBuilder spieler: () -> Spieler) -> some View {
-        let zeigen = SchneidenInhalt.von(film: film)
-        if zeigen.zustand == .leer {
-            // Noch nichts gedreht, das gilt: Die leere Stelle ist der Eingang zum Drehen.
-            Eingang(DrehEinstieg.knopf, symbol: "video", kennung: Bedienkennung.schneiden("drehen")) {
-                zustand.drehWunsch = videoId
-            }
-            Nebentext(SchneidenInhalt.leerWort)
-                .accessibilityIdentifier(Bedienkennung.schneiden("leer"))
-        } else {
-            Karte {
-                spieler()
-                    .padding(Abstand.normal)
-            }
-            Karte {
-                Zeile(zeigen.szenenText, unten: {
-                    Nebentext(zeigen.dauerText)
-                    if let hinweis = zeigen.hinweis {
-                        Nebentext(hinweis)
-                    }
-                })
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier(Bedienkennung.schneiden("inhalt"))
-        }
     }
 }

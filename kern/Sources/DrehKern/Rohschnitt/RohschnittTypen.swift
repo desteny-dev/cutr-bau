@@ -22,6 +22,14 @@ public struct RohschnittEingabe: Hashable, Sendable {
     /// Das Material des Kanals (S24). Gesetzt: Korrekturen mit Material, das hier fehlt oder im Papierkorb liegt,
     /// werden übersprungen („verwaist“). `nil` = nicht geprüft.
     public var material: [Material]?
+    /// Stille überspringen (DA20); `.aus` = wie vor DA20.
+    public var stille: StilleEinstellung
+    /// Transkripte der Clips der Regie (Wörter mit Zeiten): daraus die Sprechstellen für die Stille.
+    public var transkripte: [Transkript]
+    /// Weitere Sprechstellen (Dreh-Zeit), z. B. aus der Lautstärke (DA16). Zählen wie Wörter.
+    public var sprechstellen: [Sprechstelle]
+    /// Weitere gerechnete Auslassungen (Dreh-Zeit), z. B. das Stück vor „Nochmal“.
+    public var weitereAuslassungen: [AuslassungsSpanne]
 
     public init(
         plan: Plan,
@@ -32,7 +40,11 @@ public struct RohschnittEingabe: Hashable, Sendable {
         tonGeraet: KameraBuchstabe = .d,
         korrekturen: [RohschnittKorrektur] = [],
         uhren: [Kennung: DrehUhren] = [:],
-        material: [Material]? = nil
+        material: [Material]? = nil,
+        stille: StilleEinstellung = .aus,
+        transkripte: [Transkript] = [],
+        sprechstellen: [Sprechstelle] = [],
+        weitereAuslassungen: [AuslassungsSpanne] = []
     ) {
         self.plan = plan
         self.drehs = drehs
@@ -43,6 +55,10 @@ public struct RohschnittEingabe: Hashable, Sendable {
         self.korrekturen = korrekturen
         self.uhren = uhren
         self.material = material
+        self.stille = stille
+        self.transkripte = transkripte
+        self.sprechstellen = sprechstellen
+        self.weitereAuslassungen = weitereAuslassungen
     }
 }
 
@@ -204,13 +220,16 @@ public struct RohschnittStueck: Codable, Hashable, Sendable {
     public var dazu: [Dazu]
     /// Was Korrekturen dazulegen (S24): B-Roll, Sounds, Kritzeleien. In der Reihenfolge der Korrekturen.
     public var zusatz: [RohschnittZusatz]
+    /// Was der Film aus dem Stück überspringt (DA20): Dreh-Zeit, innerhalb von `drehVonMs`…`drehBisMs`, geordnet, ohne
+    /// Überlappung. Länge im Film = `drehBisMs - drehVonMs - ausgelassenMs`. Leer = das ganze Stück (fehlt dann im JSON).
+    public var auslassungen: [RohschnittAuslassung]
 
     public var dauerMs: Int { filmBisMs - filmVonMs }
 
     public init(teilId: Kennung, abschnittId: Kennung, take: RohschnittTake,
                 filmVonMs: Int, filmBisMs: Int, drehVonMs: Int, drehBisMs: Int,
                 kamera: RohschnittKamera, zoomPromille: Int, bild: [StelleImClip], ton: StelleImClip?, dazu: [Dazu],
-                zusatz: [RohschnittZusatz] = []) {
+                zusatz: [RohschnittZusatz] = [], auslassungen: [RohschnittAuslassung] = []) {
         self.teilId = teilId
         self.abschnittId = abschnittId
         self.take = take
@@ -224,6 +243,43 @@ public struct RohschnittStueck: Codable, Hashable, Sendable {
         self.ton = ton
         self.dazu = dazu
         self.zusatz = zusatz
+        self.auslassungen = auslassungen
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        teilId = try c.decode(Kennung.self, forKey: .teilId)
+        abschnittId = try c.decode(Kennung.self, forKey: .abschnittId)
+        take = try c.decode(RohschnittTake.self, forKey: .take)
+        filmVonMs = try c.decode(Int.self, forKey: .filmVonMs)
+        filmBisMs = try c.decode(Int.self, forKey: .filmBisMs)
+        drehVonMs = try c.decode(Int.self, forKey: .drehVonMs)
+        drehBisMs = try c.decode(Int.self, forKey: .drehBisMs)
+        kamera = try c.decode(RohschnittKamera.self, forKey: .kamera)
+        zoomPromille = try c.decode(Int.self, forKey: .zoomPromille)
+        bild = try c.decode([StelleImClip].self, forKey: .bild)
+        ton = try c.decodeIfPresent(StelleImClip.self, forKey: .ton)
+        dazu = try c.decode([Dazu].self, forKey: .dazu)
+        zusatz = try c.decode([RohschnittZusatz].self, forKey: .zusatz)
+        auslassungen = try c.decodeIfPresent([RohschnittAuslassung].self, forKey: .auslassungen) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(teilId, forKey: .teilId)
+        try c.encode(abschnittId, forKey: .abschnittId)
+        try c.encode(take, forKey: .take)
+        try c.encode(filmVonMs, forKey: .filmVonMs)
+        try c.encode(filmBisMs, forKey: .filmBisMs)
+        try c.encode(drehVonMs, forKey: .drehVonMs)
+        try c.encode(drehBisMs, forKey: .drehBisMs)
+        try c.encode(kamera, forKey: .kamera)
+        try c.encode(zoomPromille, forKey: .zoomPromille)
+        try c.encode(bild, forKey: .bild)
+        try c.encodeIfPresent(ton, forKey: .ton)
+        try c.encode(dazu, forKey: .dazu)
+        try c.encode(zusatz, forKey: .zusatz)
+        if !auslassungen.isEmpty { try c.encode(auslassungen, forKey: .auslassungen) }
     }
 
     enum CodingKeys: String, CodingKey {
@@ -240,6 +296,7 @@ public struct RohschnittStueck: Codable, Hashable, Sendable {
         case ton
         case dazu
         case zusatz
+        case auslassungen
     }
 }
 
