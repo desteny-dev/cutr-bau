@@ -23,7 +23,7 @@ struct DrehAnfang: Equatable, Sendable {
 /// blättern). Passt die Fläche nicht (Monat auf dem kleinen iPhone, größte Schrift), rollt dieselbe Fläche, statt etwas
 /// abzuschneiden. Die Seite rechnet nichts: Zahlen, Zeichen, Zeilen und alle Texte kommen aus dem Kern (`DrehUebersicht`,
 /// `RhythmusAnsicht`, `DrehFlaeche`).
-struct DrehSeite: View {
+struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten machte DrehSeite.meldung im App-Modul unerreichbar)
     @Environment(AppZustand.self) private var zustand
     @State private var infoOffen: Bool
     @State private var neuesOffen = false

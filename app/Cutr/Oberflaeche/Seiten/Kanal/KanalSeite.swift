@@ -180,7 +180,7 @@ struct KanalSeite: View {
     private func feld(_ eintrag: VerlaufEintrag, quer: Bool, kompakt: Bool) -> AnyView {
         let aufrufe = zustand.aufrufeText(zu: eintrag.video)
         return AnyView(
-            VideoFeld(
+            VideoFeldAnsicht(
                 video: eintrag.video,
                 stand: .online,
                 seitenverhaeltnis: quer ? Mass.rasterQuer : Mass.rasterHoch,

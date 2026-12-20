@@ -100,6 +100,6 @@ jobs:
           perl -pi -e "s/CURRENT_PROJECT_VERSION = [0-9]+;/CURRENT_PROJECT_VERSION = $NEUE;/g" app/Cutr.xcodeproj/project.pbxproj
           grep -q "CURRENT_PROJECT_VERSION = $NEUE;" app/Cutr.xcodeproj/project.pbxproj
       - name: .ipa bauen
-        run: xcode-project build-ipa --project app/Cutr.xcodeproj --scheme Cutr > /tmp/ipa.log 2>&1 || { grep -E "error:" /tmp/ipa.log | perl -pe 's/:\x20error:/ FEHLER:/' | head -30; exit 1; }
+        run: xcode-project build-ipa --project app/Cutr.xcodeproj --scheme Cutr > /tmp/ipa.log 2>&1 || { grep -E 'error|FAILED|failed with' /tmp/ipa.log | perl -pe 's/:\x20error:/ FEHLER:/' | head -40; echo '--- Ende des Logs ---'; tail -40 /tmp/ipa.log | perl -pe 's/:\x20error:/ FEHLER:/'; exit 1; }
       - name: Nach TestFlight hochladen
         run: app-store-connect publish --path "build/ios/ipa/*.ipa"

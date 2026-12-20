@@ -74,6 +74,8 @@ public struct Probe: Codable, Hashable, Sendable {
         public var takes: [TakeSoll]
         /// Erkennung danach (Dreh-Art `dynamisch`): die Prüf-Stücke; nil bei den anderen Proben.
         public var pruefen: [PruefSoll]? = nil
+        /// Frei (Auftrag DA18): die Stücke, die „Nochmal“ auslässt (gerechnete Auslassung); nil = nicht geprüft.
+        public var auslassungen: [Spanne]? = nil
     }
 
     public var name: String
@@ -127,6 +129,10 @@ public struct MessErgebnis: Hashable, Sendable {
     public var pruefSoll = 0
     public var pruefRichtig = 0
     public var pruefIst = 0
+    /// Frei (Auftrag DA18): gerechnete Auslassungen nach „Nochmal“.
+    public var auslassSoll = 0
+    public var auslassRichtig = 0
+    public var auslassIst = 0
     /// Was nicht passt (fehlt / zu viel), je eine Zeile.
     public var abweichungen: [String] = []
 
@@ -137,6 +143,7 @@ public struct MessErgebnis: Hashable, Sendable {
     /// Erkennung danach: jeder Take und jedes Prüf-Stück wie in der Wahrheit, nichts zu viel.
     public var trifft: Bool {
         takesRichtig == takesSoll && takesIst == takesSoll && pruefRichtig == pruefSoll && pruefIst == pruefSoll
+            && auslassRichtig == auslassSoll && auslassIst == auslassSoll
     }
 
     public init(name: String) { self.name = name }
@@ -173,6 +180,9 @@ public struct MessErgebnis: Hashable, Sendable {
             g.pruefSoll += e.pruefSoll
             g.pruefRichtig += e.pruefRichtig
             g.pruefIst += e.pruefIst
+            g.auslassSoll += e.auslassSoll
+            g.auslassRichtig += e.auslassRichtig
+            g.auslassIst += e.auslassIst
         }
         return g
     }
@@ -284,12 +294,14 @@ public enum Messung {
         let woerter = probe.woerter.sorted { $0.vonMs < $1.vonMs }
         var takes: [ErkannterTake] = []
         var pruefen: [PruefStueck] = []
+        var auslassungen: [GerechneteAuslassung] = []
         var clip = 1
         while let eingang = Erkennung.eingang(bereiche: teile, woerter: woerter, ereignisse: probe.ereignisse, clip: clip,
                                               sprache: probe.sprache) {
             let ergebnis = Erkennung.erkennen(eingang, regeln: regeln)
             takes += ergebnis.takes
             pruefen += ergebnis.pruefen
+            auslassungen += Erkennung.nochmalAuslassungen(eingang, takes: ergebnis.takes)
             e.dauerMs += eingang.aufnahme.endeMs - eingang.aufnahme.startMs
             clip += 1
         }
@@ -335,6 +347,24 @@ public enum Messung {
         for p in offenePruef {
             let vorschlag = p.vorschlag.map { index[$0] ?? -1 }
             e.abweichungen.append("zu viel Prüf-Stück \(p.grund.rawValue) \(vorschlag) \(zeit(p.vonMs, p.bisMs))")
+        }
+
+        // Gerechnete Auslassungen nur, wenn die Wahrheit sie nennt (sonst nicht geprüft).
+        if let auslassSoll = wahrheit.auslassungen {
+            var offeneAus = auslassungen
+            e.auslassSoll = auslassSoll.count
+            e.auslassIst = auslassungen.count
+            for soll in auslassSoll {
+                if let i = offeneAus.firstIndex(where: { a in
+                    abs(a.vonMs - soll.vonMs) <= takeToleranzMs && abs(a.bisMs - soll.bisMs) <= takeToleranzMs
+                }) {
+                    e.auslassRichtig += 1
+                    offeneAus.remove(at: i)
+                } else {
+                    e.abweichungen.append("fehlt Auslassung \(zeit(soll.vonMs, soll.bisMs))")
+                }
+            }
+            for a in offeneAus { e.abweichungen.append("zu viel Auslassung \(zeit(a.vonMs, a.bisMs))") }
         }
         return e
     }
@@ -433,6 +463,11 @@ public enum Messung {
         let g = MessErgebnis.gesamtErkennung(alle)
         let treffer = alle.filter { $0.trifft }.count
         zeilen.append(zeile(g, trifft: "\(treffer)/\(alle.count)").replacingOccurrences(of: "| Gesamt |", with: "| **Gesamt** |"))
+        if g.auslassSoll > 0 || g.auslassIst > 0 {
+            zeilen.append("")
+            zeilen.append("Gerechnete Auslassungen nach „Nochmal“ (Frei, ±\(takeToleranzMs) ms): \(g.auslassRichtig)/\(g.auslassSoll) richtig, "
+                + "\(g.auslassIst - g.auslassRichtig) zu viel")
+        }
         let falsch = alle.filter { !$0.abweichungen.isEmpty }
         if !falsch.isEmpty {
             zeilen.append("")

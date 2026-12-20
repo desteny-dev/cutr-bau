@@ -63,7 +63,7 @@ struct FeldBild: View {
 
 /// Ein Video im Raster: Bild mit Stand, darunter (wenn `mitTitel`) der Titel und die Folge-Plakette bzw. eine Angabe.
 /// Langes Drücken hebt alle Videos desselben Formats hervor: Sie bekommen einen Rahmen (wie in der Zeile, `VideoZeile`).
-struct VideoFeld: View {
+struct VideoFeldAnsicht: View {
     @Environment(AppZustand.self) private var zustand
     let video: Video
     let stand: BildStand

@@ -46,6 +46,9 @@ public actor KameraSteuerung {
     public typealias Senke = @Sendable ([Ereignis]) async -> Void
     /// Nimmt die Aufträge „Bilder liefern, Stufe …“ entgegen (die App stellt ihren Bild-Ausgang danach ein).
     public typealias LiveSenke = @Sendable (LiveAuftrag) async -> Void
+    /// Nimmt jeden fertigen Clip dieser Kamera entgegen (Auftrag E07: die App trägt ihn in die eigene Ablage ein; der Film
+    /// bleibt auf diesem Gerät und geht nie über den Server).
+    public typealias ClipSenke = @Sendable (Clip) async -> Void
 
     private let leitung: any Leitung
     private let kamera: any Kamera
@@ -54,6 +57,7 @@ public actor KameraSteuerung {
     private let zeitpunkt: @Sendable () -> Zeitpunkt
     private let senke: Senke?
     private let liveSenke: LiveSenke?
+    private let clipSenke: ClipSenke?
     private let sendeweg: Sendeweg
 
     private var ablauf: KameraAblauf
@@ -73,11 +77,12 @@ public actor KameraSteuerung {
     ///   - naechsteClipNummer, vorhandeneDateinamen: wie im `KameraAblauf` (nach einem Neustart der App).
     ///   - uhrMs: gleichmäßige Uhr des Geräts in ms.
     ///   - zeitpunkt: die Uhrzeit, die ein Clip als Start bekommt.
+    ///   - clipSenke: bekommt jeden fertigen Clip (Kennung, Dreh, Dateiname, Start, Dauer), gleich nach dem Stopp.
     public init(leitung: any Leitung, kamera: any Kamera, regie: Gegenstelle, hallo: Hallo,
                 kennungen: KennungQuelle = .zufall, naechsteClipNummer: Int = 1, vorhandeneDateinamen: [String] = [],
                 uhrMs: @escaping @Sendable () -> Int = DrehSteuerung.echteUhr,
                 zeitpunkt: @escaping @Sendable () -> Zeitpunkt = { Zeitpunkt(Date()) },
-                senke: Senke? = nil, liveSenke: LiveSenke? = nil) {
+                senke: Senke? = nil, liveSenke: LiveSenke? = nil, clipSenke: ClipSenke? = nil) {
         self.leitung = leitung
         self.kamera = kamera
         self.regie = regie
@@ -85,6 +90,7 @@ public actor KameraSteuerung {
         self.zeitpunkt = zeitpunkt
         self.senke = senke
         self.liveSenke = liveSenke
+        self.clipSenke = clipSenke
         self.sendeweg = Sendeweg(leitung: leitung)
         self.ablauf = KameraAblauf(eigeneId: leitung.eigeneId, regieId: regie.id, hallo: hallo, kennungen: kennungen,
                                    naechsteClipNummer: naechsteClipNummer, vorhandeneDateinamen: vorhandeneDateinamen)
@@ -289,7 +295,13 @@ public actor KameraSteuerung {
             } catch {
                 hinweisText = SteuerungsSaetze.clipNichtBeendet
             }
-            return ablauf.verarbeiten(.eigeneKamera(.gestoppt(dauerMs: dauer)), jetztMs: uhrMs())
+            let vorher = ablauf.fertigeClips.count
+            let folge = ablauf.verarbeiten(.eigeneKamera(.gestoppt(dauerMs: dauer)), jetztMs: uhrMs())
+            let neue = Array(ablauf.fertigeClips.dropFirst(vorher))
+            if let clipSenke {
+                for clip in neue { await clipSenke(clip) }
+            }
+            return folge
         case .protokoll(let ereignis):
             protokoll.append(ereignis)
             await senke?([ereignis])

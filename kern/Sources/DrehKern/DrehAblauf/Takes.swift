@@ -60,6 +60,8 @@ public struct TeilErgebnis: Hashable, Sendable {
     public var besterTake: Take?
     /// Das Zeichen wurde von Hand gesetzt.
     public var vonHand: Bool
+    /// Der beste Take wurde von Hand gewählt (`bester_take`), nicht von selbst (DA05).
+    public var besterVonHand: Bool = false
 }
 
 /// Takes ableiten, besten Take wählen, Zeichen je Teil. Eine Stelle für alle Regeln dazu.
@@ -103,6 +105,26 @@ public enum TakeAbleitung {
     /// Kann der Take von selbst Bester Take werden? Urteil gut und mindestens `kuerzesterBesterMs` lang.
     public static func brauchbar(_ take: Take) -> Bool {
         take.urteil == .gut && take.dauerMs >= kuerzesterBesterMs
+    }
+
+    /// Wird der Take nie von selbst gewählt, auch nicht beim Zusammensetzen (Konzept DA 2.5 Punkt 2)? Urteil „Nochmal“; im dynamischen
+    /// Dreh heißt das: Bewertung „schlecht“ vom Nutzer oder als Empfehlung ohne Widerspruch (`bewertungen`). Verworfene Takes gibt es
+    /// hier gar nicht (sie belegen nichts). Von Hand gewählt werden darf er trotzdem.
+    public static func nieVonSelbst(_ take: Take) -> Bool {
+        take.urteil == .nochmal
+    }
+
+    /// Die Bewertung, die je Take eines Drehs gilt (`take_bewertet`, nach Zeit): die letzte des Nutzers, sonst die letzte Empfehlung.
+    /// Die Bewertung des Nutzers geht immer vor (Konzept DA 4.11). Nur, was gespeichert ist; die Regel-Empfehlung selbst kommt in DA19.
+    public static func bewertungen(_ d: DrehMitEreignissen) -> [Kennung: AufnahmeBewertung] {
+        var nutzer: [Kennung: AufnahmeBewertung] = [:]
+        var empfehlung: [Kennung: AufnahmeBewertung] = [:]
+        for e in gueltig(d.ereignisse) {
+            guard case .takeBewertet(let b)? = e.dynamisch else { continue }
+            if let n = b.nutzer { nutzer[b.takeId] = n }
+            if let em = b.empfehlung { empfehlung[b.takeId] = em.wert }
+        }
+        return empfehlung.merging(nutzer) { _, vomNutzer in vomNutzer }
     }
 
     // MARK: - intern
@@ -159,7 +181,8 @@ public enum TakeAbleitung {
                 zeichen = v.takes.isEmpty ? .nachdrehen : .pruefen
             }
             let bester = zeichen == .gut ? (auto ?? v.handGutTake ?? v.takes.last) : nil
-            return TeilErgebnis(teilId: teilId, zeichen: zeichen, takes: v.takes, besterTake: bester, vonHand: vonHand)
+            return TeilErgebnis(teilId: teilId, zeichen: zeichen, takes: v.takes, besterTake: bester, vonHand: vonHand,
+                                besterVonHand: zeichen == .gut && v.handBest != nil)
         }
     }
 
@@ -440,15 +463,22 @@ public enum TakeAbleitung {
     }
 
     /// Die Takes eines dynamischen Drehs: die Takes der `Belegung` (ohne verworfene), nach Aufnahme und Beginn. `teilId` ist der
-    /// Bereich des Takes (Abschnitt oder Szene). Vorläufig bis DA05/DA19: ein Take mit `ganz` nein zählt wie abgebrochen, sonst wie gut.
+    /// Bereich des Takes (Abschnitt oder Szene). Urteil (Konzept DA 2.5, DA05): Bewertung „schlecht“ (`bewertungen`) zählt wie „Nochmal“
+    /// (nie von selbst), ein Take mit `ganz` nein wie abgebrochen (nur zum Zusammensetzen), sonst wie gut. Die Regel-Empfehlung kommt in DA19.
     /// Zeit des Schritts ist das Ende des Takes (wie bei den Knöpfen).
     static func dynamischeTakes(_ d: DrehMitEreignissen, drehId: Kennung) -> [ZeitSchritt] {
         let belegung = Belegung.aus(d)
+        let bewertet = bewertungen(d)
         var starts: [Int: Int] = [:]
         for a in belegung.aufnahmen { starts[a.nummer] = a.startMs }
         return belegung.takes.compactMap { s -> ZeitSchritt? in
             guard let t = s.take else { return nil }
-            let urteil: TakeUrteil = t.ganz == false ? .abgebrochen : .gut
+            let urteil: TakeUrteil
+            if bewertet[t.takeId] == .schlecht {
+                urteil = .nochmal
+            } else {
+                urteil = t.ganz == false ? .abgebrochen : .gut
+            }
             return ZeitSchritt(zeitMs: s.bisMs, schritt: .take(Take(
                 teilId: t.bereichId, drehId: drehId, clip: s.clip, clipStartMs: starts[s.clip] ?? 0,
                 vonMs: s.vonMs, bisMs: s.bisMs, urteil: urteil, sicher: true, nummer: 0,

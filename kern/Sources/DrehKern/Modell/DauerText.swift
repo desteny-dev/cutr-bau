@@ -21,6 +21,14 @@ public enum DauerText {
         return String(m) + ":" + Ziffern.text(s, 2)
     }
 
+    /// Eine Abweichung mit Vorzeichen (Konzept DA 2.10): „+1:00“, „−1:00“ (echtes Minuszeichen), „± 0“, wenn sie auf ganze Sekunden
+    /// gerundet null ist. Gerundet wie `uhr(ms:)` (halbe aufwärts, nach dem Betrag).
+    public static func abweichung(ms: Int) -> String {
+        let sekunden = (abs(ms) + 500) / 1000
+        if sekunden == 0 { return "± 0" }
+        return (ms > 0 ? "+" : "\u{2212}") + uhr(sekunden: sekunden)
+    }
+
     /// „23 s“: ganze Sekunden (halbe aufwärts), negativ zählt als 0. Für kurze Stücke wie einen Take.
     public static func sekunden(ms: Int) -> String {
         String((max(0, ms) + 500) / 1000) + " s"

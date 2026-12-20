@@ -234,12 +234,16 @@ public enum AufnahmeMenueTeil: String, Hashable, Sendable, CaseIterable {
 
     /// Die Teile auf der Dreh-Seite (E04, ein iPhone): nur, was dort wirklich wirkt. Warnungen nur, wenn es eine gibt; die Kamera
     /// vorn/hinten nur, solange sie sich wechseln lässt (`DrehSeite.kameraWechselMoeglich`); Text (Ablesen/Frei, Größe) und
-    /// Dreh beenden immer. Bildhilfen und Kamera-Daten kommen später.
-    public static func imDreh(hatWarnung: Bool, kameraWechsel: Bool) -> [AufnahmeMenueTeil] {
+    /// Dreh beenden immer. Bildhilfen kommen später.
+    /// Auftrag E07: Mit mehr als einem Gerät (Regie und gekoppelte Kameras) kommen „Kameras“ (wessen Bild zu sehen ist) und
+    /// „Kamera-Daten“ (Akku, Speicher, Verbindung aller Geräte) dazu.
+    public static func imDreh(hatWarnung: Bool, kameraWechsel: Bool, kameraAnzahl: Int = 1) -> [AufnahmeMenueTeil] {
         var liste: [AufnahmeMenueTeil] = []
         if hatWarnung { liste.append(.warnungen) }
+        if kameraAnzahl > 1 { liste.append(.kameras) }
         if kameraWechsel { liste.append(.kameraSeite) }
         liste.append(.sprechArt)
+        if kameraAnzahl > 1 { liste.append(.kameraDaten) }
         liste.append(.beenden)
         return liste
     }

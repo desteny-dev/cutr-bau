@@ -5,6 +5,11 @@ import DrehKern
 // (`DrehSteuerung`) bekommt Kamera und Zuhörer über den Aufnahme-Dienst (`AufnahmeAusruestung`, E03), die Knöpfe der Seite
 // gehen über `DrehSeite.befehl` an sie, und was die Seite zeigt, kommt aus `DrehSeite` (Kern). Jedes Ereignis geht sofort über
 // den Abgleich in die Ereignis-Datei des Drehs; nach einem Absturz oder Neustart findet `DrehSeite.offenerDreh` den Dreh wieder.
+//
+// Auftrag E07: Ist dieses iPhone Regie und sind Kameras gekoppelt (`GeraeteDienst.drehBeginnen`), läuft der Dreh über die
+// `KopplungsSteuerung` (Start, Pause, Ende gehen an alle Kameras; ihre Clips kommen als Einträge an). `steuerung` ist dann deren
+// innere Dreh-Steuerung (Text, Merken, Ereignisse). Der Takt tickt den ganzen Dreh über, damit die Kameras auch in der Pause
+// ankommen; „Dreh beenden“ wartet, bis alle Kameras `ende` quittiert haben, dann gehört die Leitung wieder der Seite „Geräte“.
 
 /// Was der Dreh-Lauf von der App braucht (der Zustand der App bleibt so außerhalb).
 struct DrehUmgebung {
@@ -51,11 +56,20 @@ final class DrehLauf {
     var schriftStufe = 1
     private(set) var geraetZustand: GeraetZustand?
 
+    /// Auftrag E07: die Punkte [A][B][C] aus der Kopplung (die Regie zuerst); nil = dieses iPhone dreht allein.
+    private(set) var kameraGeraete: [AufnahmeGeraet]?
+
     @ObservationIgnored private var steuerung: DrehSteuerung?
     @ObservationIgnored private var taktTask: Task<Void, Never>?
+    /// Auftrag E07: die Seite „Geräte“ (gibt die Leitung für den Dreh mit Kameras); nil = nur allein drehen.
+    @ObservationIgnored private let geraete: GeraeteDienst?
+    /// Auftrag E07: die Kopplungs-Steuerung, wenn der Dreh die Kameras mitnimmt.
+    @ObservationIgnored private var kopplung: KopplungsSteuerung?
 
     init(videoId: Kennung, plan: Plan, tempo: Int?, format: Format?, abgleich: AbgleichDienst,
-         einstellungen: SteuerungsEinstellungen, textModus: DrehTextModus, umgebung: DrehUmgebung) {
+         einstellungen: SteuerungsEinstellungen, textModus: DrehTextModus, umgebung: DrehUmgebung,
+         geraete: GeraeteDienst? = nil) {
+        self.geraete = geraete
         self.videoId = videoId
         self.plan = plan
         self.tempo = tempo
@@ -83,7 +97,7 @@ final class DrehLauf {
             videoId: videoId, plan: plan, tempo: kanal?.tempoWoerterProMinute, format: format, abgleich: abgleich,
             einstellungen: DrehSeite.einstellungen(
                 video: video, kanaele: daten.kanaele, formate: daten.formate, videos: daten.videos),
-            textModus: zustand.planModus(videoId: videoId), umgebung: umgebung)
+            textModus: zustand.planModus(videoId: videoId), umgebung: umgebung, geraete: zustand.geraete)
     }
 
     // MARK: Werte für die Seite (aus dem Kern)
@@ -103,7 +117,7 @@ final class DrehLauf {
         DrehSeitenEingabe(
             stand: phase == nil ? nil : stand, plan: plan, tempo: tempo, takes: takes, startAuswahl: startAuswahl,
             textModus: textModus, schriftStufe: schriftStufe, kameraSeite: kameraSeite, geraetZustand: geraetZustand,
-            meldung: meldung, beschaeftigt: beschaeftigt, kameraBereit: ausruestung != nil)
+            meldung: meldung, beschaeftigt: beschaeftigt, kameraBereit: ausruestung != nil, geraete: kameraGeraete)
     }
 
     /// Die Auswahl an der Pille beim Öffnen: die des wiedergefundenen Drehs, sonst alles.
@@ -115,7 +129,7 @@ final class DrehLauf {
     var kameraWechselMoeglich: Bool { DrehSeite.kameraWechselMoeglich(phase: phase) }
 
     /// Der Satz über den Knöpfen vor dem Start (Fehler oder Hinweis der Steuerung).
-    var meldung: String? { DrehSeite.meldung(fehler: fehler, stand: stand) }
+    var meldung: String? { DrehKern.DrehSeite.meldung(fehler: fehler, stand: stand) }
 
     // MARK: Öffnen
 
@@ -124,11 +138,18 @@ final class DrehLauf {
         guard !bereit, ausruestung == nil else { return }
         await kameraAufbauen()
         let drehs = umgebung.drehs()
-        if let ausruestung,
-           let offen = DrehSeite.offenerDreh(videoId: videoId, drehs: drehs, plan: plan, geraetId: ausruestung.dienst.geraetId) {
+        // Im Dreh mit Kameras steht die Regie unter der Kennung ihrer Leitung (Kern: `AufnahmeDienst`, E07).
+        let mitKameras = geraete?.drehMitKameras() ?? false
+        let kennung = mitKameras ? (geraete?.kennung ?? ausruestung?.dienst.geraetId) : ausruestung?.dienst.geraetId
+        if let ausruestung, let kennung,
+           let offen = DrehSeite.offenerDreh(videoId: videoId, drehs: drehs, plan: plan, geraetId: kennung) {
             do {
-                steuerung = try await DrehSeite.steuerungWiederaufnehmen(
-                    dienst: ausruestung.dienst, dreh: offen, plan: plan, drehs: drehs, einstellungen: einstellungen)
+                if mitKameras, let leitung = await geraete?.drehBeginnen() {
+                    try await kameraDrehWiederaufnehmen(offen, leitung: leitung, ausruestung: ausruestung, drehs: drehs)
+                } else {
+                    steuerung = try await DrehSeite.steuerungWiederaufnehmen(
+                        dienst: ausruestung.dienst, dreh: offen, plan: plan, drehs: drehs, einstellungen: einstellungen)
+                }
                 dreh = offen
                 await auffrischen()
                 if let stand { textModus = stand.textModus }
@@ -177,7 +198,11 @@ final class DrehLauf {
         case .starten, .countdownAbbrechen, .pause, .nochmal, .weiter:
             guard let steuerung else { return }
             do {
-                try await DrehSeite.ausfuehren(befehl, an: steuerung)
+                if let kopplung {
+                    try await DrehSeite.ausfuehren(befehl, an: kopplung)
+                } else {
+                    try await DrehSeite.ausfuehren(befehl, an: steuerung)
+                }
                 fehler = nil
             } catch {
                 fehler = ProbeAblauf.text(error)
@@ -201,6 +226,10 @@ final class DrehLauf {
             return
         }
         do {
+            if let leitung = await geraete?.drehBeginnen() {
+                try await kameraDrehAnlegen(neu, leitung: leitung, ausruestung: ausruestung)
+                return
+            }
             let neueSteuerung = try await DrehSeite.steuerungAnlegen(
                 dienst: ausruestung.dienst, dreh: neu, plan: plan, textModus: textModus, drehs: umgebung.drehs(),
                 einstellungen: einstellungen)
@@ -214,13 +243,98 @@ final class DrehLauf {
         }
     }
 
+    // MARK: Dreh mit Kameras (Auftrag E07)
+
+    /// Art des Videos (für die Clip-Namen der Kameras).
+    private var videoArt: VideoArt { umgebung.video()?.art ?? .langvideo }
+
+    /// Ein neuer Dreh mit den Kameras. Er startet von selbst, sobald alle Kameras erreichbar sind; fehlt nach kurzer Zeit noch
+    /// eine, bleibt er bereit, und die Seite zeigt, welche fehlt (Kern: `DrehSeite.nachAnlegen`).
+    private func kameraDrehAnlegen(_ neu: Dreh, leitung: GeraeteDienst.DrehLeitung,
+                                   ausruestung: AufnahmeAusruestung) async throws {
+        let k: KopplungsSteuerung
+        do {
+            k = try await DrehSeite.steuerungAnlegen(
+                dienst: ausruestung.dienst, dreh: neu, plan: plan, textModus: textModus, drehs: umgebung.drehs(),
+                einstellungen: einstellungen, mitKameras: leitung.zweig, videoArt: videoArt, name: leitung.name,
+                gedaechtnis: leitung.gedaechtnis)
+        } catch {
+            await leitungZurueck(leitung)
+            throw error
+        }
+        kopplung = k
+        steuerung = await k.steuerung()
+        dreh = neu
+        ereignisse = []
+        fehler = nil
+        var gewartet = 0
+        while true {
+            let ansicht = await k.ansicht()
+            let befehl = DrehSeite.nachAnlegen(alleErreichbar: ansicht.alleErreichbar, gewartetMs: gewartet)
+            if befehl == .starten {
+                _ = try await k.teilStarten()
+                return
+            }
+            if befehl != nil { return }
+            await auffrischen()
+            try? await Task.sleep(nanoseconds: UInt64(GeraeteDienst.taktMs) * 1_000_000)
+            gewartet += GeraeteDienst.taktMs
+            _ = await k.tick()
+        }
+    }
+
+    /// Der Dreh mit Kameras nach App-Ende oder Absturz der Regie: Phase Pause, die Kameras melden sich neu.
+    private func kameraDrehWiederaufnehmen(_ offen: Dreh, leitung: GeraeteDienst.DrehLeitung, ausruestung: AufnahmeAusruestung,
+                                           drehs: [DrehMitEreignissen]) async throws {
+        do {
+            let k = try await DrehSeite.steuerungWiederaufnehmen(
+                dienst: ausruestung.dienst, dreh: offen, plan: plan, drehs: drehs, einstellungen: einstellungen,
+                mitKameras: leitung.zweig, videoArt: videoArt, name: leitung.name, gedaechtnis: leitung.gedaechtnis)
+            kopplung = k
+            steuerung = await k.steuerung()
+        } catch {
+            await leitungZurueck(leitung)
+            throw error
+        }
+    }
+
+    /// Der Dreh mit Kameras kam nicht zustande: Die Leitung gehört wieder der Seite „Geräte“.
+    private func leitungZurueck(_ leitung: GeraeteDienst.DrehLeitung) async {
+        leitung.zweig.abhaengen()
+        await geraete?.drehBeendet(gedaechtnis: [])
+    }
+
+    /// „Dreh beenden“ mit Kameras: Die Kameras bekommen `ende`; der Takt läuft weiter, bis alle es quittiert haben (höchstens
+    /// `DrehSeite.endeWartenMs`). Danach gibt die Seite ihren Zweig ab, und die Seite „Geräte“ läuft wieder.
+    private func kameraDrehBeenden(_ k: KopplungsSteuerung) async {
+        await DrehSeite.beenden(k)
+        var gewartet = 0
+        while gewartet < DrehSeite.endeWartenMs {
+            if await k.alleBeendet() { break }
+            try? await Task.sleep(nanoseconds: UInt64(GeraeteDienst.taktMs) * 1_000_000)
+            gewartet += GeraeteDienst.taktMs
+            _ = await k.tick()
+        }
+        let gemerkt = await k.regieStand().gemerkteGeraete
+        ereignisse = await k.steuerung().ereignisse()
+        await endeSpeichern()
+        await k.abgeben()
+        kopplung = nil
+        kameraGeraete = nil
+        await geraete?.drehBeendet(gedaechtnis: gemerkt)
+    }
+
     /// Beendet den Dreh dieser Seite (falls er noch läuft), trägt sein Ende ein und hört nicht mehr auf ihn.
     private func bisherigenBeenden() async {
         guard let alt = steuerung else { return }
-        await DrehSeite.beenden(alt)
-        ereignisse = await alt.ereignisse()
-        await endeSpeichern()
-        await alt.schliessen()
+        if let k = kopplung {
+            await kameraDrehBeenden(k)
+        } else {
+            await DrehSeite.beenden(alt)
+            ereignisse = await alt.ereignisse()
+            await endeSpeichern()
+            await alt.schliessen()
+        }
         steuerung = nil
         stand = nil
     }
@@ -236,8 +350,11 @@ final class DrehLauf {
     /// „Merken“ während des Takes: ein Marker an dieser Stelle.
     func merken() {
         guard let steuerung else { return }
+        let kopplung = kopplung
         Task {
-            do { _ = try await steuerung.merken() } catch { fehler = ProbeAblauf.text(error) }
+            do {
+                if let kopplung { _ = try await kopplung.merken() } else { _ = try await steuerung.merken() }
+            } catch { fehler = ProbeAblauf.text(error) }
             await auffrischen()
         }
     }
@@ -300,7 +417,15 @@ final class DrehLauf {
             taktAnpassen()
             return
         }
-        let neu = DrehSeitenStand(await steuerung.ansicht())
+        let neu: DrehSeitenStand
+        if let kopplung {
+            let ansicht = await kopplung.ansicht()
+            neu = DrehSeitenStand(ansicht)
+            let punkte = ansicht.geraete.map { AufnahmeGeraet($0) }
+            if punkte != kameraGeraete { kameraGeraete = punkte }
+        } else {
+            neu = DrehSeitenStand(await steuerung.ansicht())
+        }
         ereignisse = await steuerung.ereignisse()
         let vorher = stand?.phase
         stand = neu
@@ -313,7 +438,9 @@ final class DrehLauf {
     }
 
     private func taktAnpassen() {
-        let laeuft = stand.map { $0.phase == .countdown || $0.phase == .aufnahme || $0.phase == .nachlauf } ?? false
+        // Mit Kameras tickt der Takt immer: Meldungen, Wiederkehr und `ende` kommen auch in „bereit“, Pause und danach an.
+        let laeuft = kopplung != nil
+            || (stand.map { $0.phase == .countdown || $0.phase == .aufnahme || $0.phase == .nachlauf } ?? false)
         if !laeuft {
             taktTask?.cancel()
             taktTask = nil
@@ -331,7 +458,11 @@ final class DrehLauf {
 
     private func takt() async {
         guard let steuerung, !beschaeftigt else { return }
-        _ = await steuerung.tick()
+        if let kopplung {
+            _ = await kopplung.tick()
+        } else {
+            _ = await steuerung.tick()
+        }
         await auffrischen()
     }
 

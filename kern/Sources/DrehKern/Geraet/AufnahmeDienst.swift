@@ -7,6 +7,10 @@ import Foundation
 // - jede fertige Aufnahme als Eintrag `Clip`, das Transkript, sobald der Clip zu Ende ist.
 // Die Filme bleiben im Ordner der Ablage auf dem Gerät; sie gehen nie über den Server.
 // Die Dreh-Steuerung bleibt, wie sie ist: Sie bekommt `kamera`, `zuhoerer`, `senke` und `transkriptSenke` des Dienstes.
+//
+// Auftrag E07 (Dreh mit den gekoppelten Kameras): Die Kopplungs-Steuerung bekommt dieselben Teile und dazu die `clipSenke`:
+// Jeder Clip (der eigene mit `start_dreh_ms`, die der Kameras, wie sie bei der Regie ankommen) steht sofort in `clips.jsonl`
+// des Drehs. Von den Kameras kommt nur der Eintrag; ihre Filme bleiben auf ihren iPhones.
 
 public actor AufnahmeDienst {
     public nonisolated let ablage: AufnahmeAblage
@@ -20,7 +24,14 @@ public actor AufnahmeDienst {
     private var laufend: (id: Kennung, dateiname: String)?
     /// Die Aufnahme, die zuletzt endete; ihr gehört das nächste Transkript.
     private var beendet: (id: Kennung, dateiname: String)?
+    /// Die zuletzt eingetragene eigene Aufnahme (bleibt nach dem Transkript): Ihr Eintrag mit Dreh-Zeit behält die Kennung.
+    private var letzterClip: (id: Kennung, dateiname: String)?
     private var fehlerZahl = 0
+    /// Auftrag E07: Im Dreh mit Kameras heißt dieses Gerät wie in der Leitung (`leitung.eigeneId`); so stehen seine Clips und
+    /// Ereignisse unter derselben Kennung, auch wenn die App für die Kopplung eine andere Kennung führt als `geraetId`.
+    private var drehGeraet: Kennung?
+    /// Die Kennung dieses Geräts im laufenden Dreh.
+    private var eigeneKennung: Kennung { drehGeraet ?? geraetId }
 
     /// - Parameters:
     ///   - kamera: Die Kamera des Geräts; sie schreibt ihre Filme in `ablage.filmOrdner`.
@@ -50,6 +61,11 @@ public actor AufnahmeDienst {
         { [self] transkript in await self.transkriptFesthalten(transkript) }
     }
 
+    /// Die Senke für die Clips der Kopplungs-Steuerung (Auftrag E07): sofort in `clips.jsonl` des Drehs.
+    public nonisolated var clipSenke: KopplungsSteuerung.ClipSenke {
+        { [self] clip in await self.clipFesthalten(clip) }
+    }
+
     /// Wie oft etwas nicht geschrieben werden konnte (Ereignis, Wort, Clip, Transkript); zum Melden.
     public var schreibFehler: Int { fehlerZahl }
 
@@ -66,6 +82,7 @@ public actor AufnahmeDienst {
                           einstellungen: SteuerungsEinstellungen = SteuerungsEinstellungen(),
                           uhrMs: @escaping @Sendable () -> Int = DrehSteuerung.echteUhr) -> DrehSteuerung {
         drehId = dreh.id
+        drehGeraet = nil
         return DrehSteuerung.neu(dreh: dreh, plan: plan, geraetId: geraetId, kamera: kamera, zuhoerer: zuhoerer,
                                  textModus: textModus, bisherigeTakes: bisherigeTakes, einstellungen: einstellungen,
                                  uhrMs: uhrMs, senke: senke, transkriptSenke: transkriptSenke)
@@ -79,6 +96,7 @@ public actor AufnahmeDienst {
                                 einstellungen: SteuerungsEinstellungen = SteuerungsEinstellungen(),
                                 uhrMs: @escaping @Sendable () -> Int = DrehSteuerung.echteUhr) async throws -> DrehSteuerung {
         drehId = dreh.id
+        drehGeraet = nil
         let ereignisse = try await abgleich.ereignisse(dreh: dreh.id)
         let stand = try ablage.laden(dreh: dreh.id, sprache: einstellungen.sprache)
         let ergebnis = DrehSteuerung.wiederaufnehmen(
@@ -89,7 +107,71 @@ public actor AufnahmeDienst {
         return ergebnis.steuerung
     }
 
+    // MARK: Dreh mit Kameras (Auftrag E07)
+
+    /// Eine Kopplungs-Steuerung für einen neuen Dreh mit den gekoppelten Kameras, die alles über diesen Dienst festhält.
+    /// - Parameters:
+    ///   - leitung: der Zweig der Leitung für den Dreh (`GeraeteRegie.drehBeginnen`).
+    ///   - vorbereiten: was die Kameras für ihre Clip-Namen brauchen (`DrehSeite.vorbereiten`).
+    ///   - gedaechtnis: die gemerkten Geräte (Buchstabe, Platz).
+    public func neuerDreh(_ dreh: Dreh, plan: Plan, mitKameras leitung: any Leitung, vorbereiten: DrehVorbereiten,
+                          name: String, gedaechtnis: [Geraet], textModus: DrehTextModus = .ablesen,
+                          bisherigeTakes: [Kennung: Int] = [:],
+                          einstellungen: SteuerungsEinstellungen = SteuerungsEinstellungen(),
+                          uhrMs: @escaping @Sendable () -> Int = DrehSteuerung.echteUhr,
+                          kennungen: KennungQuelle = .zufall,
+                          bildSenke: KopplungsSteuerung.BildSenke? = nil) -> KopplungsSteuerung {
+        drehId = dreh.id
+        drehGeraet = leitung.eigeneId
+        return KopplungsSteuerung.neu(dreh: dreh, plan: plan, vorbereiten: vorbereiten, name: name, leitung: leitung,
+                                      kamera: kamera, zuhoerer: zuhoerer, textModus: textModus, bisherigeTakes: bisherigeTakes,
+                                      einstellungen: einstellungen, uhrMs: uhrMs, kennungen: kennungen,
+                                      gedaechtnis: gedaechtnis, senke: senke, clipSenke: clipSenke, bildSenke: bildSenke,
+                                      transkriptSenke: transkriptSenke)
+    }
+
+    /// Nach App-Ende oder Absturz der Regie mitten im Dreh mit Kameras: Ereignisse aus der Ereignis-Datei, Clips und Transkripte
+    /// aus der Ablage (die eigenen und die der Kameras getrennt). Die Ereignisse, die dabei neu entstehen, kommen sofort in die
+    /// Ereignis-Datei. Die Kameras melden sich neu und schicken, was die Regie noch nicht hatte.
+    public func wiederaufnehmen(_ dreh: Dreh, plan: Plan, mitKameras leitung: any Leitung, vorbereiten: DrehVorbereiten,
+                                name: String, gedaechtnis: [Geraet], textModus: DrehTextModus = .ablesen,
+                                bisherigeTakes: [Kennung: Int] = [:],
+                                einstellungen: SteuerungsEinstellungen = SteuerungsEinstellungen(),
+                                uhrMs: @escaping @Sendable () -> Int = DrehSteuerung.echteUhr,
+                                kennungen: KennungQuelle = .zufall,
+                                bildSenke: KopplungsSteuerung.BildSenke? = nil) async throws -> KopplungsSteuerung {
+        drehId = dreh.id
+        drehGeraet = leitung.eigeneId
+        let ereignisse = try await abgleich.ereignisse(dreh: dreh.id)
+        let stand = try ablage.laden(dreh: dreh.id, sprache: einstellungen.sprache)
+        let eigene = stand.clips.filter { $0.geraetId == leitung.eigeneId }
+        let fremde = stand.clips.filter { $0.geraetId != leitung.eigeneId }
+        // Die Transkripte gehören der Reihe nach zu den eigenen Clips: die (leeren) der Kamera-Clips fallen weg.
+        let fremdeIds = Set(fremde.map(\.id))
+        let transkripte = stand.transkripte.filter { !fremdeIds.contains($0.clipId) }
+        let ergebnis = await KopplungsSteuerung.wiederaufnehmen(
+            dreh: dreh, plan: plan, vorbereiten: vorbereiten, name: name, leitung: leitung, ereignisse: ereignisse,
+            kamera: kamera, zuhoerer: zuhoerer, textModus: textModus, bisherigeTakes: bisherigeTakes,
+            einstellungen: einstellungen, uhrMs: uhrMs, kennungen: kennungen, gedaechtnis: gedaechtnis,
+            eigeneClips: eigene, empfangeneClips: fremde, senke: senke, clipSenke: clipSenke, bildSenke: bildSenke,
+            transkripte: transkripte, transkriptSenke: transkriptSenke)
+        await ereignisseFesthalten(ergebnis.neueEreignisse)
+        return ergebnis.steuerung
+    }
+
     // MARK: Innen
+
+    /// Ein Clip aus der Kopplungs-Steuerung. Der eigene ist beim Stopp schon eingetragen (ohne Dreh-Zeit): Der neue Eintrag
+    /// behält dessen Kennung (das Transkript zeigt auf sie) und ersetzt ihn beim Lesen (gleicher Dateiname, der letzte gilt).
+    private func clipFesthalten(_ clip: Clip) {
+        var eintrag = clip
+        if clip.geraetId == eigeneKennung, let letzter = letzterClip, letzter.dateiname == clip.dateiname {
+            eintrag.id = letzter.id
+        }
+        do { try ablage.clipEintragen(eintrag) } catch {
+            fehlerZahl += 1
+        }
+    }
 
     fileprivate func kameraStarten(dateiname: String) async throws {
         try await innenKamera.starten(dateiname: dateiname)
@@ -109,9 +191,10 @@ public actor AufnahmeDienst {
         let name = aufnahme.datei.lastPathComponent
         let id = lief?.id ?? Kennung()
         beendet = (id, name)
+        letzterClip = (id, name)
         if let drehId {
             do {
-                try ablage.clipEintragen(Clip(id: id, drehId: drehId, geraetId: geraetId, aufnahme: aufnahme))
+                try ablage.clipEintragen(Clip(id: id, drehId: drehId, geraetId: eigeneKennung, aufnahme: aufnahme))
             } catch {
                 fehlerZahl += 1
             }

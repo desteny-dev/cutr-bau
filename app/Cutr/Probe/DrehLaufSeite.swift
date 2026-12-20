@@ -68,12 +68,20 @@ struct DrehSeitenEingabe {
     var beschaeftigt = false
     /// Die Kamera ist vorbereitet (sonst kein Start).
     var kameraBereit = true
+    /// Auftrag E07: die Punkte [A][B][C] im Dreh mit Kameras (aus der Kopplung); nil = dieses iPhone dreht allein.
+    var geraete: [AufnahmeGeraet]? = nil
 
     var phase: SteuerungsPhase? { stand?.phase }
 
     var ansicht: AufnahmeAnsicht {
         let jetzt = stand ?? DrehSeitenStand(phase: .bereit, textModus: textModus)
-        return DrehSeite.aufnahmeAnsicht(stand: jetzt, zustand: geraetZustand, saetze: DrehSeite.saetze(stand: jetzt, plan: plan))
+        let saetze = DrehSeite.saetze(stand: jetzt, plan: plan)
+        if let geraete {
+            // Das große Bild ist das der Regie (dieses iPhone); hinter den anderen Buchstaben liegt die ruhige Fläche.
+            let regie = geraete.first { $0.istRegie }?.buchstabe
+            return DrehSeite.aufnahmeAnsicht(stand: jetzt, geraete: geraete, saetze: saetze, gewaehlt: regie)
+        }
+        return DrehSeite.aufnahmeAnsicht(stand: jetzt, zustand: geraetZustand, saetze: saetze)
     }
 
     /// Wo der Zeiger der Timeline steht (während der Aufnahme folgt er der Steuerung).
@@ -93,7 +101,7 @@ struct DrehSeitenAktionen {
     var schrift: (Int) -> Void = { _ in }
 }
 
-/// Die Aufnahme-Seite für einen Dreh mit einem iPhone.
+/// Die Aufnahme-Seite für einen Dreh mit einem iPhone oder, ab E07, mit den gekoppelten Kameras ([A][B][C]).
 struct DrehSeitenAnsicht: View {
     let eingabe: DrehSeitenEingabe
     let bild: AnyView

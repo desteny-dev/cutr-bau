@@ -14,6 +14,11 @@ import DrehKern
 // Wann er startet (BESCHLOSSEN.md, E05): Als Kamera sofort beim Start der App (sonst findet sie ihre Regie nicht von selbst wieder).
 // Als Regie beim Start der App nur, wenn sie schon Geräte kennt; sonst erst, wenn die Seite „Geräte“ aufgeht (so fragt iOS nach dem
 // lokalen Netz nicht schon vor der Anmeldung). Die Seite schließt ihn nie; nur ein Wechsel der Rolle schließt die alte Steuerung.
+//
+// Auftrag E07 (Dreh mit Kameras): Als Kamera nimmt dieses iPhone selbst auf, in seinen eigenen Ordner der Aufnahmen
+// (`AufnahmeAusruestung.ordner()`, Filme in `filme/`, Einträge in `clips.jsonl`); der Film geht nie über die Leitung oder den
+// Server. Als Regie gibt der Dienst für einen Dreh einen Zweig seiner Leitung an die Dreh-Seite (`drehBeginnen`); die Seite
+// „Geräte“ ruht, bis die Dreh-Seite ihn zurückgibt (`drehBeendet`).
 
 /// Die Rolle dieses iPhones auf der Seite „Geräte“.
 enum GeraeteRolle: String, Sendable {
@@ -112,11 +117,17 @@ final class GeraeteDienst {
         case .kamera:
             let leitung = NetzLeitung(rolle: .kamera, eigeneId: id, name: name)
             let art: GeraetArt = UIDevice.current.userInterfaceIdiom == .pad ? .ipad : .iphone
+            let aufnahme = GeraeteDienst.kameraAufnahme()
+            let ablage = aufnahme.ablage
+            let filmOrdner = aufnahme.filmOrdner
             let neu = GeraeteKamera(
-                leitung: leitung, kamera: eigeneKamera,
-                hallo: Hallo(name: name, geraetArt: art, appVersion: AppVersion.text), uhrMs: GeraetWerte.uhrMs)
+                leitung: leitung, kamera: aufnahme.kamera,
+                hallo: Hallo(name: name, geraetArt: art, appVersion: AppVersion.text), uhrMs: GeraetWerte.uhrMs,
+                vorhandeneDateinamen: { GeraeteDienst.dateinamen(in: filmOrdner) },
+                clipSenke: { clip in _ = try? ablage?.clipEintragen(clip) })
             kamera = neu
             await neu.starten()
+            await aufnahme.kamera.vorbereiten()
             kameraAnsicht = await neu.ansicht()
         }
         takt = Task { [weak self] in
@@ -135,6 +146,27 @@ final class GeraeteDienst {
         #else
         return EchteKamera(ordner: ProbeAusruestung.dokumente())
         #endif
+    }
+
+    /// Auftrag E07: die Teile, mit denen das Kamera-iPhone selbst aufnimmt. Die Filme liegen im Ordner der Aufnahmen wie beim
+    /// Dreh mit einem iPhone (`AufnahmeAusruestung.ordner()`); lässt sich die Ablage nicht anlegen, kommen sie in die Dokumente
+    /// (ohne Einträge).
+    private static func kameraAufnahme() -> (kamera: BereiteKamera, ablage: AufnahmeAblage?, filmOrdner: URL) {
+        let ablage = try? AufnahmeAblage(ordner: AufnahmeAusruestung.ordner())
+        let filmOrdner = ablage?.filmOrdner ?? ProbeAusruestung.dokumente()
+        #if targetEnvironment(simulator)
+        let innen = SimulatorKamera(ordner: filmOrdner)
+        let kamera = BereiteKamera(innen: innen, bereitmachen: { _ = try? AudioSitzung.vorbereiten() })
+        #else
+        let innen = EchteKamera(ordner: filmOrdner)
+        let kamera = BereiteKamera(innen: innen, bereitmachen: { try await innen.bereitmachen() })
+        #endif
+        return (kamera, ablage, filmOrdner)
+    }
+
+    /// Die Namen der Filme, die schon auf diesem iPhone liegen (nach einem Neustart zählt die Nummer weiter).
+    nonisolated private static func dateinamen(in ordner: URL) -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: ordner.path)) ?? []
     }
 
     private func tick() async {
@@ -164,6 +196,44 @@ final class GeraeteDienst {
     func koppelnBeenden() async {
         guard let r = regie else { return }
         await r.koppelnAbbrechen()
+        regieAnsicht = await r.ansicht()
+    }
+
+    // MARK: - Dreh mit Kameras (Auftrag E07)
+
+    /// Was die Dreh-Seite für einen Dreh mit den Kameras bekommt: einen eigenen Zweig der Leitung, den Namen dieses iPhones und
+    /// die gemerkten Geräte (Buchstabe, Platz).
+    struct DrehLeitung {
+        let zweig: LeitungsZweig
+        let name: String
+        let gedaechtnis: [Geraet]
+    }
+
+    /// Würde ein Dreh jetzt die Kameras mitnehmen (Kern: `DrehSeite.mitKameras`)? Nur eine Prüfung, ändert nichts.
+    func drehMitKameras() -> Bool {
+        !nurBild && DrehSeite.mitKameras(istRegie: rolle == .regie, gedaechtnis: gedaechtnis())
+    }
+
+    /// Die Kennung dieses iPhones in der Kopplung; im Dreh mit Kameras stehen seine Clips unter ihr (Kern: `AufnahmeDienst`).
+    var kennung: Kennung { KopplungAblauf.geraeteKennung(speicher: speicher) }
+
+    /// Ein Dreh beginnt: Ist dieses iPhone Regie und kennt es eine Kamera (Kern: `DrehSeite.mitKameras`), ruht die Seite „Geräte“
+    /// und die Dreh-Seite bekommt einen Zweig der Leitung. nil = der Dreh läuft mit diesem iPhone allein.
+    func drehBeginnen() async -> DrehLeitung? {
+        guard drehMitKameras() else { return nil }
+        if regie == nil { await starten() }
+        guard let r = regie else { return nil }
+        let zweig = await r.drehBeginnen()
+        regieAnsicht = await r.ansicht()
+        return DrehLeitung(zweig: zweig, name: GeraetWerte.modell(), gedaechtnis: gedaechtnis())
+    }
+
+    /// Der Dreh ist vorbei (die Dreh-Seite hat ihren Zweig abgegeben): Die Seite „Geräte“ läuft wieder, mit den Geräten, wie der
+    /// Dreh sie sich gemerkt hat.
+    func drehBeendet(gedaechtnis neu: [Geraet]) async {
+        guard let r = regie else { return }
+        if !neu.isEmpty { merken(neu) }
+        await r.drehBeendet(gedaechtnis: neu)
         regieAnsicht = await r.ansicht()
     }
 

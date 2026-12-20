@@ -268,7 +268,7 @@ struct Beschriftung: View {
 }
 
 /// Marke: kleine ruhige Kapsel mit einem Wort (z. B. „Neu“).
-struct Marke: View {
+struct KartenMarke: View {
     let text: String
 
     init(_ text: String) {

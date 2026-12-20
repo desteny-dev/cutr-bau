@@ -42,6 +42,13 @@ public struct DrehSeitenStand: Hashable, Sendable {
                   zeitText: a.zeitText, countdownRestMs: a.countdownRestMs, bilanzText: a.bilanzText, hinweis: a.hinweis,
                   textModus: a.textModus)
     }
+
+    /// Auftrag E07: der Stand im Dreh mit Kameras. Der Satz der Kopplung („B nicht erreichbar · nimmt weiter auf“) geht dem der
+    /// Regie vor (Neustart, Speicher).
+    public init(_ k: KopplungsAnsicht) {
+        self.init(k.drehen)
+        if let satz = k.hinweis { hinweis = satz }
+    }
 }
 
 /// Was ein Tipp auf einen Knopf der Dreh-Seite tut.
@@ -175,6 +182,109 @@ public enum DrehSeite {
         return steuerung
     }
 
+    // MARK: Dreh mit Kameras (Auftrag E07)
+
+    /// Ob der Dreh die gekoppelten Kameras mitnimmt: Dieses iPhone ist die Regie der Seite „Geräte“ und kennt mindestens eine
+    /// Kamera (im Gedächtnis, Rolle Kamera). Sonst dreht es allein.
+    public static func mitKameras(istRegie: Bool, gedaechtnis: [Geraet]) -> Bool {
+        istRegie && gedaechtnis.contains { $0.rolle == .kamera }
+    }
+
+    /// `vorbereiten` für die Kameras: Kürzel des Videos und Nummer des Drehs (`L02`); hat das Video kein gültiges Kürzel, heißen
+    /// die Clips nach dem Tag des Drehs (`FreiClipname`), damit auch dann jede Kamera einen eindeutigen Namen bilden kann.
+    public static func vorbereiten(dreh: Dreh, einstellungen: SteuerungsEinstellungen, videoArt: VideoArt,
+                                   zeitzone: TimeZone = Takt.standardZeitzone) -> DrehVorbereiten {
+        if let v = DrehVorbereiten(videoKuerzel: einstellungen.videoKuerzel, drehNummer: dreh.nummer, drehId: dreh.id,
+                                   videoArt: videoArt) {
+            return v
+        }
+        return DrehVorbereiten(freiTag: Kalendertag(zeitpunkt: dreh.start, zeitzone: zeitzone), drehId: dreh.id,
+                               videoArt: videoArt)
+    }
+
+    /// Die Kopplungs-Steuerung für einen neuen Dreh mit den Kameras (Text-Modus wie bei `steuerungAnlegen` für ein iPhone).
+    /// - Parameters:
+    ///   - leitung: der Zweig der Leitung für den Dreh (`GeraeteRegie.drehBeginnen`).
+    ///   - name: Name dieses iPhones in der Geräte-Liste.
+    ///   - gedaechtnis: die gemerkten Geräte (Buchstabe, Platz).
+    public static func steuerungAnlegen(dienst: AufnahmeDienst, dreh: Dreh, plan: Plan, textModus: DrehTextModus,
+                                        drehs: [DrehMitEreignissen], einstellungen: SteuerungsEinstellungen,
+                                        mitKameras leitung: any Leitung, videoArt: VideoArt, name: String,
+                                        gedaechtnis: [Geraet],
+                                        uhrMs: @escaping @Sendable () -> Int = DrehSteuerung.echteUhr,
+                                        bildSenke: KopplungsSteuerung.BildSenke? = nil) async throws -> KopplungsSteuerung {
+        let anderer: DrehTextModus = textModus == .ablesen ? .frei : .ablesen
+        let kopplung = await dienst.neuerDreh(
+            dreh, plan: plan, mitKameras: leitung,
+            vorbereiten: vorbereiten(dreh: dreh, einstellungen: einstellungen, videoArt: videoArt),
+            name: name, gedaechtnis: gedaechtnis, textModus: anderer, bisherigeTakes: bisherigeTakes(drehs, ohne: dreh.id),
+            einstellungen: einstellungen, uhrMs: uhrMs, bildSenke: bildSenke)
+        try await kopplung.steuerung().textModusWechseln(textModus)
+        try await kopplung.starten()
+        return kopplung
+    }
+
+    /// Die Kopplungs-Steuerung des Drehs mit Kameras, der nach App-Ende oder Absturz der Regie weiterläuft (Phase Pause; die
+    /// Kameras melden sich neu und bekommen den Stand).
+    public static func steuerungWiederaufnehmen(dienst: AufnahmeDienst, dreh: Dreh, plan: Plan, drehs: [DrehMitEreignissen],
+                                                einstellungen: SteuerungsEinstellungen, mitKameras leitung: any Leitung,
+                                                videoArt: VideoArt, name: String, gedaechtnis: [Geraet],
+                                                uhrMs: @escaping @Sendable () -> Int = DrehSteuerung.echteUhr,
+                                                bildSenke: KopplungsSteuerung.BildSenke? = nil)
+        async throws -> KopplungsSteuerung {
+        let kopplung = try await dienst.wiederaufnehmen(
+            dreh, plan: plan, mitKameras: leitung,
+            vorbereiten: vorbereiten(dreh: dreh, einstellungen: einstellungen, videoArt: videoArt),
+            name: name, gedaechtnis: gedaechtnis, bisherigeTakes: bisherigeTakes(drehs, ohne: dreh.id),
+            einstellungen: einstellungen, uhrMs: uhrMs, bildSenke: bildSenke)
+        try await kopplung.starten()
+        return kopplung
+    }
+
+    /// Führt einen Befehl an der Kopplungs-Steuerung aus: wie beim iPhone allein, die Kameras folgen (Start, Pause, Ende).
+    public static func ausfuehren(_ befehl: DrehBefehl, an kopplung: KopplungsSteuerung) async throws {
+        switch befehl {
+        case .starten: _ = try await kopplung.teilStarten()
+        case .countdownAbbrechen: await kopplung.countdownAbbrechen()
+        case .pause: _ = try await kopplung.pause()
+        case .nochmal: _ = try await kopplung.nochmal()
+        case .weiter: _ = try await kopplung.weiter()
+        case .neuerDreh, .schliessen, .keiner: break
+        }
+    }
+
+    /// So lange wartet ein neuer Dreh mit Kameras höchstens darauf, dass alle gekoppelten Kameras erreichbar sind.
+    public static let kamerasWartenMs = 5000
+
+    /// Was nach dem Anlegen eines Drehs mit Kameras geschieht (die Seite fragt alle 250 ms): Sind alle Kameras erreichbar,
+    /// startet der Dreh von selbst (`.starten`, wie beim iPhone allein). Fehlt nach `kamerasWartenMs` noch eine, bleibt der
+    /// Dreh bereit (`.keiner`): Die Seite zeigt „B nicht erreichbar“, Start tippt der Nutzer selbst. nil = weiter warten.
+    public static func nachAnlegen(alleErreichbar: Bool, gewartetMs: Int) -> DrehBefehl? {
+        if alleErreichbar { return .starten }
+        return gewartetMs >= kamerasWartenMs ? .keiner : nil
+    }
+
+    /// So lange wartet „Dreh beenden“ mit Kameras höchstens darauf, dass alle `ende` quittiert haben
+    /// (`KopplungsSteuerung.alleBeendet`), bevor die Seite die Leitung abgibt.
+    public static let endeWartenMs = 10_000
+
+    /// „Dreh beenden“ mit Kameras: wie beim iPhone allein, die Kameras bekommen `ende`.
+    public static func beenden(_ kopplung: KopplungsSteuerung) async {
+        await kopplung.countdownAbbrechen()
+        for _ in 0..<3 {
+            let phase = await kopplung.ansicht().drehen.phase
+            guard phase == .aufnahme || phase == .nachlauf || phase == .pause else { break }
+            do { _ = try await kopplung.fertig() } catch { break }
+        }
+        // `ende` an die Kameras geht mit dem nächsten Abgleich (die Regie-Aufnahme ist zu).
+        await kopplung.tick()
+    }
+
+    /// Die Seite der Kamera des Live-Bilds: der Buchstabe, den die Seite antippt, als Kennung des Geräts; nil = keins mit dem Buchstaben.
+    public static func kennung(_ buchstabe: KameraBuchstabe, in ansicht: KopplungsAnsicht) -> Kennung? {
+        ansicht.geraete.first { $0.buchstabe == buchstabe }?.id
+    }
+
     /// Die Steuerung des Drehs, der nach App-Ende oder Absturz weiterläuft (offene Aufnahme wird beendet, Phase Pause).
     public static func steuerungWiederaufnehmen(dienst: AufnahmeDienst, dreh: Dreh, plan: Plan, drehs: [DrehMitEreignissen],
                                                 einstellungen: SteuerungsEinstellungen,
@@ -270,6 +380,17 @@ public enum DrehSeite {
             phase: stand.phase, teilNummer: stand.teilNummer, takeNummer: stand.takeNummer, zeitText: stand.zeitText,
             countdownRestMs: stand.countdownRestMs, satz: stand.satz, saetze: saetze, vonVornMoeglich: false,
             bilanzText: stand.bilanzText, geraete: [geraet], gewaehlt: geraetBuchstabe)
+    }
+
+    /// Alles, was die Aufnahme-Seite mit Kameras zeigt (Auftrag E07): dieselben Regeln wie für ein iPhone allein, die Punkte
+    /// [A][B][C][D] kommen aus der Kopplung (`AufnahmeGeraet(KopplungsGeraet)`, die Regie zuerst).
+    /// - Parameter gewaehlt: der Buchstabe, dessen Bild die Seite zeigt; nil = der, den die Kopplung als gewählt meldet.
+    public static func aufnahmeAnsicht(stand: DrehSeitenStand, geraete: [AufnahmeGeraet], saetze: [String],
+                                       gewaehlt: KameraBuchstabe?) -> AufnahmeAnsicht {
+        AufnahmeAnsicht.bauen(
+            phase: stand.phase, teilNummer: stand.teilNummer, takeNummer: stand.takeNummer, zeitText: stand.zeitText,
+            countdownRestMs: stand.countdownRestMs, satz: stand.satz, saetze: saetze, vonVornMoeglich: false,
+            bilanzText: stand.bilanzText, geraete: geraete, gewaehlt: gewaehlt)
     }
 
     /// Die Sätze des Teils, der dran ist, wenn er als Text gezeigt wird; sonst keine.

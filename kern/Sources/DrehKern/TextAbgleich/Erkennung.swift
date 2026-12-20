@@ -21,9 +21,27 @@ public struct ErkennungsTipp: Hashable, Sendable {
     }
 }
 
+/// Eine gerechnete Auslassung (Konzept DA 2.11): eine Spanne einer Aufnahme in ms im Dreh, die der Rohschnitt überspringt. Der Take
+/// bleibt, wie er ist; nichts wird gespeichert (gespeichert werden nur Auslassungen von Hand und von der KI, `auslassen`).
+public struct GerechneteAuslassung: Hashable, Sendable {
+    public var clip: Int
+    public var vonMs: Int
+    public var bisMs: Int
+    /// Der Take, in dem die Spanne liegt.
+    public var takeId: Kennung
+
+    public init(clip: Int, vonMs: Int, bisMs: Int, takeId: Kennung) {
+        self.clip = clip
+        self.vonMs = vonMs
+        self.bisMs = bisMs
+        self.takeId = takeId
+    }
+}
+
 /// Alles, was die Erkennung danach für eine Aufnahme braucht. Zeiten in ms im Dreh.
 public struct ErkennungsEingang: Hashable, Sendable {
-    /// Die kleinsten Bereiche der Auswahl in Plan-Reihenfolge (`TeilText.teilId` = Kennung des Bereichs; keine Sätze = ohne Text).
+    /// Die Bereiche der Auswahl in Plan-Reihenfolge (`TeilText.teilId` = Kennung des Bereichs; keine Sätze = ohne Text): mit Erkennung
+    /// die kleinsten, ohne Erkennung und bei Frei die Ebene der gewählten Pille (`Erkennung.bereiche(plan:auswahl:abHier:schalter:art:)`).
     public var bereiche: [TeilText]
     public var woerter: [Wort]
     public var aufnahme: BelegungAufnahme
@@ -103,6 +121,70 @@ public enum Erkennung {
         return alle.filter { $0.knoten.contains(auswahl) }.map { $0.text }
     }
 
+    /// Die Bereiche einer Aufnahme nach ihrer Art (Konzept DA 3.7 „Ebene ohne Erkennung“, 2.4 „ungeteilte Takes“, Auftrag DA18).
+    /// Ablesen mit Erkennung: die kleinsten Bereiche (wie oben). Ohne Erkennung und Frei: die Ebene der gewählten Pille.
+    /// Ein Kapitel gewählt gibt einen Bereich je Kapitel (der Take daran ist ungeteilt), eine Szene einen je Szene, ein Abschnitt die
+    /// kleinsten Bereiche; nichts gewählt gibt einen je Szene. `abHier`: auf dieser Ebene von dort bis zum Ende des Videos.
+    /// Sätze ohne Erkennung = was dort gesprochen wird (`PlanRechnung.gesprochenImDreh`); sie sagen nur, ob der Bereich Text hat
+    /// (Take an den Wörtern) oder nicht (Handlung: Take von Grenze zu Grenze). Nummer = Stelle auf dieser Ebene im ganzen Plan (ab 1).
+    public static func bereiche(plan: Plan, auswahl: Kennung?, abHier: Bool, schalter: DrehTextModus?,
+                                art: ErkennungsArt) -> [TeilText] {
+        if art == .ablesen { return bereiche(plan: plan, auswahl: auswahl, abHier: abHier, schalter: schalter) }
+        let ebene = ebeneOhneErkennung(plan: plan, auswahl: auswahl)
+        var alle: [TeilText] = []
+        for kapitel in plan.abschnitte {
+            switch ebene {
+            case .kapitel:
+                let saetze = kapitel.teile.flatMap { PlanRechnung.gesprochenImDreh($0) }
+                alle.append(TeilText(teilId: kapitel.id, nummer: alle.count + 1, saetze: saetze))
+            case .szene:
+                for szene in kapitel.teile {
+                    alle.append(TeilText(teilId: szene.id, nummer: alle.count + 1, saetze: PlanRechnung.gesprochenImDreh(szene),
+                                         festeDauerMs: szene.festeDauerMs))
+                }
+            case .kleinste:
+                for szene in kapitel.teile {
+                    let abschnitte = PlanGliederung.gueltigeAbschnitte(von: szene)
+                    if abschnitte.isEmpty {
+                        alle.append(TeilText(teilId: szene.id, nummer: alle.count + 1, saetze: PlanRechnung.gesprochenImDreh(szene),
+                                             festeDauerMs: szene.festeDauerMs))
+                        continue
+                    }
+                    for (stelle, abschnitt) in abschnitte.enumerated() {
+                        alle.append(TeilText(teilId: abschnitt.id, nummer: alle.count + 1,
+                                             saetze: PlanGliederung.saetze(von: szene, abschnitt: stelle)))
+                    }
+                }
+            }
+        }
+        guard let auswahl else { return alle }
+        guard let erste = alle.firstIndex(where: { $0.teilId == auswahl }) else { return [] }
+        return abHier ? Array(alle[erste...]) : [alle[erste]]
+    }
+
+    /// Ebene der Bereiche ohne Erkennung.
+    enum Ebene { case kapitel, szene, kleinste }
+
+    /// Die Ebene der gewählten Pille: Kapitel, Szene oder Abschnitt (kleinste); nichts gewählt oder unbekannt = Szene.
+    static func ebeneOhneErkennung(plan: Plan, auswahl: Kennung?) -> Ebene {
+        guard let auswahl else { return .szene }
+        for kapitel in plan.abschnitte {
+            if kapitel.id == auswahl { return .kapitel }
+            for szene in kapitel.teile {
+                if szene.id == auswahl { return .szene }
+                if PlanGliederung.gueltigeAbschnitte(von: szene).contains(where: { $0.id == auswahl }) { return .kleinste }
+            }
+        }
+        return .szene
+    }
+
+    /// Wohin „Weiter“ den Zeiger schiebt (Konzept 3.7): zum nächsten Bereich der Auswahl. nil = der Zeiger stand auf dem letzten
+    /// Bereich (oder auf keinem): der Knopf heißt dort „Fertig“ und macht Pause.
+    public static func zielNachWeiter(bereiche: [TeilText], zeiger: Kennung?) -> Kennung? {
+        guard let zeiger, let i = bereiche.firstIndex(where: { $0.teilId == zeiger }), i + 1 < bereiche.count else { return nil }
+        return bereiche[i + 1].teilId
+    }
+
     /// Der Eingang für Aufnahme `clip` (ab 1) aus den Ereignissen eines Drehs: Aufnahme-Grenzen (`TakeAbleitung`), Bereich beim
     /// Start, Erkennung an/aus (`aufnahme_start`), Ablesen/Frei (letztes `text_modus` vor dem Start, sonst `modus`) und die Tipps.
     /// Ohne Aufnahme-Ende endet die Aufnahme nach dem letzten Wort (+ `randMs`) oder am letzten Ereignis. nil, wenn es den Clip nicht gibt.
@@ -110,8 +192,7 @@ public enum Erkennung {
                                modus: DrehTextModus = .ablesen, sprache: String = "en") -> ErkennungsEingang? {
         let gueltig = TakeAbleitung.gueltig(ereignisse)
         guard let c = TakeAbleitung.clips(gueltig).first(where: { $0.nummer == clip }) else { return nil }
-        let starts = gueltig.filter { $0.art == .aufnahmeStart }
-        let start = starts.count >= clip ? starts[clip - 1] : nil
+        let start = startEreignis(gueltig, clip: clip)
         let mitEnde = gueltig.contains { $0.art == .aufnahmeEnde && $0.zeitMs == c.endeMs && $0.zeitMs > c.startMs }
         let imClip = woerter.filter { $0.vonMs >= c.startMs && (!mitEnde || $0.vonMs < c.endeMs) }
         var ende = c.endeMs
@@ -131,6 +212,33 @@ public enum Erkennung {
         return ErkennungsEingang(bereiche: bereiche, woerter: imClip,
                                  aufnahme: BelegungAufnahme(nummer: clip, startMs: c.startMs, endeMs: ende),
                                  tipps: tipps, startBereichId: start?.aufnahmeBereichId, art: art, sprache: sprache)
+    }
+
+    /// Das `aufnahme_start` der Aufnahme `clip` (ab 1) unter den gültigen Ereignissen.
+    static func startEreignis(_ gueltig: [Ereignis], clip: Int) -> Ereignis? {
+        let starts = gueltig.filter { $0.art == .aufnahmeStart }
+        return starts.count >= clip ? starts[clip - 1] : nil
+    }
+
+    /// Wie `eingang(bereiche:…)`, die Bereiche aber aus dem Plan nach der Art der Aufnahme (Auftrag DA18): Auswahl und „Ab hier“ aus
+    /// `aufnahme_start`, Ebene wie in `bereiche(plan:auswahl:abHier:schalter:art:)`. Liegt das Ziel einer Pille außerhalb der Auswahl,
+    /// kommt es dazu (mit Erkennung seine kleinsten Bereiche, in Plan-Reihenfolge; ohne Erkennung der Bereich auf seiner Ebene).
+    public static func eingang(plan: Plan, woerter: [Wort], ereignisse: [Ereignis], clip: Int = 1,
+                               modus: DrehTextModus = .ablesen, sprache: String = "en") -> ErkennungsEingang? {
+        guard var e = eingang(bereiche: [], woerter: woerter, ereignisse: ereignisse, clip: clip, modus: modus,
+                              sprache: sprache) else { return nil }
+        let start = startEreignis(TakeAbleitung.gueltig(ereignisse), clip: clip)
+        let schalter: DrehTextModus = e.art == .frei ? .frei : .ablesen
+        var liste = bereiche(plan: plan, auswahl: e.startBereichId, abHier: start?.aufnahmeAbHier ?? false,
+                             schalter: schalter, art: e.art)
+        for t in e.tipps {
+            guard let ziel = t.grenze.zielBereichId, !liste.contains(where: { $0.teilId == ziel }) else { continue }
+            let dazu = bereiche(plan: plan, auswahl: ziel, abHier: false, schalter: schalter, art: e.art)
+            for d in dazu where !liste.contains(where: { $0.teilId == d.teilId }) { liste.append(d) }
+        }
+        if e.art == .ablesen { liste.sort { $0.nummer < $1.nummer } }
+        e.bereiche = liste
+        return e
     }
 
     // MARK: - Erkennen
@@ -557,28 +665,71 @@ public enum Erkennung {
         return ergebnis
     }
 
-    /// Takes nur aus den Tipps: je Stück zwischen zwei Grenzen ein Take am Bereich unter dem Zeiger, vom ersten Wort − Rand bis zum
-    /// letzten Wort + Rand (nicht über die Grenzen). Ohne Wort kein Take, außer bei einem Bereich ohne Text: dann von Grenze zu Grenze.
+    /// Takes nur aus den Tipps: je Stück zwischen zwei Grenzen ein Take am Bereich unter dem Zeiger. Geschnitten wird wie bei der
+    /// Erkennung (Konzept 3.7 „Wo genau geschnitten wird“, Auftrag DA18): am ersten Wort − Rand und letzten Wort + Rand, nicht am Tipp;
+    /// liegen die Wörter zweier Takes zu dicht, in der Mitte der Pause (`grenzenSetzen`). Ohne Wort kein Take, außer bei einem Bereich
+    /// ohne Text: dann von Grenze zu Grenze; daran endet auch der Nachbar-Take.
     static func ausTipps(_ e: ErkennungsEingang, woerter: [Wort], nochmalSchneidet: Bool) -> [Stueck] {
         let ohneText = Set(e.bereiche.filter { !$0.hatText }.map { $0.teilId })
         let alleOhneText = e.bereiche.allSatisfy { !$0.hatText }
-        var ergebnis: [Stueck] = []
+        var anWoertern: [Stueck] = []
+        var vonGrenzeZuGrenze: [Stueck] = []
         for z in zeigerStuecke(e, nochmalSchneidet: nochmalSchneidet) {
             guard let id = z.bereichId else { continue }
             let darin = woerter.filter { $0.vonMs >= z.vonMs && $0.vonMs < z.bisMs }
-            var von = z.vonMs
-            var bis = z.bisMs
+            let take = ErkannterTake(bereichId: id, vonMs: z.vonMs, bisMs: z.bisMs, saetze: [], herkunft: .knopf)
             if ohneText.contains(id) || (alleOhneText && e.art == .ablesen) {
-                // von Grenze zu Grenze
+                guard z.bisMs > z.vonMs else { continue }
+                vonGrenzeZuGrenze.append(Stueck(inhalt: .take(take), ersteMs: z.vonMs, letzteMs: z.bisMs, vonMs: z.vonMs,
+                                                bisMs: z.bisMs, fest: true))
             } else if let erste = darin.first, let letzte = darin.map({ $0.bisMs }).max() {
-                von = max(z.vonMs, erste.vonMs - randMs)
-                bis = min(z.bisMs, letzte + randMs)
-            } else {
-                continue
+                anWoertern.append(Stueck(inhalt: .take(take), ersteMs: erste.vonMs, letzteMs: letzte, vonMs: erste.vonMs,
+                                         bisMs: letzte))
             }
+        }
+        anWoertern.sort { $0.ersteMs < $1.ersteMs }
+        grenzenSetzen(&anWoertern, aufnahme: e.aufnahme)
+        for i in anWoertern.indices {
+            for f in vonGrenzeZuGrenze {
+                if f.bisMs <= anWoertern[i].ersteMs { anWoertern[i].vonMs = max(anWoertern[i].vonMs, f.bisMs) }
+                if f.vonMs >= anWoertern[i].letzteMs { anWoertern[i].bisMs = min(anWoertern[i].bisMs, f.vonMs) }
+            }
+        }
+        return (anWoertern + vonGrenzeZuGrenze).filter { $0.bisMs > $0.vonMs }
+    }
+
+    // MARK: - Frei: „Nochmal“ lässt das letzte Stück aus
+
+    /// Frei (Konzept 3.7, 2.11, Auftrag DA18): Je „Nochmal“ fällt das letzte Stück davor aus dem Rohschnitt, der Take läuft weiter.
+    /// Das Stück reicht vom letzten Wort vor dem Tipp zurück bis zur letzten Sprechpause (Lücke ab `Sprechauswertung.schwelleFreiMs`,
+    /// dieselbe Schwelle, ab der Stille beim freien Sprechen herausfällt), höchstens bis zur Grenze davor (einem früheren Tipp).
+    /// Spanne: letztes Wort davor + Rand (sonst Anfang des Takes) bis erstes Wort nach dem Tipp − Rand (auch über ein weiteres
+    /// „Nochmal“ hinweg, bis zum nächsten „Weiter“ oder zur Pille; sonst Ende des Takes), im Take.
+    /// Ohne Wort seit der Grenze davor nichts. Gerechnet, nicht gespeichert; der Rohschnitt wendet sie an (DA20). Nur bei Frei.
+    public static func nochmalAuslassungen(_ e: ErkennungsEingang, takes: [ErkannterTake]) -> [GerechneteAuslassung] {
+        guard e.art == .frei else { return [] }
+        let woerter = e.woerter
+            .filter { $0.vonMs >= e.aufnahme.startMs && $0.vonMs < e.aufnahme.endeMs }
+            .sorted { $0.vonMs < $1.vonMs }
+        let imClip = e.tipps.filter { $0.zeitMs > e.aufnahme.startMs && $0.zeitMs < e.aufnahme.endeMs }
+        let tipps = imClip.map { $0.zeitMs }.sorted()
+        // Nach vorn zählt nur ein Tipp, der den Bereich wechselt: nach „Nochmal, Nochmal“ beginnt der neue Anlauf am ersten Wort danach.
+        let wechsel = imClip.filter { $0.grenze.tipp != .nochmal }.map { $0.zeitMs }.sorted()
+        var ergebnis: [GerechneteAuslassung] = []
+        for t in e.tipps where t.grenze.tipp == .nochmal {
+            let grenzeDavor = tipps.last { $0 < t.zeitMs } ?? e.aufnahme.startMs
+            let grenzeDanach = wechsel.first { $0 > t.zeitMs } ?? e.aufnahme.endeMs
+            let davor = woerter.filter { $0.vonMs >= grenzeDavor && $0.vonMs < t.zeitMs }
+            guard var erste = davor.indices.last else { continue }
+            while erste > 0 && davor[erste].vonMs - davor[erste - 1].bisMs < Sprechauswertung.schwelleFreiMs { erste -= 1 }
+            guard let take = takes.first(where: { $0.vonMs <= davor[erste].vonMs && davor[erste].vonMs < $0.bisMs }) else { continue }
+            let nach = woerter.first { $0.vonMs >= t.zeitMs && $0.vonMs < grenzeDanach }
+            var von = erste > 0 ? davor[erste - 1].bisMs + randMs : take.vonMs
+            var bis = nach.map { $0.vonMs - randMs } ?? take.bisMs
+            von = max(von, take.vonMs)
+            bis = min(bis, take.bisMs)
             guard bis > von else { continue }
-            let take = ErkannterTake(bereichId: id, vonMs: von, bisMs: bis, saetze: [], herkunft: .knopf)
-            ergebnis.append(Stueck(inhalt: .take(take), ersteMs: von, letzteMs: bis, vonMs: von, bisMs: bis, fest: true))
+            ergebnis.append(GerechneteAuslassung(clip: e.aufnahme.nummer, vonMs: von, bisMs: bis, takeId: take.takeId))
         }
         return ergebnis
     }

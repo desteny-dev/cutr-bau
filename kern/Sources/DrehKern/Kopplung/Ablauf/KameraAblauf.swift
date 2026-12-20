@@ -91,6 +91,9 @@ public struct KameraAblauf: Sendable {
     public private(set) var naechsteClipNummer: Int
     /// Noch nicht quittierte Ereignisse und Clips, in Reihenfolge.
     public private(set) var ausgang: [Nachricht] = []
+    /// Alle Clips, die diese Kamera fertig aufgenommen hat (seit dem Start des Ablaufs), in Reihenfolge (Auftrag E07:
+    /// die App trägt jeden in die eigene Ablage ein; der Film bleibt auf diesem Gerät).
+    public private(set) var fertigeClips: [Clip] = []
     public private(set) var jetztMs = 0
     /// Uhrzeit des ersten Bilds der laufenden Aufnahme.
     var startUhrzeit: Zeitpunkt?
@@ -234,6 +237,11 @@ public struct KameraAblauf: Sendable {
         let neuer = n.nr > letzteZustandNr
         switch b {
         case .vorbereiten(let v):
+            // Ein neuer Dreh (Auftrag E07): die Nummern zählen wieder ab 1, ein `ende` des alten Drehs gilt nicht mehr.
+            if let alt = vorbereiten, alt.drehId != v.drehId {
+                beendet = false
+                naechsteClipNummer = 1
+            }
             vorbereiten = v
         case .start, .fortsetzen:
             guard vorbereiten != nil else {
@@ -297,6 +305,7 @@ public struct KameraAblauf: Sendable {
                 if let v = vorbereiten {
                     let clip = Clip(id: clipId, drehId: v.drehId, geraetId: eigeneId, dateiname: dateiname,
                                     start: startUhrzeit ?? Zeitpunkt(millisekunden: 0), dauerMs: dauerMs)
+                    fertigeClips.append(clip)
                     inAusgang(.clip(clip))
                 }
             case .startet, .aus:

@@ -271,6 +271,15 @@ public struct RegieAblauf: Sendable {
     public init(eigeneId: Kennung, name: String, drehId: Kennung, kennungen: KennungQuelle = .zufall, gedaechtnis: [Geraet],
                 bekannteKameras: [Kennung], jetztMs: Int) {
         self.init(eigeneId: eigeneId, name: name, drehId: drehId, kennungen: kennungen, gedaechtnis: gedaechtnis)
+        bekannteDazu(bekannteKameras, jetztMs: jetztMs)
+    }
+
+    /// Auftrag E07: Kameras, die schon gekoppelt sind und die das Gedächtnis kennt, kommen mit ihrem Buchstaben in die Liste und
+    /// gelten als nicht erreichbar, bis eine Nachricht von ihnen kommt (wie bei `init(…bekannteKameras:jetztMs:)`). So findet ein
+    /// neuer Dreh die Kameras, die schon bei der Seite „Geräte“ verbunden waren: Ihre nächste Nachricht macht sie wieder da, an
+    /// den Uhr-Fragen erkennen sie den neuen Ablauf und sagen `hallo` neu (dann bekommen sie `vorbereiten` und den Dreh-Befehl).
+    /// Geräte, die schon in der Liste stehen, bleiben, wie sie sind.
+    public mutating func bekannteDazu(_ bekannteKameras: [Kennung], jetztMs: Int) {
         self.jetztMs = jetztMs
         for id in bekannteKameras where id != eigeneId && index(id) == nil {
             guard let bekannt = gedaechtnis.first(where: { $0.id == id }), bekannt.rolle == .kamera,
@@ -383,8 +392,13 @@ public struct RegieAblauf: Sendable {
     /// Zeile für ein nicht erreichbares Gerät, sonst nil: „C nicht erreichbar · nimmt weiter auf“.
     public func anzeige(_ id: Kennung) -> String? {
         guard let k = kamera(id), !k.da else { return nil }
-        let text = k.buchstabe.rawValue + " nicht erreichbar"
-        return k.zustand?.nimmtAuf == true ? text + " · nimmt weiter auf" : text
+        return Self.wegText(k.buchstabe, nimmtAuf: k.zustand?.nimmtAuf == true)
+    }
+
+    /// Der Satz zu einer Kamera, die nicht erreichbar ist: „B nicht erreichbar“, nahm sie zuletzt auf, mit „· nimmt weiter auf“.
+    public static func wegText(_ buchstabe: KameraBuchstabe, nimmtAuf: Bool) -> String {
+        let text = buchstabe.rawValue + " nicht erreichbar"
+        return nimmtAuf ? text + " · nimmt weiter auf" : text
     }
 
     /// „Vorschau von B: 14 von 20 Stücken“ oder „Vorschau von B vollständig“; nil, solange kein Clip da ist.
@@ -408,6 +422,14 @@ public struct RegieAblauf: Sendable {
         for k in kameras { verlaeufe[k.id] = k.verlauf }
         // Vor dem Start gibt es keine Clips; der Nullpunkt ist dann nur ein Platzhalter.
         return DrehUhren(regieNullMs: regieNullMs ?? jetztMs, regieId: eigeneId, verlaeufe: verlaeufe)
+    }
+
+    /// Auftrag E07: Der Dreh ist zu Ende, und keine Kamera nimmt mehr auf: Jede hat `ende` quittiert. Eine Kamera, die sich in
+    /// diesem Dreh nie gemeldet hat (aus dem Gedächtnis, nicht erreichbar, nie ein `hallo`), hat nichts begonnen und zählt als
+    /// beendet. Nach einem Neustart der Regie gelten die Kameras als da: Sie zählen erst, wenn sie `ende` quittiert haben.
+    public var alleBeendet: Bool {
+        guard zustandBefehl == .ende else { return false }
+        return kameras.allSatisfy { k in k.endeQuittiert || (!k.da && k.halloNr == Int.min) }
     }
 
     /// Clips der Kameras mit `start_dreh_ms` nach dem jetzigen Uhr-Stand.

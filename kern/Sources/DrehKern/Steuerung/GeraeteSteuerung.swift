@@ -17,6 +17,11 @@ import Foundation
 //
 // Zeit: `uhrMs` ist die gleichmäßige Uhr des Geräts. Wer die Steuerung bedient (die Seite, ein Test), ruft `tick()` regelmäßig
 // (etwa alle 250 ms); es gibt keine eigene Zeitschleife.
+//
+// Dreh mit den Kameras (Auftrag E07): Auch die Regie hört ihre Leitung über einen `LeitungsVerteiler`. `drehBeginnen` gibt der
+// `KopplungsSteuerung` des Drehs einen eigenen Zweig; solange der Dreh läuft, ruht der Ablauf der Seite „Geräte“ (er sendet nichts,
+// sonst hörten die Kameras zwei Regie-Abläufe zugleich). `drehBeendet` stellt ihn mit dem neuen Gedächtnis frisch auf: Die Kameras
+// erkennen den neuen Ablauf an den Uhr-Fragen und melden sich neu, der Buchstabe bleibt.
 
 /// Die Seite „Geräte“ auf der Regie. Siehe Kopf der Datei.
 public actor GeraeteRegie {
@@ -27,6 +32,8 @@ public actor GeraeteRegie {
     public typealias Merken = @Sendable ([Geraet]) async -> Void
 
     private let leitung: any Leitung
+    private let verteiler: LeitungsVerteiler
+    private let zweig: LeitungsZweig
     private let name: String
     private let uhrMs: @Sendable () -> Int
     private let leitungsUhrMs: @Sendable () -> Int
@@ -48,9 +55,11 @@ public actor GeraeteRegie {
     private var gemerkt: [Geraet] = []
     private var meldungsAufgabe: Task<Void, Never>?
     private var verarbeitet = 0
+    /// Ein Dreh läuft (`drehBeginnen`): Der Ablauf dieser Seite sendet nichts und hört nichts.
+    private var ruht = false
 
     /// - Parameters:
-    ///   - leitung: die Leitung dieses Geräts (Rolle Regie).
+    ///   - leitung: die Leitung dieses Geräts (Rolle Regie). Die Regie nimmt ihre Meldungen ab (über einen Verteiler).
     ///   - name: Name dieses iPhones („iPhone 16 Pro“).
     ///   - gedaechtnis: die gemerkten Geräte (aus `Merken`, nach einem Neustart der App).
     ///   - uhrMs: gleichmäßige Uhr des Geräts in ms.
@@ -61,6 +70,9 @@ public actor GeraeteRegie {
                 leitungsUhrMs: @escaping @Sendable () -> Int = DrehSteuerung.echteUhr,
                 eigenerZustand: @escaping @Sendable () async -> GeraetZustand? = { nil }, merken: Merken? = nil) {
         self.leitung = leitung
+        let verteiler = LeitungsVerteiler(leitung)
+        self.verteiler = verteiler
+        self.zweig = verteiler.zweig()
         self.name = name
         self.uhrMs = uhrMs
         self.leitungsUhrMs = leitungsUhrMs
@@ -79,14 +91,8 @@ public actor GeraeteRegie {
     /// sofort in der Liste (getrennt, bis sie sich melden).
     public func starten() async throws {
         guard meldungsAufgabe == nil else { return }
-        let gekoppelt = await leitung.gekoppelte()
-        for g in gekoppelt { gegenstellen[g.id] = g }
-        let bekannt = gedaechtnis.filter { geraet in gekoppelt.contains { $0.id == geraet.id } }.map { $0.id }
-        ablauf = RegieAblauf(eigeneId: leitung.eigeneId, name: name, drehId: GeraeteRegie.drehId, kennungen: kennungen,
-                             gedaechtnis: gedaechtnis, bekannteKameras: bekannt, jetztMs: uhrMs())
-        wegGewesen = Set(ablauf.kameraIds)
-        gemerkt = ablauf.gemerkteGeraete
-        let strom = leitung.meldungen
+        await ablaufNeu()
+        let strom = zweig.meldungen
         meldungsAufgabe = Task { [weak self] in
             for await meldung in strom {
                 guard let regie = self else { return }
@@ -97,6 +103,28 @@ public actor GeraeteRegie {
         try await leitung.anzeigen(name: name)
         await eingeben(.zeit)
     }
+
+    /// Auftrag E07: Ein Dreh mit den Kameras beginnt. Der Ablauf dieser Seite ruht (sendet nichts, bis `drehBeendet`); die
+    /// `KopplungsSteuerung` des Drehs bekommt einen eigenen Zweig der Leitung (Meldungen ab jetzt). Am Ende hängt sie ihn ab
+    /// (`KopplungsSteuerung.abgeben`); die Leitung bleibt offen.
+    public func drehBeginnen() -> LeitungsZweig {
+        ruht = true
+        code = nil
+        return verteiler.zweig()
+    }
+
+    /// Auftrag E07: Der Dreh ist vorbei. Der Ablauf dieser Seite beginnt neu, mit dem Gedächtnis nach dem Dreh
+    /// (`RegieAblauf.gemerkteGeraete` der Kopplungs-Steuerung): Die Kameras stehen mit ihrem Buchstaben in der Liste und melden
+    /// sich mit ihrer nächsten Nachricht wieder.
+    public func drehBeendet(gedaechtnis neu: [Geraet]) async {
+        if !neu.isEmpty { gedaechtnis = neu }
+        await ablaufNeu()
+        ruht = false
+        await eingeben(.zeit)
+    }
+
+    /// Läuft gerade ein Dreh (der Ablauf dieser Seite ruht)?
+    public func drehLaeuft() -> Bool { ruht }
 
     /// Zeigt einen neuen Code (der alte gilt nicht mehr).
     public func koppelnBeginnen() async {
@@ -120,6 +148,7 @@ public actor GeraeteRegie {
     public func tick() async {
         eigenerZustand = await eigenerZustandLesen()
         if let c = code, leitungsUhrMs() >= c.gueltigBisMs { code = nil }
+        guard !ruht else { return }
         await eingeben(.zeit)
     }
 
@@ -127,6 +156,7 @@ public actor GeraeteRegie {
     public func schliessen() async {
         meldungsAufgabe?.cancel()
         meldungsAufgabe = nil
+        zweig.abhaengen()
         await leitung.stoppen()
     }
 
@@ -143,12 +173,42 @@ public actor GeraeteRegie {
     /// Wie viele Meldungen der Leitung schon bearbeitet sind (für Tests, die auf Ruhe warten).
     func verarbeiteteMeldungen() -> Int { verarbeitet }
 
+    /// Alles verarbeitet, was der eigene Zweig bekam (für Tests, die auf Ruhe warten).
+    func allesVerarbeitet() -> Bool { zweig.zugestellt() == verarbeitet }
+
+    /// Wie viele Meldungen der Leitung der Verteiler schon weitergab (für Tests, die auf Ruhe warten).
+    nonisolated func verteilteMeldungen() -> Int { verteiler.verteilt() }
+
     /// Nichts mehr zu senden (für Tests, die auf Ruhe warten).
     func sendetNichts() async -> Bool { await sendeweg.ruhig() }
 
     // MARK: - Innen
 
+    /// Der Ablauf der Seite frisch: die gekoppelten Kameras, die das Gedächtnis kennt, mit ihrem Buchstaben (getrennt, bis sie
+    /// sich melden).
+    private func ablaufNeu() async {
+        let gekoppelt = await leitung.gekoppelte()
+        for g in gekoppelt { gegenstellen[g.id] = g }
+        let bekannt = gedaechtnis.filter { geraet in gekoppelt.contains { $0.id == geraet.id } }.map { $0.id }
+        ablauf = RegieAblauf(eigeneId: leitung.eigeneId, name: name, drehId: GeraeteRegie.drehId, kennungen: kennungen,
+                             gedaechtnis: gedaechtnis, bekannteKameras: bekannt, jetztMs: uhrMs())
+        wegGewesen = Set(ablauf.kameraIds)
+        wiederDaSeit = [:]
+        gemerkt = ablauf.gemerkteGeraete
+    }
+
     private func behandeln(_ meldung: LeitungsMeldung) async {
+        if ruht {
+            // Während des Drehs hört die `KopplungsSteuerung` (eigener Zweig); hier nur die Gegenstellen auffrischen.
+            switch meldung {
+            case .verbunden(let g, _, _, _), .nachricht(let g, _, _), .abriss(let g, _, _), .gekoppelt(let g):
+                gegenstellen[g.id] = g
+            case .gefunden, .verschwunden, .koppelnAbgelehnt, .regieGesperrt, .vergessen, .fehler:
+                break
+            }
+            verarbeitet += 1
+            return
+        }
         switch meldung {
         case .verbunden(let g, _, _, _):
             gegenstellen[g.id] = g
@@ -217,6 +277,10 @@ public actor GeraeteKamera {
     private let hallo: Hallo
     private let uhrMs: @Sendable () -> Int
     private let zeitpunkt: @Sendable () -> Zeitpunkt
+    private let vorhandeneDateinamen: @Sendable () async -> [String]
+    private let senke: KameraSteuerung.Senke?
+    private let liveSenke: KameraSteuerung.LiveSenke?
+    private let clipSenke: KameraSteuerung.ClipSenke?
 
     private var steuerung: KameraSteuerung?
     private var steuerungsZweig: LeitungsZweig?
@@ -243,9 +307,15 @@ public actor GeraeteKamera {
     ///   - leitung: die Leitung dieses Geräts (Rolle Kamera). Die Kamera nimmt ihre Meldungen ab (über einen Verteiler).
     ///   - kamera: die Kamera dieses iPhones (für Akku, Speicher und die Aufnahme-Befehle der Regie).
     ///   - hallo: wer dieses Gerät ist (Name, Art, Version).
+    ///   - vorhandeneDateinamen: die Namen der Filme, die schon auf diesem Gerät liegen (Auftrag E07: nach einem Neustart der
+    ///     App zählt die Nummer weiter, statt einen Film zu überschreiben). Wird gefragt, wenn die Steuerung entsteht.
+    ///   - senke, liveSenke, clipSenke: wie bei der `KameraSteuerung` (Ereignisse, Stufe des Live-Bilds, fertige Clips).
     public init(leitung: any Leitung, kamera: any Kamera, hallo: Hallo,
                 uhrMs: @escaping @Sendable () -> Int = DrehSteuerung.echteUhr,
-                zeitpunkt: @escaping @Sendable () -> Zeitpunkt = { Zeitpunkt(Date()) }) {
+                zeitpunkt: @escaping @Sendable () -> Zeitpunkt = { Zeitpunkt(Date()) },
+                vorhandeneDateinamen: @escaping @Sendable () async -> [String] = { [] },
+                senke: KameraSteuerung.Senke? = nil, liveSenke: KameraSteuerung.LiveSenke? = nil,
+                clipSenke: KameraSteuerung.ClipSenke? = nil) {
         self.leitung = leitung
         let verteiler = LeitungsVerteiler(leitung)
         self.verteiler = verteiler
@@ -254,6 +324,10 @@ public actor GeraeteKamera {
         self.hallo = hallo
         self.uhrMs = uhrMs
         self.zeitpunkt = zeitpunkt
+        self.vorhandeneDateinamen = vorhandeneDateinamen
+        self.senke = senke
+        self.liveSenke = liveSenke
+        self.clipSenke = clipSenke
     }
 
     // MARK: - Bedienen
@@ -366,7 +440,9 @@ public actor GeraeteKamera {
         if let s = steuerung, regieDerSteuerung == ziel.id { return s }
         steuerungsZweig?.abhaengen()
         let z = verteiler.zweig()
-        let s = KameraSteuerung(leitung: z, kamera: kamera, regie: ziel, hallo: hallo, uhrMs: uhrMs, zeitpunkt: zeitpunkt)
+        let namen = await vorhandeneDateinamen()
+        let s = KameraSteuerung(leitung: z, kamera: kamera, regie: ziel, hallo: hallo, vorhandeneDateinamen: namen,
+                                uhrMs: uhrMs, zeitpunkt: zeitpunkt, senke: senke, liveSenke: liveSenke, clipSenke: clipSenke)
         steuerungsZweig = z
         steuerung = s
         regieDerSteuerung = ziel.id

@@ -22,6 +22,14 @@ extension PlanRechnung {
         wirdGesprochen(art: teil.art, text: teil.text)
     }
 
+    /// Was in diesem Teil im Dreh gesprochen wird, wenn keine Erkennung zuhört (Auftrag DA18, Konzept 3.7, 3.8): sein Text, wenn er
+    /// gesprochen wird (M8); bei Sprechen ohne Text die Stichworte (frei gesprochen); sonst nichts (Handlung, B-Roll, Bildschirm).
+    /// Nicht leer = die Takes werden an den Wörtern geschnitten, leer = von Grenze zu Grenze. Die Plan-Dauer fragt weiter M8.
+    public static func gesprochenImDreh(_ teil: Teil) -> [String] {
+        if wirdGesprochen(teil) { return teil.text }
+        return teil.art == .sprechen ? teil.stichworte : []
+    }
+
     // MARK: M9 – so wird der Teil gerade gezeigt
 
     /// So wird ein Teil im Dreh gerade gezeigt (vorläufiger Beschluss M9, 10.12.):

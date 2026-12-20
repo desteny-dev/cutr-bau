@@ -22,6 +22,10 @@ import Foundation
 // unberührt über den Sendeweg.
 //
 // Neustart der App mitten im Dreh: `wiederaufnehmen` (stellt `DrehAblauf` und `RegieAblauf` aus dem Protokoll her).
+//
+// Auftrag E07 (Dreh mit den gekoppelten iPhones der Seite „Geräte“): Die Leitung ist dann ein Zweig der Leitung der
+// `GeraeteRegie` (`GeraeteRegie.drehBeginnen`). Beim Start kommen die schon gekoppelten Kameras aus dem Gedächtnis gleich in die
+// Liste (`RegieAblauf.bekannteDazu`); am Ende gibt `abgeben` den Zweig zurück, ohne die Leitung zu schließen.
 
 /// Die eigene Kamera der Regie, so verpackt, dass die Steuerung erfährt, wann sie startete und stoppte. Die innere
 /// `DrehSteuerung` ruft diese Hülle wie eine Kamera; die Hülle merkt sich nur (`EigeneKameraMerker`).
@@ -178,14 +182,15 @@ public actor KopplungsSteuerung {
                            transkriptSenke: DrehSteuerung.TranskriptSenke? = nil) -> KopplungsSteuerung {
         let merker = EigeneKameraMerker(kennungen: kennungen)
         let huelle = EigeneKameraHuelle(kamera: kamera, uhrMs: uhrMs, merker: merker)
+        let eigene = mitBuchstabe(einstellungen, eigeneId: leitung.eigeneId, name: name, gedaechtnis: gedaechtnis)
         let inner = DrehSteuerung.neu(dreh: dreh, plan: plan, geraetId: leitung.eigeneId, kamera: huelle, zuhoerer: zuhoerer,
-                                      textModus: textModus, bisherigeTakes: bisherigeTakes, einstellungen: einstellungen,
+                                      textModus: textModus, bisherigeTakes: bisherigeTakes, einstellungen: eigene,
                                       uhrMs: uhrMs, senke: senke, transkriptSenke: transkriptSenke)
         var regie = RegieAblauf(eigeneId: leitung.eigeneId, name: name, drehId: vorbereiten.drehId, kennungen: kennungen,
                                 gedaechtnis: gedaechtnis)
         regie.ersteKameraLive = true
         return KopplungsSteuerung(inner: inner, regie: regie, leitung: leitung, kamera: kamera, merker: merker, uhrMs: uhrMs,
-                                  einstellungen: einstellungen, name: name, vorbereiten: vorbereiten, senke: senke,
+                                  einstellungen: eigene, name: name, vorbereiten: vorbereiten, senke: senke,
                                   clipSenke: clipSenke, bildSenke: bildSenke, letzterBefehl: nil, neuGestartet: false,
                                   eigeneClips: [])
     }
@@ -216,9 +221,10 @@ public actor KopplungsSteuerung {
         async -> (steuerung: KopplungsSteuerung, neueEreignisse: [Ereignis]) {
         let merker = EigeneKameraMerker(kennungen: kennungen)
         let huelle = EigeneKameraHuelle(kamera: kamera, uhrMs: uhrMs, merker: merker)
+        let eigene = mitBuchstabe(einstellungen, eigeneId: leitung.eigeneId, name: name, gedaechtnis: gedaechtnis)
         let (inner, neueEreignisse) = DrehSteuerung.wiederaufnehmen(
             dreh: dreh, plan: plan, geraetId: leitung.eigeneId, ereignisse: ereignisse, kamera: huelle, zuhoerer: zuhoerer,
-            textModus: textModus, bisherigeTakes: bisherigeTakes, einstellungen: einstellungen, uhrMs: uhrMs, senke: senke,
+            textModus: textModus, bisherigeTakes: bisherigeTakes, einstellungen: eigene, uhrMs: uhrMs, senke: senke,
             transkripte: transkripte, transkriptSenke: transkriptSenke)
         // Den Stand nach dem Herstellen gibt der Dreh-Ablauf vor (er hat eine offene Aufnahme beendet); die Regel, welcher
         // Befehl zu welchem Stand gehört, steht im `RegieAblauf`.
@@ -235,10 +241,20 @@ public actor KopplungsSteuerung {
             await inner.nullUhrSetzen(null)
         }
         let steuerung = KopplungsSteuerung(inner: inner, regie: regie, leitung: leitung, kamera: kamera, merker: merker,
-                                           uhrMs: uhrMs, einstellungen: einstellungen, name: name, vorbereiten: vorbereiten,
+                                           uhrMs: uhrMs, einstellungen: eigene, name: name, vorbereiten: vorbereiten,
                                            senke: senke, clipSenke: clipSenke, bildSenke: bildSenke,
                                            letzterBefehl: befehl, neuGestartet: true, eigeneClips: eigeneClips)
         return (steuerung, neueEreignisse)
+    }
+
+    /// Die Einstellungen mit dem Buchstaben, den die Regie in der Geräte-Liste hat (Auftrag E07: D, wenn das Gedächtnis nichts
+    /// anderes sagt): Der Name der Clips der eigenen Kamera trägt ihn, wie die Clips der Kameras ihren.
+    static func mitBuchstabe(_ einstellungen: SteuerungsEinstellungen, eigeneId: Kennung, name: String,
+                             gedaechtnis: [Geraet]) -> SteuerungsEinstellungen {
+        let liste = RegieAblauf(eigeneId: eigeneId, name: name, drehId: eigeneId, kennungen: .zufall, gedaechtnis: gedaechtnis).liste
+        var neu = einstellungen
+        if let regie = liste.first(where: { $0.id == eigeneId }) { neu.geraet = regie.buchstabe }
+        return neu
     }
 
     // MARK: - Starten
@@ -255,6 +271,11 @@ public actor KopplungsSteuerung {
                 await steuerung.behandeln(meldung)
             }
         }
+        // Auftrag E07: Die schon gekoppelten Kameras, die das Gedächtnis kennt, stehen gleich in der Liste (nicht erreichbar,
+        // bis sie sich melden); ohne das hörte die Regie ihre Nachrichten nicht, und sie erführen nie vom neuen Dreh.
+        let gekoppelt = await leitung.gekoppelte()
+        for g in gekoppelt where gegenstellen[g.id] == nil { gegenstellen[g.id] = g }
+        regie.bekannteDazu(gekoppelt.map(\.id), jetztMs: uhrMs())
         if !neuGestartet {
             await regieEingeben(.bedienung(.bereitOeffnen(vorbereiten)))
         }
@@ -266,6 +287,15 @@ public actor KopplungsSteuerung {
         meldungsAufgabe = nil
         await inner.schliessen()
         await leitung.stoppen()
+    }
+
+    /// Auftrag E07: Der Dreh ist vorbei, die Leitung bleibt offen (sie gehört der `GeraeteRegie`): hört auf zuzuhören, schließt
+    /// die innere Steuerung und hängt den eigenen Zweig ab. Vorher `DrehSeite.beenden` (die Kameras bekommen `ende`).
+    public func abgeben() async {
+        meldungsAufgabe?.cancel()
+        meldungsAufgabe = nil
+        await inner.schliessen()
+        (leitung as? LeitungsZweig)?.abhaengen()
     }
 
     // MARK: - Lesen
@@ -302,6 +332,10 @@ public actor KopplungsSteuerung {
 
     /// Der Stand des `RegieAblauf` zum Nachsehen (Geräte, Uhren, Protokoll).
     public func regieStand() -> RegieAblauf { regie }
+
+    /// Auftrag E07: Nach „Dreh beenden“ haben alle Kameras `ende` quittiert (`RegieAblauf.alleBeendet`). Erst dann gibt die Seite
+    /// die Leitung ab (`abgeben`); bis dahin tickt sie weiter, damit `ende` auch eine Kamera erreicht, die gerade weg war.
+    public func alleBeendet() -> Bool { regie.alleBeendet }
 
     /// „Bereit“: reicht alles für diesen Dreh (Geräte da, Speicher, Akku)? Der Zustand der eigenen Kamera kommt dazu.
     public func bereit(geplanteDauerMs: Int, videoArt: VideoArt) async -> BereitUrteil {
@@ -364,7 +398,9 @@ public actor KopplungsSteuerung {
         }
         let neu = try await inner.teilStarten()
         hinweisText = nil
-        if stand.zustand == .bereit {
+        // Nach einem abgebrochenen Countdown ist der Dreh noch „bereit“, die Kameras haben aber `start` schon bekommen (und
+        // `pause` danach): Sie machen mit `fortsetzen` weiter, der Nullpunkt bleibt (Auftrag E07).
+        if ersterStart {
             await regieEingeben(.bedienung(.drehenStarten(countdownMs: countdown)), jetztMs: jetzt)
             letzterBefehl = .start
         } else {
@@ -374,6 +410,17 @@ public actor KopplungsSteuerung {
         countdownEndeMs = countdown > 0 ? jetzt + countdown : nil
         await danach()
         return neu
+    }
+
+    /// Countdown abbrechen (Auftrag E07): Die Regie bleibt, wo sie war; die Kameras, die mit dem Befehl schon losliefen,
+    /// bekommen `pause`.
+    public func countdownAbbrechen() async {
+        await inner.countdownAbbrechen()
+        countdownEndeMs = nil
+        if letzterBefehl == .start || letzterBefehl == .fortsetzen {
+            await regieEingeben(.bedienung(.pause))
+            letzterBefehl = .pause
+        }
     }
 
     @discardableResult

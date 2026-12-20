@@ -471,7 +471,7 @@ struct TabStapel: View {
         case .videos:
             VideosSeite(anfang: videos ?? ArchivStart(), oeffne: { pfad.append($0) })
         case .dreh:
-            DrehSeite(anfang: dreh, oeffne: { pfad.append($0) })
+            DrehTabSeite(anfang: dreh, oeffne: { pfad.append($0) })
         case .kanal:
             KanalSeite(anfang: kanal, oeffne: { pfad.append($0) })
         }

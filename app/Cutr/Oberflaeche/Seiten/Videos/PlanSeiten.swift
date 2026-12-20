@@ -173,9 +173,9 @@ struct PlanSzeneBlock: View {
                 .monospacedDigit()
                 .foregroundStyle(Farbe.nebentext.wert)
                 .fixedSize()
-            Marke(szene.artWort)
+            KartenMarke(szene.artWort)
             if let kamera = szene.kameraText {
-                Marke(kamera)
+                KartenMarke(kamera)
             }
             if dran {
                 Text(szene.stand.wort)
@@ -200,7 +200,7 @@ struct PlanAbschnittBlock: View {
                     .foregroundStyle(Farbe.text.wert)
                     .multilineTextAlignment(.leading)
                 if let kamera = abschnitt.kameraText {
-                    Marke(kamera)
+                    KartenMarke(kamera)
                 }
                 Spacer(minLength: Abstand.mittel)
                 Text(abschnitt.dauerText)

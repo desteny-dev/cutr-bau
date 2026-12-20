@@ -69,7 +69,7 @@ struct WiedergabeAnsicht: View {
         VStack(spacing: Abstand.normal) {
             bild
             if spieler.film.stuecke.count > 1 {
-                StreifenAnsicht(spieler: spieler)
+                WiedergabeStreifen(spieler: spieler)
             }
             steuerung
         }
@@ -194,7 +194,7 @@ private struct SeitenverhaeltnisWahl: ViewModifier {
 
 /// Der Streifen unter dem Bild: ein Feld je Stück (Lage in Promille vom Kern), zwischen zwei Feldern liegt ein Schnitt. Stücke, deren
 /// Aufnahme fehlt, sind blass; der Zeiger steht als dünner Strich auf der Stelle.
-struct StreifenAnsicht: View {
+struct WiedergabeStreifen: View {
     let spieler: FilmSpieler
 
     var body: some View {
