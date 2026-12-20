@@ -229,16 +229,25 @@ public enum Erkennung {
                               sprache: sprache) else { return nil }
         let start = startEreignis(TakeAbleitung.gueltig(ereignisse), clip: clip)
         let schalter: DrehTextModus = e.art == .frei ? .frei : .ablesen
-        var liste = bereiche(plan: plan, auswahl: e.startBereichId, abHier: start?.aufnahmeAbHier ?? false,
+        let liste = bereiche(plan: plan, auswahl: e.startBereichId, abHier: start?.aufnahmeAbHier ?? false,
                              schalter: schalter, art: e.art)
-        for t in e.tipps {
+        e.bereiche = bereicheMitZielen(liste, tipps: e.tipps, plan: plan, schalter: schalter, art: e.art)
+        return e
+    }
+
+    /// Zur Liste der Bereiche kommen die Ziele der Tipps, die außerhalb der Auswahl liegen (mit Erkennung ihre kleinsten Bereiche in
+    /// Plan-Reihenfolge, ohne Erkennung der Bereich auf seiner Ebene). Auch der Steuerung des dynamischen Drehs (DA10) dient sie,
+    /// wenn ein Tipp neu dazukommt oder eine Aufnahme nach einem Absturz neu aufgebaut wird: eine Regel an einer Stelle.
+    public static func bereicheMitZielen(_ start: [TeilText], tipps: [ErkennungsTipp], plan: Plan, schalter: DrehTextModus,
+                                         art: ErkennungsArt) -> [TeilText] {
+        var liste = start
+        for t in tipps {
             guard let ziel = t.grenze.zielBereichId, !liste.contains(where: { $0.teilId == ziel }) else { continue }
-            let dazu = bereiche(plan: plan, auswahl: ziel, abHier: false, schalter: schalter, art: e.art)
+            let dazu = bereiche(plan: plan, auswahl: ziel, abHier: false, schalter: schalter, art: art)
             for d in dazu where !liste.contains(where: { $0.teilId == d.teilId }) { liste.append(d) }
         }
-        if e.art == .ablesen { liste.sort { $0.nummer < $1.nummer } }
-        e.bereiche = liste
-        return e
+        if art == .ablesen { liste.sort { $0.nummer < $1.nummer } }
+        return liste
     }
 
     // MARK: - Erkennen

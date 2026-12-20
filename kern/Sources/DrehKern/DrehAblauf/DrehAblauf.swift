@@ -79,6 +79,9 @@ public struct DrehAblauf: Sendable {
     public private(set) var zuordnungBestaetigt = false
     /// „In einem durch“: der wievielte Durchlauf des Bereichs (1, 2, …). Jedes „Von vorn“ zählt einen weiter.
     public private(set) var durchlauf = 1
+    /// Dynamischer Dreh (DA10): der Bereich unter dem Zeiger. Er entsteht nur aus Ereignissen: `aufnahme_start` (Bereich beim Start) und
+    /// `grenze` mit Ziel (Weiter ohne Erkennung, Pille). nil = noch keiner gewählt; dann gilt der erste Bereich der Auswahl.
+    public private(set) var bereichZeiger: Kennung?
 
     public let bisherigeTakes: [Kennung: Int]
     private var takesImDreh: [Kennung: Int] = [:]
@@ -291,10 +294,12 @@ public struct DrehAblauf: Sendable {
     /// Knopf- oder Aufnahme-Ereignis (wie in `TakeAbleitung`; nicht an Kopplung oder einer Entscheidung danach).
     /// Lief der Dreh, ist er danach in Pause (ein laufender Take ist abgebrochen); im Nachlauf bleibt er fertig.
     /// Ohne offene Aufnahme: nichts.
+    /// `nichtFruehrerAlsMs`: frühester Zeitpunkt für das Ende (dynamischer Dreh, DA10: Wörter nach dem letzten Knopf gehören noch zur
+    /// Aufnahme, ihre Takes gingen sonst verloren). Ohne Angabe gilt der letzte Knopf wie bisher.
     @discardableResult
-    public mutating func offeneAufnahmeBeenden() -> [Ereignis] {
+    public mutating func offeneAufnahmeBeenden(nichtFruehrerAlsMs: Int = 0) -> [Ereignis] {
         guard aufnahmeOffen || zustand == .laeuft else { return [] }
-        let t = TakeAbleitung.letzteAufnahmeMs(ereignisse)
+        let t = max(TakeAbleitung.letzteAufnahmeMs(ereignisse), nichtFruehrerAlsMs)
         let anfang = ereignisse.count
         if zustand == .laeuft {
             if takeLaeuft, let teil = aktuellerTeil {
@@ -454,6 +459,13 @@ public struct DrehAblauf: Sendable {
         switch e.art {
         case .takeEnde where e.urteil == .gut:
             letztesWeiterTippMs = e.zeitMs
+        case .grenze:
+            // Dynamischer Dreh (DA10): ein Tipp „Weiter“ ist ein Weiter, jeder andere Tipp löscht die Zeit.
+            if case .grenze(let g)? = e.dynamisch, g.tipp == .weiter {
+                letztesWeiterTippMs = e.zeitMs
+            } else {
+                letztesWeiterTippMs = nil
+            }
         case .takeEnde, .aufnahmeStart, .aufnahmeEnde, .pause, .merken, .textModus, .rueckgaengig,
              .zuordnungBestaetigt, .zuordnungGeaendert, .urteilGesetzt, .besterTake:
             letztesWeiterTippMs = nil
@@ -471,6 +483,13 @@ public struct DrehAblauf: Sendable {
             zustand = .laeuft
             letztesWeiter = nil
             nachlaufBisMs = nil
+            if dreh.art == .dynamisch { bereichZeiger = e.aufnahmeBereichId }
+
+        case .grenze:
+            // Nur der dynamische Dreh: ein Ziel (Weiter ohne Erkennung, Pille) rückt den Zeiger.
+            if dreh.art == .dynamisch, case .grenze(let g)? = e.dynamisch, let ziel = g.zielBereichId {
+                bereichZeiger = ziel
+            }
 
         case .takeStart:
             guard let teil = e.teilId, let i = teile.firstIndex(of: teil) else { return }
@@ -571,5 +590,60 @@ public struct DrehAblauf: Sendable {
     private mutating func nachDemDreh() {
         letztesWeiter = nil
         if zustand == .pause { zustand = .fertig }
+    }
+}
+
+// MARK: - Dynamischer Dreh (DA10)
+
+extension DrehAblauf {
+    /// Die Aufnahmen (Nummern ab 1), zu denen schon ein `takes_erkannt` steht.
+    public var clipsMitTakes: Set<Int> {
+        Set(TakeAbleitung.gueltig(ereignisse).compactMap { e -> Int? in
+            if case .takesErkannt(let t)? = e.dynamisch { return t.clip }
+            return nil
+        })
+    }
+
+    /// Eine Aufnahme beginnt (nur `dynamisch`, nur bereit oder in Pause): schreibt `aufnahme_start` mit Bereich (wahlweise),
+    /// dem Schalter der Erkennung und „Ab hier“. Es gibt keinen Take-Start: die Takes entstehen erst aus den Wörtern.
+    @discardableResult
+    public mutating func aufnahmeStarten(bereichId: Kennung?, erkennung: Bool, abHier: Bool, zeitMs: Int) throws -> [Ereignis] {
+        guard zeitMs >= letzteZeitMs, zeitMs >= 0 else { throw DrehFehler.zeitZurueck }
+        guard dreh.art == .dynamisch, zustand == .bereit || zustand == .pause else {
+            throw DrehFehler.nichtMoeglich(zustand)
+        }
+        nachlaufAbschliessen(vor: zeitMs)
+        let e = Ereignis.aufnahmeStart(drehId: dreh.id, regieId: geraetId, zeitMs: zeitMs, bereichId: bereichId,
+                                       erkennung: erkennung, abHier: abHier)
+        aufnehmen(e)
+        return [e]
+    }
+
+    /// Ein Tipp während der Aufnahme (nur `dynamisch`, nur laufend): schreibt `grenze`. Ein Weiter binnen `doppeltippMs` nach einem
+    /// Weiter wird verschluckt (keine Ereignisse, kein Fehler), wie beim Weiter der anderen Arten.
+    @discardableResult
+    public mutating func grenze(_ g: Grenze, zeitMs: Int) throws -> [Ereignis] {
+        guard zeitMs >= letzteZeitMs, zeitMs >= 0 else { throw DrehFehler.zeitZurueck }
+        guard dreh.art == .dynamisch, zustand == .laeuft, aufnahmeOffen, g.istStimmig else {
+            throw DrehFehler.nichtMoeglich(zustand)
+        }
+        if g.tipp == .weiter, let w = letztesWeiterTippMs, zeitMs - w <= Self.doppeltippMs {
+            return []
+        }
+        let e = Ereignis.grenze(drehId: dreh.id, regieId: geraetId, zeitMs: zeitMs, inhalt: g)
+        aufnehmen(e)
+        return [e]
+    }
+
+    /// Das Ergebnis der Erkennung einer beendeten Aufnahme (nur `dynamisch`): `takes_erkannt`, höchstens einmal je Aufnahme.
+    /// Gibt es zur Aufnahme schon eines oder läuft sie noch, passiert nichts.
+    @discardableResult
+    public mutating func takesErkanntSchreiben(_ inhalt: TakesErkannt, zeitMs: Int) throws -> [Ereignis] {
+        guard zeitMs >= 0 else { throw DrehFehler.zeitZurueck }
+        guard dreh.art == .dynamisch, !aufnahmeOffen else { throw DrehFehler.nichtMoeglich(zustand) }
+        guard !clipsMitTakes.contains(inhalt.clip) else { return [] }
+        let e = Ereignis.takesErkannt(drehId: dreh.id, regieId: geraetId, zeitMs: zeitMs, inhalt: inhalt)
+        aufnehmen(e)
+        return [e]
     }
 }

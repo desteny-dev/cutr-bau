@@ -96,11 +96,12 @@ final class KopplungsSpiel: @unchecked Sendable {
     }
 
     /// Die Regie ist sichtbar, B und C sind gekoppelt (B zuerst) und haben sich gemeldet; die Kameras sind „bereit“.
-    static func gekoppelt(art: DrehArt = .teilFuerTeil, countdownMs: Int = 3000, versatzB: Int = 40_000) async throws -> KopplungsSpiel {
+    static func gekoppelt(art: DrehArt = .teilFuerTeil, countdownMs: Int = 3000, versatzB: Int = 40_000,
+                          vorschauQuelle: VorschauQuelle? = nil) async throws -> KopplungsSpiel {
         let s = KopplungsSpiel(art: art, countdownMs: countdownMs)
         try await s.regie.starten()
-        s.kameraDazu(Kopplung.b, name: nameB, seed: 22, versatzMs: versatzB)
-        s.kameraDazu(Kopplung.c, name: nameC, seed: 33, versatzMs: -7_000)
+        s.kameraDazu(Kopplung.b, name: nameB, seed: 22, versatzMs: versatzB, vorschauQuelle: vorschauQuelle)
+        s.kameraDazu(Kopplung.c, name: nameC, seed: 33, versatzMs: -7_000, vorschauQuelle: vorschauQuelle)
         for k in s.kameras {
             await k.steuerung.starten()
             try await k.leitung.suchen()
@@ -112,7 +113,7 @@ final class KopplungsSpiel: @unchecked Sendable {
         return s
     }
 
-    func kameraDazu(_ id: Kennung, name: String, seed: UInt64, versatzMs: Int) {
+    func kameraDazu(_ id: Kennung, name: String, seed: UInt64, versatzMs: Int, vorschauQuelle: VorschauQuelle? = nil) {
         let uhr = HandUhr(KopplungsSpiel.uhrAnfang + versatzMs)
         let leitung = TestLeitung(netz: netz, rolle: .kamera, id: id, name: name, krypto: TestKrypto(seed: seed),
                                   bund: SpeicherBund(), uhr: leitungsUhr)
@@ -123,7 +124,8 @@ final class KopplungsSpiel: @unchecked Sendable {
             leitung: leitung, kamera: kamera, regie: Gegenstelle(id: Kopplung.regie, name: KopplungsSpiel.regieName),
             hallo: Hallo(name: name, geraetArt: .iphone, appVersion: "0.2 (1)"), uhrMs: uhr.uhr,
             zeitpunkt: { Zeitpunkt(millisekunden: KopplungsSpiel.uhrzeitAnfang + uhr.lesen()) },
-            senke: { neu in await sammler.dazu(neu) }, liveSenke: { auftrag in await auftraege.dazu(auftrag) })
+            senke: { neu in await sammler.dazu(neu) }, liveSenke: { auftrag in await auftraege.dazu(auftrag) },
+            vorschauQuelle: vorschauQuelle)
         kameras.append(SpielKamera(id: id, leitung: leitung, kamera: kamera, uhr: uhr, steuerung: steuerung, sammler: sammler,
                                    auftraege: auftraege))
     }

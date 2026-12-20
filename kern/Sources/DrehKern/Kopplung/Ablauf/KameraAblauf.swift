@@ -29,6 +29,9 @@ public enum KameraMeldung: Hashable, Sendable {
     /// Die Datei ist zu, Länge des Clips.
     case gestoppt(dauerMs: Int)
     case vorschauFertig(VorschauStueck)
+    /// Auftrag E08: Die Vorschau dieses Clips gibt es nicht und kommt nicht mehr (Export ging nicht oder die Datei ist zu groß).
+    /// Die Regie, die sie nachfordert, bekommt das Fehlerwort `Fehlerwort.vorschauFehlt` und hört auf.
+    case vorschauAufgegeben(Kennung)
     /// Ein Live-Bild ist fertig (die Bytes bleiben bei der App; der Ablauf braucht nur Größe, Maße und Aufnahme-Zeit).
     /// `aufnahmeMs` ist die Uhr der Kamera, als das Bild aufgenommen wurde.
     case bildFertig(groesse: Int, breite: Int, hoehe: Int, aufnahmeMs: Int)
@@ -119,6 +122,7 @@ public struct KameraAblauf: Sendable {
     var vorschauBereit: [VorschauStueck] = []
     var vorschauUnterwegs: [UnterwegsStueck] = []
     var vorschauFertig: [Kennung: Int] = [:]
+    var vorschauAufgegeben: Set<Kennung> = []
     var aufgaben: [KameraAufgabe] = []
     /// Das Live-Bild dieser Kamera: Wunsch, Stufe, Nummer, Auslassen.
     public private(set) var live = LiveBildKamera()
@@ -277,6 +281,12 @@ public struct KameraAblauf: Sendable {
                 liveErzwingen = true
             }
         case .vorschauNachfordern(let v):
+            // Aufgegeben, oder ein Clip, von dem diese Kamera nichts weiß (nach ihrem Neustart ohne Datei): die Regie soll aufhören.
+            let bekannt = fertigeClips.contains { $0.id == v.clipId } || vorschauFertig[v.clipId] != nil
+            if vorschauAufgegeben.contains(v.clipId) || !bekannt {
+                fehlerWort = Fehlerwort.vorschauFehlt
+                break
+            }
             let fertig = vorschauFertig[v.clipId] ?? 0
             for s in v.stuecke where s >= 1 && s <= fertig {
                 let stueck = VorschauStueck(clipId: v.clipId, stueck: s)
@@ -315,6 +325,9 @@ public struct KameraAblauf: Sendable {
         case .vorschauFertig(let s):
             vorschauFertig[s.clipId] = max(vorschauFertig[s.clipId] ?? 0, s.stueck)
             vorschauBereit.append(s)
+        case .vorschauAufgegeben(let clipId):
+            vorschauAufgegeben.insert(clipId)
+            vorschauBereit.removeAll { $0.clipId == clipId }
         case .bildFertig(let groesse, let breite, let hoehe, let aufnahmeMs):
             bildFertig(groesse: groesse, breite: breite, hoehe: hoehe, aufnahmeMs: aufnahmeMs)
         case .bildVerworfen:

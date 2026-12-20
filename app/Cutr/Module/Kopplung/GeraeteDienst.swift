@@ -41,6 +41,8 @@ final class GeraeteDienst {
 
     @ObservationIgnored private var regie: GeraeteRegie?
     @ObservationIgnored private var kamera: GeraeteKamera?
+    /// Auftrag E08: nimmt die Vorschau-Stücke der Kameras an (nur als Regie); lebt über das Ende eines Drehs hinaus.
+    @ObservationIgnored private var vorschauEmpfang: VorschauEmpfang?
     @ObservationIgnored private var takt: Task<Void, Never>?
     @ObservationIgnored private var laeuft = false
     @ObservationIgnored private let speicher: UserDefaults
@@ -112,6 +114,12 @@ final class GeraeteDienst {
                 laeuft = false
                 return
             }
+            // Auftrag E08: Die Vorschau-Filme der Kameras nimmt ein Empfang an, der über das Ende eines Drehs hinaus lebt.
+            if let ablage = try? AufnahmeAblage(ordner: AufnahmeAusruestung.ordner()) {
+                let empfang = VorschauDienst.empfang(ablage: ablage)
+                vorschauEmpfang = empfang
+                await neu.vorschauEmpfangSetzen(empfang)
+            }
             regie = neu
             regieAnsicht = await neu.ansicht()
         case .kamera:
@@ -124,7 +132,9 @@ final class GeraeteDienst {
                 leitung: leitung, kamera: aufnahme.kamera,
                 hallo: Hallo(name: name, geraetArt: art, appVersion: AppVersion.text), uhrMs: GeraetWerte.uhrMs,
                 vorhandeneDateinamen: { GeraeteDienst.dateinamen(in: filmOrdner) },
-                clipSenke: { clip in _ = try? ablage?.clipEintragen(clip) })
+                clipSenke: { clip in _ = try? ablage?.clipEintragen(clip) },
+                vorschauQuelle: VorschauDienst.quelle(filmOrdner: filmOrdner),
+                vorschauClips: { ablage.map { VorschauDienst.clips(ablage: $0) } ?? [] })
             kamera = neu
             await neu.starten()
             await aufnahme.kamera.vorbereiten()
@@ -207,6 +217,8 @@ final class GeraeteDienst {
         let zweig: LeitungsZweig
         let name: String
         let gedaechtnis: [Geraet]
+        /// Auftrag E08: nimmt die Vorschau-Stücke an (derselbe wie bei der Seite „Geräte“).
+        let vorschauEmpfang: VorschauEmpfang?
     }
 
     /// Würde ein Dreh jetzt die Kameras mitnehmen (Kern: `DrehSeite.mitKameras`)? Nur eine Prüfung, ändert nichts.
@@ -225,7 +237,7 @@ final class GeraeteDienst {
         guard let r = regie else { return nil }
         let zweig = await r.drehBeginnen()
         regieAnsicht = await r.ansicht()
-        return DrehLeitung(zweig: zweig, name: GeraetWerte.modell(), gedaechtnis: gedaechtnis())
+        return DrehLeitung(zweig: zweig, name: GeraetWerte.modell(), gedaechtnis: gedaechtnis(), vorschauEmpfang: vorschauEmpfang)
     }
 
     /// Der Dreh ist vorbei (die Dreh-Seite hat ihren Zweig abgegeben): Die Seite „Geräte“ läuft wieder, mit den Geräten, wie der
@@ -262,6 +274,7 @@ final class GeraeteDienst {
         if let k = kamera { await k.schliessen() }
         regie = nil
         kamera = nil
+        vorschauEmpfang = nil
         laeuft = false
         regieAnsicht = GeraeteDienst.leereRegie
         kameraAnsicht = GeraeteDienst.leereKamera

@@ -42,6 +42,8 @@ public actor GeraeteRegie {
     private let sendeweg: Sendeweg
     private let kennungen: KennungQuelle
     private var gedaechtnis: [Geraet]
+    /// Auftrag E08: nimmt die Vorschau-Stücke an, auch nach dem Ende eines Drehs (siehe `vorschauEmpfangSetzen`).
+    private var vorschauEmpfang: VorschauEmpfang?
 
     private var ablauf: RegieAblauf
     private var gegenstellen: [Kennung: Gegenstelle] = [:]
@@ -123,6 +125,13 @@ public actor GeraeteRegie {
         await eingeben(.zeit)
     }
 
+    /// Auftrag E08: Wer die Vorschau-Stücke der Kameras annimmt (derselbe Empfang wie in der `KopplungsSteuerung` des Drehs).
+    /// Der Ablauf dieser Seite übernimmt dessen Stand, damit er fehlende Stücke weiter nachfordert.
+    public func vorschauEmpfangSetzen(_ empfang: VorschauEmpfang?) async {
+        vorschauEmpfang = empfang
+        if let e = empfang { ablauf.vorschauUebernehmen(await e.staende()) }
+    }
+
     /// Läuft gerade ein Dreh (der Ablauf dieser Seite ruht)?
     public func drehLaeuft() -> Bool { ruht }
 
@@ -192,6 +201,7 @@ public actor GeraeteRegie {
         let bekannt = gedaechtnis.filter { geraet in gekoppelt.contains { $0.id == geraet.id } }.map { $0.id }
         ablauf = RegieAblauf(eigeneId: leitung.eigeneId, name: name, drehId: GeraeteRegie.drehId, kennungen: kennungen,
                              gedaechtnis: gedaechtnis, bekannteKameras: bekannt, jetztMs: uhrMs())
+        if let e = vorschauEmpfang { ablauf.vorschauUebernehmen(await e.staende()) }
         wegGewesen = Set(ablauf.kameraIds)
         wiederDaSeit = [:]
         gemerkt = ablauf.gemerkteGeraete
@@ -250,7 +260,12 @@ public actor GeraeteRegie {
                 }
             case .hinweis(let satz):
                 hinweisText = satz
-            case .kameraStarten, .kameraStoppen, .clipSpeichern, .vorschauSpeichern, .bildZeigen, .piep:
+            case .clipSpeichern(let clip):
+                // Ein Clip, der erst nach dem Dreh ankommt: nur für die Vorschau (die Ablage der App bekommt ihn hier nicht).
+                await vorschauEmpfang?.clip(clip)
+            case .vorschauSpeichern(let geraet, let stueck, let daten):
+                await vorschauEmpfang?.stueck(geraet: geraet, stueck, daten: daten)
+            case .kameraStarten, .kameraStoppen, .bildZeigen, .piep:
                 // Auf der Seite „Geräte“ wird nicht gedreht.
                 break
             }
@@ -281,6 +296,8 @@ public actor GeraeteKamera {
     private let senke: KameraSteuerung.Senke?
     private let liveSenke: KameraSteuerung.LiveSenke?
     private let clipSenke: KameraSteuerung.ClipSenke?
+    private let vorschauQuelle: VorschauQuelle?
+    private let vorschauClips: @Sendable () async -> [Clip]
 
     private var steuerung: KameraSteuerung?
     private var steuerungsZweig: LeitungsZweig?
@@ -310,12 +327,15 @@ public actor GeraeteKamera {
     ///   - vorhandeneDateinamen: die Namen der Filme, die schon auf diesem Gerät liegen (Auftrag E07: nach einem Neustart der
     ///     App zählt die Nummer weiter, statt einen Film zu überschreiben). Wird gefragt, wenn die Steuerung entsteht.
     ///   - senke, liveSenke, clipSenke: wie bei der `KameraSteuerung` (Ereignisse, Stufe des Live-Bilds, fertige Clips).
+    ///   - vorschauQuelle, vorschauClips: Auftrag E08: die Vorschau-Dateien dieser Kamera und die Clips, zu denen es nach einem
+    ///     Neustart der App schon eine gibt.
     public init(leitung: any Leitung, kamera: any Kamera, hallo: Hallo,
                 uhrMs: @escaping @Sendable () -> Int = DrehSteuerung.echteUhr,
                 zeitpunkt: @escaping @Sendable () -> Zeitpunkt = { Zeitpunkt(Date()) },
                 vorhandeneDateinamen: @escaping @Sendable () async -> [String] = { [] },
                 senke: KameraSteuerung.Senke? = nil, liveSenke: KameraSteuerung.LiveSenke? = nil,
-                clipSenke: KameraSteuerung.ClipSenke? = nil) {
+                clipSenke: KameraSteuerung.ClipSenke? = nil, vorschauQuelle: VorschauQuelle? = nil,
+                vorschauClips: @escaping @Sendable () async -> [Clip] = { [] }) {
         self.leitung = leitung
         let verteiler = LeitungsVerteiler(leitung)
         self.verteiler = verteiler
@@ -328,6 +348,8 @@ public actor GeraeteKamera {
         self.senke = senke
         self.liveSenke = liveSenke
         self.clipSenke = clipSenke
+        self.vorschauQuelle = vorschauQuelle
+        self.vorschauClips = vorschauClips
     }
 
     // MARK: - Bedienen
@@ -442,7 +464,10 @@ public actor GeraeteKamera {
         let z = verteiler.zweig()
         let namen = await vorhandeneDateinamen()
         let s = KameraSteuerung(leitung: z, kamera: kamera, regie: ziel, hallo: hallo, vorhandeneDateinamen: namen,
-                                uhrMs: uhrMs, zeitpunkt: zeitpunkt, senke: senke, liveSenke: liveSenke, clipSenke: clipSenke)
+                                uhrMs: uhrMs, zeitpunkt: zeitpunkt, senke: senke, liveSenke: liveSenke, clipSenke: clipSenke,
+                                vorschauQuelle: vorschauQuelle)
+        // Auftrag E08: Clips, deren Vorschau-Datei nach einem Neustart noch da ist, gelten wieder als fertig.
+        if vorschauQuelle != nil { await s.vorschauWiederaufnehmen(await vorschauClips()) }
         steuerungsZweig = z
         steuerung = s
         regieDerSteuerung = ziel.id

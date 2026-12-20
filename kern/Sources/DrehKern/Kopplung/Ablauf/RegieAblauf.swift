@@ -78,13 +78,23 @@ public enum RegieAufgabe: Hashable, Sendable {
 }
 
 /// Vorschau eines Clips bei der Regie: erwartete und erhaltene Stücke.
-struct VorschauStand: Hashable, Sendable {
-    let clipId: Kennung
-    var erwartet: Int?
-    var erhalten: Set<Int> = []
+public struct VorschauStand: Hashable, Sendable {
+    public let clipId: Kennung
+    public var erwartet: Int?
+    public var erhalten: Set<Int> = []
+    /// Auftrag E08: Die Kamera sagte, dass es diese Vorschau nicht (mehr) gibt: nicht weiter nachfordern.
+    public var aufgegeben = false
+
+    public init(clipId: Kennung, erwartet: Int? = nil, erhalten: Set<Int> = [], aufgegeben: Bool = false) {
+        self.clipId = clipId
+        self.erwartet = erwartet
+        self.erhalten = erhalten
+        self.aufgegeben = aufgegeben
+    }
 
     /// Fehlende Stücke: bis zur erwarteten Zahl, oder (Clip noch unbekannt) die Lücken unter dem höchsten erhaltenen.
     var fehlende: [Int] {
+        guard !aufgegeben else { return [] }
         let bis = erwartet ?? ((erhalten.max() ?? 1) - 1)
         guard bis >= 1 else { return [] }
         return (1...bis).filter { !erhalten.contains($0) }
@@ -126,6 +136,8 @@ struct RegieGeraet: Sendable {
     var willkommenOffen = false
     var endeQuittiert = false
     var vorschau: [VorschauStand] = []
+    /// Nummer eines offenen `vorschau_nachfordern` → Clip (aus der Quittung weiß die Regie, für welchen Clip sie galt).
+    var nachfordernOffen: [Int: Kennung] = [:]
     var letztesStueckMs: Int?
     var letzteNachforderungMs: Int?
 
@@ -411,9 +423,34 @@ public struct RegieAblauf: Sendable {
             erwartet += e
             erhalten += v.erhalten.filter { $0 <= e }.count
         }
+        if k.vorschau.contains(where: { $0.aufgegeben }) { return "Vorschau von \(k.buchstabe.rawValue) nicht möglich" }
         guard erwartet > 0 else { return nil }
         if erhalten == erwartet { return "Vorschau von \(k.buchstabe.rawValue) vollständig" }
         return "Vorschau von \(k.buchstabe.rawValue): \(erhalten) von \(erwartet) Stücken"
+    }
+
+    /// Auftrag E08: Der Stand der Vorschauen je Kamera (für die Seite „Geräte“, die den Ablauf nach einem Dreh neu aufstellt).
+    public var vorschauStaende: [Kennung: [VorschauStand]] {
+        var s: [Kennung: [VorschauStand]] = [:]
+        for k in kameras where !k.vorschau.isEmpty { s[k.id] = k.vorschau }
+        return s
+    }
+
+    /// Auftrag E08: Übernimmt den Stand der Vorschauen (Kameras, die dieser Ablauf nicht kennt, werden übergangen). Ein Stück,
+    /// das hier schon als erhalten gilt, bleibt erhalten; Clips, die der Ablauf neu bekommt, setzen nur ihre erwartete Zahl.
+    public mutating func vorschauUebernehmen(_ staende: [Kennung: [VorschauStand]]) {
+        for (id, liste) in staende {
+            guard let i = index(id) else { continue }
+            var g = kameras[i]
+            for neu in liste {
+                vorschauStand(&g, neu.clipId) {
+                    $0.erwartet = $0.erwartet ?? neu.erwartet
+                    $0.erhalten.formUnion(neu.erhalten)
+                    $0.aufgegeben = $0.aufgegeben || neu.aufgegeben
+                }
+            }
+            kameras[i] = g
+        }
     }
 
     /// Uhren aller Geräte für die Umrechnung in Dreh-Zeit.
@@ -671,6 +708,9 @@ public struct RegieAblauf: Sendable {
                 }
             }
         }
+        if let clip = g.nachfordernOffen.removeValue(forKey: q.zuNr), q.fehler == Fehlerwort.vorschauFehlt {
+            vorschauStand(&g, clip) { $0.aufgegeben = true }
+        }
         if g.tonMarkeFach?.nachricht.nr == q.zuNr { g.tonMarkeFach = nil }
         if g.liveFach?.nachricht.nr == q.zuNr { g.liveFach = nil }
     }
@@ -878,7 +918,10 @@ public struct RegieAblauf: Sendable {
             let fehlende = v.fehlende
             guard !fehlende.isEmpty else { continue }
             let auswahl = Array(fehlende.prefix(KopplungTakt.nachfordernHoechstens))
-            senden(g.id, .befehl(.vorschauNachfordern(VorschauNachfordern(clipId: v.clipId, stuecke: auswahl))))
+            let n = senden(g.id, .befehl(.vorschauNachfordern(VorschauNachfordern(clipId: v.clipId, stuecke: auswahl))))
+            // Nur die letzten Nummern merken (eine Quittung, die nie kommt, soll den Speicher nicht füllen).
+            if g.nachfordernOffen.count >= 8, let alt = g.nachfordernOffen.keys.min() { g.nachfordernOffen[alt] = nil }
+            g.nachfordernOffen[n.nr] = v.clipId
             g.letzteNachforderungMs = j
             return
         }

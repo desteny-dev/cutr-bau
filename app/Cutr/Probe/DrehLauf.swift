@@ -263,6 +263,7 @@ final class DrehLauf {
             throw error
         }
         kopplung = k
+        await k.vorschauEmpfangSetzen(leitung.vorschauEmpfang)
         steuerung = await k.steuerung()
         dreh = neu
         ereignisse = []
@@ -291,6 +292,7 @@ final class DrehLauf {
                 dienst: ausruestung.dienst, dreh: offen, plan: plan, drehs: drehs, einstellungen: einstellungen,
                 mitKameras: leitung.zweig, videoArt: videoArt, name: leitung.name, gedaechtnis: leitung.gedaechtnis)
             kopplung = k
+            await k.vorschauEmpfangSetzen(leitung.vorschauEmpfang)
             steuerung = await k.steuerung()
         } catch {
             await leitungZurueck(leitung)

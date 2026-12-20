@@ -41,12 +41,16 @@ public struct SteuerungsEinstellungen: Hashable, Sendable {
     /// „In einem durch“: Die Stimme darf bei der Zuordnung der Takes mithelfen (Auftrag VK7). Aus = die Vorschläge
     /// kommen nur aus den Knöpfen (Grund `ohne_stimme`).
     public var zuordnenAusStimme: Bool
+    /// Dynamischer Dreh (DA10): Startwert des Schalters „Erkennung“. An = die Takes kommen aus der Stimme (Tipps sind sichere
+    /// Grenzen); aus = nur aus den Tipps. Gilt für die nächste Aufnahme (`DrehSteuerung.erkennungSchalten`); bei den anderen Arten ohne Wirkung.
+    public var erkennung: Bool
 
     public init(countdownMs: Int = 3000, sprache: String = "en", videoKuerzel: String = "D13",
                 geraet: KameraBuchstabe = .d, endWort: String? = nil,
                 speicherWarnBytes: Int = 2_000_000_000, speicherEndeBytes: Int = 500_000_000,
-                zuordnenAusStimme: Bool = true) {
+                zuordnenAusStimme: Bool = true, erkennung: Bool = true) {
         self.zuordnenAusStimme = zuordnenAusStimme
+        self.erkennung = erkennung
         self.countdownMs = countdownMs
         self.sprache = sprache
         self.videoKuerzel = videoKuerzel
@@ -77,11 +81,15 @@ public enum SteuerungsFehler: Error, Hashable, Sendable {
     case ausserhalbDesClips
     /// „Alles bestätigen“ geht nicht, solange noch so viele unsichere Vorschläge offen sind (VK8).
     case nochOffen(Int)
+    /// Das gibt es nur beim dynamischen Dreh (Tipps, Pillen, Schalter Erkennung; DA10).
+    case nurDynamisch
+    /// Diesen Bereich gibt es im Plan nicht (Pille, DA10).
+    case unbekannterBereich
 
     /// Der Satz dazu für den Nutzer (nil: die Seite zeigt dafür keinen eigenen Satz).
     public var satz: String? {
         switch self {
-        case .beschaeftigt, .countdownLaeuft: return nil
+        case .beschaeftigt, .countdownLaeuft, .nurDynamisch, .unbekannterBereich: return nil
         case .vonVornNurInEinemDurch: return SteuerungsSaetze.vonVornNurInEinemDurch
         case .keineZuordnung: return SteuerungsSaetze.keineZuordnung
         case .unbekannterVorschlag: return SteuerungsSaetze.unbekannterVorschlag

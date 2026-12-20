@@ -54,6 +54,8 @@ final class KopplungSim {
         case modulGestartet(Int, instanz: Int, clipId: Kennung)
         case modulGestoppt(Int, instanz: Int)
         case vorschauTakt(Int, instanz: Int, clipId: Kennung)
+        /// Auftrag E08: Die Vorschau-Datei ist fertig; alle Stücke stehen auf einmal bereit.
+        case vorschauExport(Int, instanz: Int, clipId: Kennung, anzahl: Int)
         case regieGestartet
         case regieGestoppt
         case appBeenden(Int)
@@ -111,6 +113,9 @@ final class KopplungSim {
     var kameraStarts: [Int]
     /// So viele Vorschau-Stücke (Nummer ≥ 2) gehen absichtlich verloren.
     var vorschauVerwerfen = 0
+    /// Auftrag E08: nil = die Stücke werden während der Aufnahme fertig (VK3); sonst entsteht die Vorschau-Datei so viele ms
+    /// nach dem Stopp, und alle Stücke stehen dann auf einmal bereit.
+    var vorschauExportMs: Int?
 
     init(kameras anzahl: Int = 2, saat: UInt64 = 1, leitung: LeitungsEinstellung = LeitungsEinstellung()) {
         precondition((1...3).contains(anzahl))
@@ -231,7 +236,13 @@ final class KopplungSim {
             let uhrzeit = Zeitpunkt(millisekunden: 1_796_835_600_000 + Int(jetzt.rounded(.down)))
             kameraEingabe(i, .eigeneKamera(.gestartet(erstesBildMs: erstes, uhrzeit: uhrzeit)))
             planen(jetzt + Double(KopplungTakt.vorschauStueckMs), .vorschauTakt(i, instanz: inst, clipId: clipId))
+        case .vorschauExport(let i, let inst, let clipId, let anzahl):
+            guard inst == instanz[i], kameras[i] != nil else { return }
+            for s in 1...anzahl {
+                kameraEingabe(i, .eigeneKamera(.vorschauFertig(VorschauStueck(clipId: clipId, stueck: s))))
+            }
         case .vorschauTakt(let i, let inst, let clipId):
+            guard vorschauExportMs == nil else { return }
             guard inst == instanz[i], var m = module[i], m.clipId == clipId else { return }
             m.stueck += 1
             module[i] = m
@@ -242,6 +253,10 @@ final class KopplungSim {
             module[i] = nil
             let dauer = kameraUhr(i, jetzt) - m.erstesBildMs
             let soll = KopplungTakt.erwarteteStuecke(dauerMs: dauer)
+            if let export = vorschauExportMs {
+                planen(jetzt + Double(export), .vorschauExport(i, instanz: inst, clipId: m.clipId, anzahl: soll))
+                m.stueck = soll
+            }
             while m.stueck < soll {
                 m.stueck += 1
                 kameraEingabe(i, .eigeneKamera(.vorschauFertig(VorschauStueck(clipId: m.clipId, stueck: m.stueck))))

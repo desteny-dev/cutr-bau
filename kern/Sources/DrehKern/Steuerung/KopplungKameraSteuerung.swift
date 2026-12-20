@@ -59,6 +59,7 @@ public actor KameraSteuerung {
     private let liveSenke: LiveSenke?
     private let clipSenke: ClipSenke?
     private let sendeweg: Sendeweg
+    private let vorschauQuelle: VorschauQuelle?
 
     private var ablauf: KameraAblauf
     private var verbunden = false
@@ -69,6 +70,10 @@ public actor KameraSteuerung {
     private var meldungsAufgabe: Task<Void, Never>?
     private var abbruchAufgabe: Task<Void, Never>?
     private var verarbeitet = 0
+    /// Auftrag E08: Clips, deren Vorschau-Datei noch zu machen ist, und die Größe der fertigen Dateien.
+    private var vorschauWarteschlange: [Clip] = []
+    private var vorschauDateien: [Kennung: (clip: Clip, bytes: Int)] = [:]
+    private var vorschauArbeit: Task<Void, Never>?
 
     /// - Parameters:
     ///   - leitung: die Leitung dieses Geräts (Rolle Kamera).
@@ -78,11 +83,13 @@ public actor KameraSteuerung {
     ///   - uhrMs: gleichmäßige Uhr des Geräts in ms.
     ///   - zeitpunkt: die Uhrzeit, die ein Clip als Start bekommt.
     ///   - clipSenke: bekommt jeden fertigen Clip (Kennung, Dreh, Dateiname, Start, Dauer), gleich nach dem Stopp.
+    ///   - vorschauQuelle: macht und liest die kleine Vorschau-Datei jedes Clips (Auftrag E08); nil = keine Vorschau.
     public init(leitung: any Leitung, kamera: any Kamera, regie: Gegenstelle, hallo: Hallo,
                 kennungen: KennungQuelle = .zufall, naechsteClipNummer: Int = 1, vorhandeneDateinamen: [String] = [],
                 uhrMs: @escaping @Sendable () -> Int = DrehSteuerung.echteUhr,
                 zeitpunkt: @escaping @Sendable () -> Zeitpunkt = { Zeitpunkt(Date()) },
-                senke: Senke? = nil, liveSenke: LiveSenke? = nil, clipSenke: ClipSenke? = nil) {
+                senke: Senke? = nil, liveSenke: LiveSenke? = nil, clipSenke: ClipSenke? = nil,
+                vorschauQuelle: VorschauQuelle? = nil) {
         self.leitung = leitung
         self.kamera = kamera
         self.regie = regie
@@ -91,6 +98,7 @@ public actor KameraSteuerung {
         self.senke = senke
         self.liveSenke = liveSenke
         self.clipSenke = clipSenke
+        self.vorschauQuelle = vorschauQuelle
         self.sendeweg = Sendeweg(leitung: leitung)
         self.ablauf = KameraAblauf(eigeneId: leitung.eigeneId, regieId: regie.id, hallo: hallo, kennungen: kennungen,
                                    naechsteClipNummer: naechsteClipNummer, vorhandeneDateinamen: vorhandeneDateinamen)
@@ -144,6 +152,18 @@ public actor KameraSteuerung {
     public func tick() async {
         await werteAuffrischen()
         await eingeben(.zeit)
+        vorschauAnstossen()
+    }
+
+    /// Nach einem Neustart der App: Clips, deren Vorschau-Datei noch da ist, gelten wieder als fertig (die Regie kann ihre
+    /// Stücke nachfordern); Clips ohne Datei bekommen eine neue. Vor dem Verbinden rufen.
+    public func vorschauWiederaufnehmen(_ clips: [Clip]) async {
+        guard let quelle = vorschauQuelle else { return }
+        for clip in clips {
+            if let bytes = await quelle.vorhanden(clip) {
+                await vorschauFertigMelden(clip, bytes: bytes)
+            }
+        }
     }
 
     /// Der eigene Stopp-Knopf am iPhone: Die Aufnahme dieser Kamera endet.
@@ -252,6 +272,51 @@ public actor KameraSteuerung {
         await abarbeiten(ablauf.verarbeiten(eingabe, jetztMs: uhrMs()))
     }
 
+    // MARK: - Vorschau (Auftrag E08)
+
+    /// Nichts mehr zu tun für die Vorschau: keine Datei in Arbeit, keine wartet (für Tests).
+    func vorschauRuht() -> Bool { vorschauArbeit == nil && vorschauWarteschlange.isEmpty }
+
+    /// Startet die Arbeit an der nächsten Vorschau-Datei, wenn keine läuft und die Kamera nicht aufnimmt (der Export soll
+    /// die nächste Aufnahme nicht stören; ein schon laufender Export wird nicht unterbrochen).
+    private func vorschauAnstossen() {
+        guard vorschauArbeit == nil, !vorschauWarteschlange.isEmpty, !ablauf.nimmtAuf else { return }
+        vorschauArbeit = Task { [weak self] in
+            await self?.vorschauAbarbeiten()
+        }
+    }
+
+    private func vorschauAbarbeiten() async {
+        while !vorschauWarteschlange.isEmpty, !ablauf.nimmtAuf, let quelle = vorschauQuelle {
+            let clip = vorschauWarteschlange.removeFirst()
+            var bytes: Int?
+            // Zwei Versuche; danach ist die Vorschau dieses Clips aufgegeben.
+            for _ in 0..<2 where bytes == nil {
+                bytes = await quelle.machen(clip)
+            }
+            let anzahl = VorschauRegel.anzahl(dauerMs: clip.dauerMs)
+            if let b = bytes, VorschauRegel.passt(bytes: b, anzahl: anzahl) {
+                await vorschauFertigMelden(clip, bytes: b)
+            } else {
+                await eingeben(.eigeneKamera(.vorschauAufgegeben(clip.id)))
+            }
+        }
+        vorschauArbeit = nil
+    }
+
+    /// Alle Stücke dieser Vorschau stehen bereit (die Datei ist ganz): der Ablauf sendet sie, wenn sonst nichts zu senden ist.
+    private func vorschauFertigMelden(_ clip: Clip, bytes: Int) async {
+        let anzahl = VorschauRegel.anzahl(dauerMs: clip.dauerMs)
+        guard VorschauRegel.passt(bytes: bytes, anzahl: anzahl) else {
+            await eingeben(.eigeneKamera(.vorschauAufgegeben(clip.id)))
+            return
+        }
+        vorschauDateien[clip.id] = (clip: clip, bytes: bytes)
+        for s in 1...anzahl {
+            await eingeben(.eigeneKamera(.vorschauFertig(VorschauStueck(clipId: clip.id, stueck: s))))
+        }
+    }
+
     private func abarbeiten(_ aufgaben: [KameraAufgabe]) async {
         var arbeit = aufgaben
         while !arbeit.isEmpty {
@@ -266,8 +331,18 @@ public actor KameraSteuerung {
         case .senden(_, let nachricht):
             await sendeweg.senden(nachricht, an: regie)
             return []
-        case .vorschauSenden:
-            // Die Vorschau ist nicht Teil dieses Auftrags (VK3).
+        case .vorschauSenden(_, var nachricht):
+            // Auftrag E08: Die Bytes des Stücks kommen aus der Vorschau-Datei; der Ablauf entscheidet nur, wann.
+            guard case .vorschauStueck(let s) = nachricht.inhalt, let quelle = vorschauQuelle,
+                  let datei = vorschauDateien[s.clipId] else { return [] }
+            let anzahl = VorschauRegel.anzahl(dauerMs: datei.clip.dauerMs)
+            guard let bereich = VorschauRegel.bereich(stueck: s.stueck, anzahl: anzahl, bytes: datei.bytes),
+                  let daten = await quelle.lesen(datei.clip, bereich), daten.count == bereich.count else {
+                // Die Datei ist nicht zu lesen: Die Vorschau dieses Clips ist aufgegeben (die Regie hört auf nachzufordern).
+                return ablauf.verarbeiten(.eigeneKamera(.vorschauAufgegeben(s.clipId)), jetztMs: uhrMs())
+            }
+            nachricht.anhang = daten
+            await sendeweg.senden(nachricht, an: regie)
             return []
         case .bildSenden:
             // Bilder gehen nur über `bildFertig` (dort steht, was zu senden ist).
@@ -301,6 +376,8 @@ public actor KameraSteuerung {
             if let clipSenke {
                 for clip in neue { await clipSenke(clip) }
             }
+            if vorschauQuelle != nil { vorschauWarteschlange.append(contentsOf: neue) }
+            vorschauAnstossen()
             return folge
         case .protokoll(let ereignis):
             protokoll.append(ereignis)

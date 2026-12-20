@@ -386,11 +386,12 @@ extension Ereignis {
 // MARK: - Schreiben
 
 extension Ereignis {
-    /// `aufnahme_start` mit dem Bereich, in dem die Aufnahme beginnt.
+    /// `aufnahme_start` mit dem Bereich, in dem die Aufnahme beginnt (ohne Angabe: kein Bereich gewählt, DA10).
     /// Mit `erkennung` (Schalter an/aus) und `abHier` (Format 2) nur, wenn sie angegeben sind; sonst bleibt das Ereignis wie vorher.
     public static func aufnahmeStart(id: Kennung = Kennung(), drehId: Kennung, regieId: Kennung, zeitMs: Int,
-                                     bereichId: Kennung, erkennung: Bool? = nil, abHier: Bool? = nil) -> Ereignis {
-        var daten: [String: JSONWert] = [DatenSchluessel.bereichId: .text(bereichId.text)]
+                                     bereichId: Kennung?, erkennung: Bool? = nil, abHier: Bool? = nil) -> Ereignis {
+        var daten: [String: JSONWert] = [:]
+        if let bereichId { daten[DatenSchluessel.bereichId] = .text(bereichId.text) }
         if let erkennung { daten[DatenSchluessel.erkennung] = .wahrheit(erkennung) }
         if let abHier { daten[DatenSchluessel.abHier] = .wahrheit(abHier) }
         return Ereignis(id: id, drehId: drehId, geraetId: regieId, zeitMs: zeitMs, art: .aufnahmeStart, daten: daten)

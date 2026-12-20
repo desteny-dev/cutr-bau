@@ -127,6 +127,8 @@ public actor KopplungsSteuerung {
     private let senke: Senke?
     private let clipSenke: ClipSenke?
     private let bildSenke: BildSenke?
+    /// Auftrag E08: nimmt die Vorschau-Stücke der Kameras an (lebt über das Dreh-Ende hinaus; die App setzt ihn).
+    private var vorschauEmpfang: VorschauEmpfang?
     private let merker: EigeneKameraMerker
     private let inner: DrehSteuerung
     /// Beim Neustart steht `vorbereiten` schon im `RegieAblauf`; die Kameras bekommen es mit ihrem neuen `hallo`.
@@ -332,6 +334,10 @@ public actor KopplungsSteuerung {
 
     /// Der Stand des `RegieAblauf` zum Nachsehen (Geräte, Uhren, Protokoll).
     public func regieStand() -> RegieAblauf { regie }
+
+    /// Auftrag E08: Wer die Vorschau-Stücke der Kameras annimmt. Die App setzt denselben Empfang hier und auf der Seite „Geräte“
+    /// (`GeraeteRegie.vorschauEmpfangSetzen`), damit eine Vorschau, die nach „Dreh beenden“ noch läuft, nicht verloren geht.
+    public func vorschauEmpfangSetzen(_ empfang: VorschauEmpfang?) { vorschauEmpfang = empfang }
 
     /// Auftrag E07: Nach „Dreh beenden“ haben alle Kameras `ende` quittiert (`RegieAblauf.alleBeendet`). Erst dann gibt die Seite
     /// die Leitung ab (`abgeben`); bis dahin tickt sie weiter, damit `ende` auch eine Kamera erreicht, die gerade weg war.
@@ -580,12 +586,15 @@ public actor KopplungsSteuerung {
                 await senke?([ereignis])
             case .clipSpeichern(let clip):
                 await clipSenke?(clip)
+                await vorschauEmpfang?.clip(clip)
             case .hinweis(let satz):
                 hinweisText = satz
             case .bildZeigen(let geraet, let daten, let breite, let hoehe):
                 await bildSenke?(geraet, daten, breite, hoehe)
-            case .vorschauSpeichern, .piep:
-                // Vorschau und Ton-Marke sind nicht Teil dieses Auftrags (VK3).
+            case .vorschauSpeichern(let geraet, let stueck, let daten):
+                await vorschauEmpfang?.stueck(geraet: geraet, stueck, daten: daten)
+            case .piep:
+                // Die Ton-Marke ist nicht Teil dieses Auftrags (VK3).
                 break
             }
         }

@@ -42,7 +42,7 @@ public actor DrehSteuerung {
     private var stelleGemerkt: Stelle?
     /// Stand der Uhr bei Dreh-Zeit 0; nil vor dem ersten Start.
     private var nullUhrMs: Int?
-    private var countdown: (endeUhrMs: Int, art: DrehEingabe)?
+    private var countdown: (endeUhrMs: Int, art: DrehEingabe, start: DynamischerStart?)?
     /// Die Kamera wird gerade gestartet oder gestoppt: andere Befehle warten nicht, sie gehen nicht.
     private var kameraArbeit = false
     private var hinweisText: String?
@@ -59,6 +59,20 @@ public actor DrehSteuerung {
     private var woerterJeClip: [Int: [Wort]]
     /// Nummer (ab 1) des Clips, der gerade aufgenommen wird.
     private var clipNummer = 0
+    /// Dynamischer Dreh (DA10): die laufende Erkennung der Aufnahme, die gerade läuft (nil sonst).
+    private var erkennung: LaufendeErkennung?
+    /// Nummer der Aufnahme, zu der `erkennung` gehört (anders als `clipNummer` bleibt sie bis zum End-Durchgang).
+    private var erkennungClip = 0
+    /// Ablesen/Frei beim Start der Aufnahme (für das Neuaufbauen der Erkennung).
+    private var erkennungModus: DrehTextModus = .ablesen
+    /// Der Schalter „Erkennung“; er gilt ab dem nächsten Start einer Aufnahme (`aufnahme_start.erkennung`).
+    private var erkennungAn: Bool
+
+    /// Womit eine Aufnahme des dynamischen Drehs beginnt: Bereich (wahlweise) und „Ab hier“.
+    private struct DynamischerStart: Sendable {
+        var bereichId: Kennung?
+        var abHier: Bool
+    }
 
     /// - Parameters:
     ///   - ablauf: ein neuer `DrehAblauf` oder ein wiederhergestellter (`wiederaufnehmen`).
@@ -73,6 +87,7 @@ public actor DrehSteuerung {
                 transkripte: [Transkript] = [], transkriptSenke: TranskriptSenke? = nil) {
         self.hinweisText = hinweis
         self.transkriptSenke = transkriptSenke
+        self.erkennungAn = einstellungen.erkennung
         self.woerterJeClip = Self.woerterNachClip(transkripte)
         self.plan = plan
         self.kamera = kamera
@@ -118,7 +133,14 @@ public actor DrehSteuerung {
         -> (steuerung: DrehSteuerung, neueEreignisse: [Ereignis]) {
         var ablauf = DrehAblauf.wiederherstellen(dreh: dreh, plan: plan, geraetId: geraetId, ereignisse: ereignisse,
                                                  textModus: textModus, bisherigeTakes: bisherigeTakes)
-        let neu = ablauf.offeneAufnahmeBeenden()
+        let neu: [Ereignis]
+        if ablauf.dreh.art == .dynamisch {
+            // Dynamischer Dreh (DA10): die offene Aufnahme endet nach dem letzten Wort, und jede Aufnahme ohne Ergebnis bekommt es nachgetragen.
+            neu = DrehErkennung.nachholen(&ablauf, plan: plan, modus: textModus, sprache: einstellungen.sprache,
+                                          woerterJeClip: Self.woerterNachClip(transkripte))
+        } else {
+            neu = ablauf.offeneAufnahmeBeenden()
+        }
         Self.zuordnungErgaenzen(&ablauf, plan: plan, einstellungen: einstellungen,
                                 woerterJeClip: Self.woerterNachClip(transkripte))
         let letzteMs = ablauf.ereignisse.map { $0.zeitMs }.max()
@@ -236,9 +258,12 @@ public actor DrehSteuerung {
         case .pause: art = .fortsetzen
         case .laeuft, .fertig: throw DrehFehler.nichtMoeglich(ablauf.zustand)
         }
-        guard !ablauf.teile.isEmpty else { throw DrehFehler.keineTeile }
+        // Der dynamische Dreh hat keine Teile: sein Start kennt nur den Bereich (`dynamischerStart`).
+        let dynamisch = ablauf.dreh.art == .dynamisch
+        if !dynamisch { guard !ablauf.teile.isEmpty else { throw DrehFehler.keineTeile } }
         hinweisText = nil
-        countdown = (endeUhrMs: uhrMs() + max(0, einstellungen.countdownMs), art: art)
+        countdown = (endeUhrMs: uhrMs() + max(0, einstellungen.countdownMs), art: art,
+                     start: dynamisch ? dynamischerStart() : nil)
         if einstellungen.countdownMs <= 0 {
             return await beginnen()
         }
@@ -259,13 +284,19 @@ public actor DrehSteuerung {
 
     /// „Nochmal“: der Take endet ohne Wertung (nochmal), ein neuer beginnt im selben Teil.
     @discardableResult
-    public func nochmal() async throws -> [Ereignis] { try await befehl(.nochmal) }
+    public func nochmal() async throws -> [Ereignis] {
+        if ablauf.dreh.art == .dynamisch { return try await tippen(.nochmal, ziel: nil) }
+        return try await befehl(.nochmal)
+    }
 
     /// „Weiter“ (auch der Doppeltipp): Der Take ist gut, der nächste Teil beginnt. Nach dem letzten Teil ist der Dreh
     /// fertig, und die Kamera läuft bis zum Ende der Rückgängig-Frist (5 s) weiter. Ein zweites Weiter binnen
     /// `DrehAblauf.doppeltippMs` wird verschluckt (keine Ereignisse).
     @discardableResult
-    public func weiter() async throws -> [Ereignis] { try await befehl(.weiter) }
+    public func weiter() async throws -> [Ereignis] {
+        if ablauf.dreh.art == .dynamisch { return try await tippen(.weiter, ziel: nil) }
+        return try await befehl(.weiter)
+    }
 
     /// „Von vorn“ (nur „In einem durch“, nur während die Aufnahme läuft oder in der Pause): Der Bereich beginnt wieder
     /// beim ersten Teil, die Kamera läuft weiter (derselbe Clip). Der Durchlauf zählt einen weiter, das Mitlesen
@@ -406,6 +437,119 @@ public actor DrehSteuerung {
         return s
     }
 
+    // MARK: - Dynamischer Dreh (DA10)
+
+    /// Eine andere Pille des Plans: Es geht dort weiter (Konzept 3.7). Der Zeiger springt zu `bereichId`. Nur beim dynamischen Dreh,
+    /// nur während die Aufnahme läuft; einen Bereich, den der Plan nicht kennt, gibt es nicht (`unbekannterBereich`).
+    @discardableResult
+    public func pille(_ bereichId: Kennung) async throws -> [Ereignis] {
+        guard ablauf.dreh.art == .dynamisch else { throw SteuerungsFehler.nurDynamisch }
+        let bekannt = !Erkennung.bereiche(plan: plan, auswahl: bereichId, abHier: false, schalter: nil, art: .ablesen).isEmpty
+        guard bekannt else { throw SteuerungsFehler.unbekannterBereich }
+        return try await tippen(.pille, ziel: bereichId)
+    }
+
+    /// Schaltet die Erkennung an oder aus. Es gilt ab der nächsten Aufnahme (`aufnahme_start.erkennung`); die laufende bleibt, wie sie ist.
+    /// Aus: Die Takes entstehen nur aus den Tipps. Bei den anderen Drehs ohne Wirkung.
+    public func erkennungSchalten(_ an: Bool) {
+        erkennungAn = an
+    }
+
+    /// Ist die Erkennung (für die nächste Aufnahme) an?
+    public func erkennungIstAn() -> Bool {
+        erkennungAn
+    }
+
+    /// Der Bereich unter dem Zeiger (dynamischer Dreh). nil, solange keine Aufnahme begonnen hat.
+    public func bereichZeiger() -> Kennung? {
+        ablauf.bereichZeiger ?? erkennung?.bereiche.first?.teilId
+    }
+
+    /// Was die laufende Erkennung gerade sieht; nil außerhalb einer Aufnahme (und bei den anderen Drehs).
+    public func laufenderStand() -> LaufenderStand? {
+        erkennung?.stand
+    }
+
+    /// Womit die nächste Aufnahme beginnt. Die erste: kein Bereich (das ganze Video), nicht „Ab hier“. Danach (nach einer Pause): beim Zeiger,
+    /// und „Ab hier“ war schon gewählt oder die erste Aufnahme hatte keinen Bereich (dann reicht die Auswahl bis zum Ende, wie vorher).
+    private func dynamischerStart() -> DynamischerStart {
+        guard let erste = ablauf.ereignisse.first(where: { $0.art == .aufnahmeStart }) else {
+            return DynamischerStart(bereichId: nil, abHier: false)
+        }
+        return DynamischerStart(bereichId: ablauf.bereichZeiger, abHier: erste.aufnahmeAbHier || erste.aufnahmeBereichId == nil)
+    }
+
+    /// Die Auswahl des Drehs, wie sie der erste Start gewählt hat (der Bereich, „Ab hier“; ohne Bereich das ganze Video), auf der Ebene
+    /// der Art. Weiter geht in dieser Reihenfolge weiter: Eine spätere Aufnahme beginnt beim Zeiger und sieht nur den Rest davon,
+    /// und eine Pille zurück hängt ihren Bereich hinten an; beides dürfte Weiter nicht verwirren. Fehlt der Zeiger dort (eine Pille
+    /// außerhalb der Auswahl), gilt die laufende Liste in der Reihenfolge des Plans.
+    private func weiterListe(art: ErkennungsArt, laufend: [TeilText], zeiger: Kennung?) -> [TeilText] {
+        let erste = ablauf.ereignisse.first(where: { $0.art == .aufnahmeStart })
+        let bereichId = erste?.aufnahmeBereichId
+        let ganz = Erkennung.bereiche(plan: plan, auswahl: bereichId, abHier: (erste?.aufnahmeAbHier ?? false) || bereichId == nil,
+                                      schalter: nil, art: art)
+        if let zeiger, ganz.contains(where: { $0.teilId == zeiger }) { return ganz }
+        return laufend.sorted { $0.nummer < $1.nummer }
+    }
+
+    /// Ein Tipp während der Aufnahme: schreibt `grenze` (DA18) und füttert die Erkennung. Der Zeiger kommt aus dem Ablauf;
+    /// Weiter ohne Erkennung (und bei Frei) rückt ihn zum nächsten Bereich der Auswahl, am Ende heißt es „Fertig“ (Pause).
+    /// Mit Erkennung hört die App, wohin es geht: Weiter lässt den Zeiger stehen. Ein verschluckter Doppeltipp gibt [] zurück.
+    private func tippen(_ tipp: GrenzeTipp, ziel pillenZiel: Kennung?) async throws -> [Ereignis] {
+        try frei()
+        guard countdown == nil else { throw SteuerungsFehler.countdownLaeuft }
+        guard ablauf.zustand == .laeuft, ablauf.aufnahmeOffen else { throw DrehFehler.nichtMoeglich(ablauf.zustand) }
+        let bereiche = erkennung?.bereiche ?? []
+        let zeiger = ablauf.bereichZeiger ?? bereiche.first?.teilId
+        var ziel = pillenZiel
+        var fertig = false
+        if tipp == .weiter, let lauf = erkennung, lauf.art != .ablesen {
+            ziel = Erkennung.zielNachWeiter(bereiche: weiterListe(art: lauf.art, laufend: bereiche, zeiger: zeiger), zeiger: zeiger)
+            fertig = ziel == nil
+        }
+        let grenze = Grenze(tipp: tipp, bereichId: zeiger, zielBereichId: ziel)
+        let t = jetztMs()
+        var neu = try ablauf.grenze(grenze, zeitMs: t)
+        guard !neu.isEmpty else { return [] }
+        let eintrag = ErkennungsTipp(zeitMs: t, grenze: grenze)
+        if let z = ziel, !bereiche.contains(where: { $0.teilId == z }) {
+            // Ein Bereich außerhalb der Auswahl: die Erkennung wird mit ihm neu aufgebaut (dieselbe Regel wie danach).
+            erkennung = DrehErkennung.aufbauen(plan: plan, ereignisse: ablauf.ereignisse, clip: erkennungClip,
+                                               modus: erkennungModus, sprache: einstellungen.sprache,
+                                               woerter: woerterImDreh(clip: erkennungClip, startMs: clipStartMs))
+        } else {
+            erkennung?.tipp(eintrag)
+        }
+        await festhalten(neu)
+        if fertig {
+            neu += try await befehl(.pause)
+        }
+        return neu
+    }
+
+    /// Nach dem Aufnahme-Ende: der End-Durchgang rechnet die ganze Aufnahme neu und schreibt `takes_erkannt`. Ohne Erkennung
+    /// (keine laufende, etwa nach einem Fehler beim Aufbauen) ein leeres Ergebnis, damit die Aufnahme nicht ohne Eintrag bleibt.
+    private func endDurchgang(nach neu: [Ereignis]) async -> [Ereignis] {
+        guard ablauf.dreh.art == .dynamisch, let ende = neu.last(where: { $0.art == .aufnahmeEnde }) else { return [] }
+        let lauf = erkennung
+        erkennung = nil
+        let inhalt = lauf?.ende(endeMs: ende.zeitMs) ?? TakesErkannt(clip: erkennungClip, takes: [], pruefen: [])
+        guard let geschrieben = try? ablauf.takesErkanntSchreiben(inhalt, zeitMs: ende.zeitMs) else { return [] }
+        await festhalten(geschrieben)
+        return geschrieben
+    }
+
+    /// Die gehörten Wörter einer Aufnahme, Zeit ab Start des Drehs.
+    private func woerterImDreh(clip: Int, startMs: Int) -> [Wort] {
+        (woerterJeClip[clip] ?? []).map { Wort(wort: $0.wort, vonMs: $0.vonMs + startMs, bisMs: $0.bisMs + startMs) }
+    }
+
+    /// Ende des letzten Wortes der laufenden Aufnahme + `Erkennung.randMs`, höchstens jetzt; 0 ohne Wörter.
+    private func letztesWortEndeMs() -> Int {
+        guard let letztes = (woerterJeClip[clipNummer] ?? []).map({ $0.bisMs }).max() else { return 0 }
+        return min(jetztMs(), clipStartMs + letztes + Erkennung.randMs)
+    }
+
     // MARK: - Zeit, Stimme und Kamera
 
     /// Wird regelmäßig gerufen (die App z. B. alle 250 ms): beendet den Countdown (Kamera an), beendet den Nachlauf
@@ -420,6 +564,9 @@ public actor DrehSteuerung {
         if ablauf.aufnahmeOffen, let bis = ablauf.nachlaufBisMs, jetztMs() >= bis {
             neu += await nachlaufAbschliessen()
         }
+        if ablauf.aufnahmeOffen, ablauf.dreh.art == .dynamisch {
+            erkennung?.uhr(jetztMs())
+        }
         if ablauf.aufnahmeOffen {
             neu += await speicherPruefen()
         }
@@ -432,11 +579,12 @@ public actor DrehSteuerung {
     @discardableResult
     public func kameraAbbruch(_ grund: KameraAbbruch) async -> [Ereignis] {
         guard ablauf.aufnahmeOffen, !kameraArbeit else { return [] }
-        let neu = ablauf.offeneAufnahmeBeenden()
+        var neu = ablauf.offeneAufnahmeBeenden(nichtFruehrerAlsMs: ablauf.dreh.art == .dynamisch ? letztesWortEndeMs() : 0)
         hinweisText = SteuerungsSaetze.abbruch(grund)
         speicherWarnung = nil
         await festhalten(neu)
         await kameraAnhalten()
+        neu += await endDurchgang(nach: neu)
         return neu
     }
 
@@ -466,11 +614,13 @@ public actor DrehSteuerung {
         let neu = try ablauf.eingabe(eingabe, zeitMs: jetztMs())
         nachEingabe(neu)
         await festhalten(neu)
+        var ergebnis = neu
         if neu.contains(where: { $0.art == .aufnahmeEnde }) {
             await kameraAnhalten()
+            ergebnis += await endDurchgang(nach: neu)
         }
         vorschlaegeSetzen()
-        return neu
+        return ergebnis
     }
 
     /// Hängt die Stimme an das, was der Ablauf getan hat: neuer Teil oder Take → die Stelle springt an den Anfang des
@@ -504,7 +654,12 @@ public actor DrehSteuerung {
         var kopie = ablauf
         let neu: [Ereignis]
         do {
-            neu = try kopie.eingabe(c.art, zeitMs: t)
+            if kopie.dreh.art == .dynamisch {
+                let start = c.start ?? DynamischerStart(bereichId: nil, abHier: false)
+                neu = try kopie.aufnahmeStarten(bereichId: start.bereichId, erkennung: erkennungAn, abHier: start.abHier, zeitMs: t)
+            } else {
+                neu = try kopie.eingabe(c.art, zeitMs: t)
+            }
         } catch {
             if ersterStart { nullUhrMs = nil }
             hinweisText = SteuerungsSaetze.kameraStartetNicht(error)
@@ -523,6 +678,12 @@ public actor DrehSteuerung {
         clipStartMs = t
         clipNummer = nummer
         lauf += 1
+        if ablauf.dreh.art == .dynamisch {
+            erkennungClip = nummer
+            erkennungModus = ablauf.textModus
+            erkennung = DrehErkennung.aufbauen(plan: plan, ereignisse: ablauf.ereignisse, clip: nummer, modus: erkennungModus,
+                                               sprache: einstellungen.sprache, woerter: [])
+        }
         nachEingabe(neu)
         await festhalten(neu)
         await zuhoerenStarten(lauf: lauf)
@@ -609,6 +770,7 @@ public actor DrehSteuerung {
         gehoertZahl += 1
         woerterJeClip[clipNummer, default: []].append(wort)
         let imDreh = Wort(wort: wort.wort, vonMs: wort.vonMs + clipStartMs, bisMs: wort.bisMs + clipStartMs)
+        if ablauf.dreh.art == .dynamisch { erkennung?.wort(imDreh) }
         if istEndWort(imDreh.wort) {
             _ = try? await befehl(.weiter)
             return

@@ -121,6 +121,8 @@ public enum Fehlerwort {
     public static let nichtVorbereitet = "nicht_vorbereitet"
     /// Aus Kürzel, Dreh-Nummer, Buchstabe und Clip-Nummer lässt sich kein Clip-Name bilden (FK3B M1).
     public static let keinName = "kein_name"
+    /// Auftrag E08: Die Kamera hat die Vorschau dieses Clips nicht (und macht sie nicht mehr): die Regie fordert sie nicht weiter an.
+    public static let vorschauFehlt = "vorschau_fehlt"
 
     /// Was die Regie dazu anzeigt, hinter „B nimmt nicht auf: “. nil = ein unbekanntes Wort.
     public static func klartext(_ wort: String) -> String? {
