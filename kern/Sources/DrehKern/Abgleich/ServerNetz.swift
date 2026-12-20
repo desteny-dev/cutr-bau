@@ -170,6 +170,21 @@ public struct ServerNetz: Netz {
         return antwort.status == 409 ? .konflikt(stand) : .gespeichert(stand)
     }
 
+    // MARK: Claude verbinden
+
+    public func claudeVerbindungenHolen() async throws -> [ClaudeVerbindung] {
+        let antwort = try await anfrage("GET", "/api/v1/claude_verbindungen", Optional<Leer>.none)
+        return try lesen(ClaudeVerbindungListe.self, antwort.daten).verbindungen
+    }
+
+    public func claudeVerbindungTrennen(id: String) async throws {
+        // Die Kennung kommt vom Server; sie steht im Weg, darum nur erlaubte Zeichen (sonst gibt es sie nicht).
+        guard !id.isEmpty, id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else {
+            throw NetzFehler.abgelehnt(status: 404, text: "Verbindung nicht gefunden.")
+        }
+        _ = try await anfrage("DELETE", "/api/v1/claude_verbindungen/\(id)", Optional<Leer>.none)
+    }
+
     // MARK: Zahlen
 
     public func kanalZahlenHolen(kanal: Kennung) async throws -> KanalZahlen {
@@ -477,6 +492,10 @@ private struct AbsageJa: Decodable {
 private struct AbsageNein: Decodable {
     let error: String?
     let postlauf: PostLauf?
+}
+
+private struct ClaudeVerbindungListe: Decodable {
+    let verbindungen: [ClaudeVerbindung]
 }
 
 private struct VerbindungListe: Decodable {

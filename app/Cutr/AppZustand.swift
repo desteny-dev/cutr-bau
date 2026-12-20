@@ -19,6 +19,8 @@ struct AppDaten: Sendable {
     var drehs: [DrehMitEreignissen] = []
     /// Sätze zu Schritten, die der Server abgelehnt hat (Auftrag VA2): Sie stehen als Warn-Zeile, bis sie gelesen sind.
     var abgelehnt: [String] = []
+    /// Auftrag E01: Die Aufträge an Claude (aus dem Abgleich); aus ihnen folgt der Stand der Seite „Plan erstellen“.
+    var auftraege: [AuftragStand] = []
 
     static let leer = AppDaten(nutzer: nil, kanaele: [], formate: [], videos: [], plaene: [])
 
@@ -32,7 +34,9 @@ struct AppDaten: Sendable {
     /// Abgleich noch nicht (Kern nachziehen, siehe `berichte/BERICHT_VA2.md`): Drehs zählen hier ohne Ereignisse.
     /// - Parameter abgelehnt: die Schritte, die der Server abgelehnt hat (`AbgleichDienst.nichtUebernommen`); gezeigt werden nur die
     ///   mit einem Satz, den man zeigen darf.
-    static func aus(dokumente: [Dokument], nutzer: Nutzer?, abgelehnt: [NichtUebernommen] = []) -> AppDaten {
+    static func aus(
+        dokumente: [Dokument], nutzer: Nutzer?, abgelehnt: [NichtUebernommen] = [], auftraege: [AuftragStand] = []
+    ) -> AppDaten {
         var daten = AppDaten(nutzer: nutzer, kanaele: [], formate: [], videos: [], plaene: [])
         for dokument in dokumente {
             switch dokument {
@@ -45,6 +49,7 @@ struct AppDaten: Sendable {
             }
         }
         daten.abgelehnt = abgelehnt.compactMap(AnlegeSaetze.satz)
+        daten.auftraege = auftraege
         return daten
     }
 }
@@ -113,6 +118,10 @@ final class AppZustand {
     var anlegeBlatt: AnlegeBlatt?
     /// Das zuletzt angelegte Video: Das Gerüst öffnet seine Seite und setzt den Wert zurück.
     var angelegtesVideo: Kennung?
+    /// Auftrag E01: Welche Seite nach dem Anlegen aufgeht (Wahl „Direkt drehen“ oder „Erst planen“); sonst die Seite des Videos.
+    var angelegtesVideoWeg: NachAnlegen = .videoSeite
+    /// Auftrag E01: „Drehen“ auf der Seite eines Videos: Das Gerüst wechselt in den Tab Dreh und setzt den Wert zurück.
+    var drehWunsch: Kennung?
 
     init(daten: AppDaten, festesJetzt: Zeitpunkt? = nil, mitBeispielZahlen: Bool = false) {
         self.daten = daten

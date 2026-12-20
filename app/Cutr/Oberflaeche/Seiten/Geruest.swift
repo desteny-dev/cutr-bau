@@ -4,6 +4,8 @@ import DrehKern
 /// Wohin man von einer Tab-Seite tiefer geht (Seite von rechts).
 enum Ziel: Hashable {
     case konto
+    /// Konto → „Claude verbinden“ (E01): MCP-Adresse, Anleitung, verbundene Clients.
+    case claudeVerbinden
     case video(Kennung)
     /// Die Seite „Verlauf“: die ganze Zeitleiste der Zahlen.
     case verlauf
@@ -175,7 +177,7 @@ struct Geruest: View {
             switch blatt {
             case .kanal: EmptyView()
             case .format: FormatAnlegenBlatt()
-            case .video(let formatId): VideoAnlegenBlatt(formatId: formatId)
+            case .video(let formatId, let weg): VideoAnlegenBlatt(formatId: formatId, weg: weg)
             }
         }
         // „Kanal hinzufügen“ ist eine Seite (von rechts), kein Blatt: Der Zustand fragt, das Gerüst öffnet sie im Tab, in dem man ist.
@@ -187,12 +189,38 @@ struct Geruest: View {
             }
         }
         // Ein neues Video öffnet gleich seine Seite (im Tab, in dem man gerade ist).
+        // Auftrag E01: Wohin es danach geht, entscheidet die Wahl „Direkt drehen“ oder „Erst planen“ (`NachAnlegen`, Kern).
         .onChange(of: zustand.angelegtesVideo) { _, neu in
             guard let neu else { return }
+            let weg = zustand.angelegtesVideoWeg
             zustand.angelegtesVideo = nil
-            pfade[ort, default: []].append(.video(neu))
+            zustand.angelegtesVideoWeg = .videoSeite
+            switch weg {
+            case .videoSeite:
+                pfade[ort, default: []].append(.video(neu))
+            case .planErstellen:
+                // Die Seite des Videos liegt darunter: „Zurück“ führt dorthin.
+                pfade[ort, default: []].append(contentsOf: [.video(neu), .planErstellen(neu)])
+            case .dreh:
+                geheZumDreh(neu)
+            }
+        }
+        // „Drehen“ auf der Seite eines Videos: heute führt es zur Dreh-Seite (die echte Steuerung kommt mit E04).
+        .onChange(of: zustand.drehWunsch) { _, neu in
+            guard let neu else { return }
+            zustand.drehWunsch = nil
+            geheZumDreh(neu)
         }
         .tint(Farbe.akzent.wert)
+    }
+
+    /// Wechselt in den Tab Dreh und zeigt dort den Tag des Videos (Kern: `DrehEinstieg.tag`).
+    private func geheZumDreh(_ videoId: Kennung) {
+        if let video = zustand.daten.videos.first(where: { $0.id == videoId }) {
+            zustand.waehle(drehTag: DrehEinstieg.tag(video: video, heute: zustand.heute))
+        }
+        kanalOffen = false
+        ort = .dreh
     }
 
     /// Ein Tab mit seinem Navigations-Stapel.
@@ -378,7 +406,10 @@ struct TabStapel: View {
                 .navigationDestination(for: Ziel.self) { ziel in
                     switch ziel {
                     case .konto:
-                        KontoSeite()
+                        KontoSeite(oeffne: { pfad.append($0) })
+                            .safeAreaPadding(.bottom, platzUnten)
+                    case .claudeVerbinden:
+                        ClaudeVerbindenSeite()
                             .safeAreaPadding(.bottom, platzUnten)
                     case .video(let videoId):
                         // Hier ist die Leiste nicht zu sehen (`Ziel.zeigtLeiste`), also kein Platz dafür.

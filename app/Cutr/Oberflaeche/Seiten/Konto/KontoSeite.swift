@@ -5,8 +5,15 @@ import DrehKern
 /// Der Kopf mit „Zurück“ und dem Titel ist der der anderen Unterseiten (wie „Verlauf“). Die Seite rechnet nichts:
 /// Adresse, „vor 2 min“ und „kein Netz“ kommen aus `AnmeldeZustand`.
 /// Ohne Anmeldung (Beispiel-Modus) zeigt die Karte nur die E-Mail und es gibt keinen Knopf.
+/// E01: „Claude verbinden“ führt tiefer (Adresse, Anleitung, Liste); die Server-Adresse ist fest vorgegeben und lässt sich nur hier
+/// ändern („Server ändern“ meldet ab und fragt die neue Adresse).
 struct KontoSeite: View {
     @Environment(AppZustand.self) private var zustand
+    let oeffne: (Ziel) -> Void
+
+    init(oeffne: @escaping (Ziel) -> Void = { _ in }) {
+        self.oeffne = oeffne
+    }
 
     var body: some View {
         let anmeldung = zustand.anmeldung
@@ -22,7 +29,21 @@ struct KontoSeite: View {
                         }
                     }
                 }
+                Karte {
+                    Taste(haptik: .leicht, stil: .zeile, aktion: { oeffne(.claudeVerbinden) }) {
+                        Zeile(ClaudeVerbinden.seitenTitel, unten: {
+                            Nebentext(ClaudeVerbinden.kontoZeile(zustand.kiVerbindung))
+                        }, hinten: {
+                            ZeilenPfeil()
+                        })
+                    }
+                    .accessibilityIdentifier(Bedienkennung.kontoClaude)
+                }
                 if let anmeldung {
+                    Knopf("Server ändern", art: .neben) {
+                        Task { await anmeldung.serverAendernVorbereiten() }
+                    }
+                    .accessibilityIdentifier(Bedienkennung.kontoServerAendern)
                     Knopf("Abmelden", art: .neben) {
                         Task { await anmeldung.abmeldenVorbereiten() }
                     }
@@ -50,7 +71,21 @@ struct KontoSeite: View {
         } message: {
             Text(AnmeldeSaetze.abmeldenSatz(wartend: anmeldung?.wartend ?? 0))
         }
+        .alert(
+            "Server ändern?",
+            isPresented: Binding(
+                get: { anmeldung?.serverAendernNachfrage ?? false },
+                set: { anmeldung?.serverAendernNachfrage = $0 })
+        ) {
+            Button("Server ändern", role: .destructive) {
+                if let anmeldung { Task { await anmeldung.serverAendern() } }
+            }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Du wirst abgemeldet und gibst danach die neue Adresse ein. " + AnmeldeSaetze.abmeldenSatz(wartend: anmeldung?.wartend ?? 0))
+        }
     }
+
 
     /// Die E-Mail des Kontos.
     private var email: String {

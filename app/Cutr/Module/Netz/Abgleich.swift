@@ -5,11 +5,13 @@ import DrehKern
 enum ServerAdresse {
     static let schluessel = "cutr.server_adresse"
 
-    /// Die eingestellte Adresse, z. B. `https://….workers.dev`; nil = noch keine (dann kein Abgleich).
+    /// Die eingestellte Adresse; ohne Einstellung die fest vorgegebene (`ServerVorgabe.adresse`, Auftrag E01).
     static var wert: URL? {
-        guard let text = UserDefaults.standard.string(forKey: schluessel), !text.isEmpty else { return nil }
-        return URL(string: text)
+        guard let text = UserDefaults.standard.string(forKey: schluessel), !text.isEmpty else { return vorgabe }
+        return URL(string: text) ?? vorgabe
     }
+
+    static var vorgabe: URL? { URL(string: ServerVorgabe.adresse) }
 
     static func setzen(_ adresse: URL?) {
         UserDefaults.standard.set(adresse?.absoluteString, forKey: schluessel)

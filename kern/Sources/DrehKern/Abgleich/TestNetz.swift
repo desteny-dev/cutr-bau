@@ -29,6 +29,7 @@ public actor TestServer {
     private var dateien: [Kennung: [Datei]] = [:]
     private var verbindungen: [Kennung: [Verbindung]] = [:]
     private var auftraege: [Kennung: AuftragEintrag] = [:]
+    private var claudeClients: [ClaudeVerbindung] = []
     private var ereignisse: [Kennung: [Ereignis]] = [:]
     private var kanalZahlen: [Kennung: KanalZahlen] = [:]
     private var nummer = 0
@@ -99,6 +100,12 @@ public actor TestServer {
 
     /// Dateien eines Kanals, wie der PC-Helfer sie gemeldet hat.
     public func dateienEinspielen(kanal: Kennung, _ liste: [Datei]) { dateien[kanal] = liste }
+
+    /// Die verbundenen Claude-Clients, wie der Server sie hat (E01).
+    public func claudeVerbindungenEinspielen(_ liste: [ClaudeVerbindung]) { claudeClients = liste }
+
+    /// Die Claude-Clients, die der Server noch hat.
+    public func claudeVerbindungen() -> [ClaudeVerbindung] { claudeClients }
 
     /// Verbindungen eines Kanals, wie der Server sie hat.
     public func verbindungenEinspielen(kanal: Kennung, _ liste: [Verbindung]) { verbindungen[kanal] = liste }
@@ -323,6 +330,19 @@ public actor TestServer {
         return .abgesagt(e.lauf, satz: unsicher ? PostZustandSatz.absagenUnsicherSatz(plattform) : nil)
     }
 
+    func claudeVerbindungenHolen(token: String?) throws -> [ClaudeVerbindung] {
+        try pruefen(token)
+        return claudeClients
+    }
+
+    func claudeVerbindungTrennen(token: String?, id: String) throws {
+        try pruefen(token)
+        guard let stelle = claudeClients.firstIndex(where: { $0.id == id }) else {
+            throw NetzFehler.abgelehnt(status: 404, text: "Verbindung nicht gefunden.")
+        }
+        claudeClients.remove(at: stelle)
+    }
+
     func verbindungenHolen(token: String?, kanal: Kennung) throws -> [Verbindung] {
         try pruefen(token)
         return verbindungen[kanal] ?? []
@@ -491,6 +511,20 @@ public actor TestNetz: Netz {
         let token = sitzung.lesen()
         return try await anfrage("POST /videos/\(video.text)/posten/\(plattform.rawValue)/absagen") {
             try await self.server.absagen(token: token, video: video, plattform: plattform)
+        }
+    }
+
+    public func claudeVerbindungenHolen() async throws -> [ClaudeVerbindung] {
+        let token = sitzung.lesen()
+        return try await anfrage("GET /claude_verbindungen") {
+            try await self.server.claudeVerbindungenHolen(token: token)
+        }
+    }
+
+    public func claudeVerbindungTrennen(id: String) async throws {
+        let token = sitzung.lesen()
+        try await anfrage("DELETE /claude_verbindungen/\(id)") {
+            try await self.server.claudeVerbindungTrennen(token: token, id: id)
         }
     }
 

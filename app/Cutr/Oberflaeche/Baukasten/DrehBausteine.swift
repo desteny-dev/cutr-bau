@@ -622,8 +622,8 @@ struct NeuesVideoFeldAnsicht: View {
 }
 
 /// Die Wahl für ein neues Video (D10): die Felder als Raster (3 Spalten) – die Formate, „Ohne Format“ und „Neues Format“. Ein Feld,
-/// das ein Video anlegt, wird gewählt; darunter erscheinen die zwei Wege „Direkt drehen“ und „Erst planen“. Beides führt heute zum
-/// Blatt „Neues Video“ und dann zur Seite des Videos (wie bisher). „Neues Format“ öffnet gleich das Anlegen eines Formats.
+/// das ein Video anlegt, wird gewählt; darunter erscheinen die zwei Wege „Direkt drehen“ und „Erst planen“. Beides führt zum
+/// Blatt „Neues Video“; danach geht „Direkt drehen“ in den Tab Dreh, „Erst planen“ zu „Plan erstellen“ (E01). „Neues Format“ öffnet gleich das Anlegen eines Formats.
 struct NeuesVideoWahl: View {
     @Environment(AppZustand.self) private var zustand
     @State private var formatPlatz: Int?
@@ -672,14 +672,15 @@ struct NeuesVideoWahl: View {
             }
             if let wahl = gewaehlt {
                 VStack(spacing: Abstand.mittel) {
-                    Knopf("Direkt drehen", symbol: "video") {
-                        oeffne(.video(formatId: wahl.formatId))
+                    // Auftrag E01: Die Wahl wirkt – sie bestimmt, welche Seite nach dem Anlegen aufgeht (`NeuesVideoWeg`).
+                    Knopf(NeuesVideoWeg.direktDrehen.knopf, symbol: "video") {
+                        oeffne(.video(formatId: wahl.formatId, weg: .direktDrehen))
                     }
-                    .accessibilityIdentifier(Bedienkennung.drehTab("direkt"))
-                    Knopf("Erst planen", symbol: "list.bullet", art: .neben) {
-                        oeffne(.video(formatId: wahl.formatId))
+                    .accessibilityIdentifier(Bedienkennung.drehTab(NeuesVideoWeg.direktDrehen.kennungTeil))
+                    Knopf(NeuesVideoWeg.erstPlanen.knopf, symbol: "list.bullet", art: .neben) {
+                        oeffne(.video(formatId: wahl.formatId, weg: .erstPlanen))
                     }
-                    .accessibilityIdentifier(Bedienkennung.drehTab("erst_planen"))
+                    .accessibilityIdentifier(Bedienkennung.drehTab(NeuesVideoWeg.erstPlanen.kennungTeil))
                 }
             }
         }

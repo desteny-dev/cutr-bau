@@ -7,13 +7,16 @@ import DrehKern
 struct VideoAnlegenBlatt: View {
     @Environment(AppZustand.self) private var zustand
     let formatId: Kennung?
+    /// Auftrag E01: „Direkt drehen“ oder „Erst planen“; nil = nach dem Anlegen die Seite des Videos.
+    let weg: NeuesVideoWeg?
     @State private var titel = ""
     @State private var saetze: [String] = []
     @State private var laeuft = false
 
     /// `anfangSaetze`: Sätze, die schon beim Erscheinen dastehen (für den Katalog: der Zustand „Eingabe gilt nicht“).
-    init(formatId: Kennung?, anfangSaetze: [String] = []) {
+    init(formatId: Kennung?, weg: NeuesVideoWeg? = nil, anfangSaetze: [String] = []) {
         self.formatId = formatId
+        self.weg = weg
         _saetze = State(initialValue: anfangSaetze)
     }
 
@@ -40,7 +43,7 @@ struct VideoAnlegenBlatt: View {
         guard !laeuft else { return }
         laeuft = true
         Task {
-            let ergebnis = await zustand.legeVideoAn(titel: titel, formatId: formatId)
+            let ergebnis = await zustand.legeVideoAn(titel: titel, formatId: formatId, weg: weg)
             laeuft = false
             switch ergebnis {
             case .angelegt: zustand.anlegeBlatt = nil

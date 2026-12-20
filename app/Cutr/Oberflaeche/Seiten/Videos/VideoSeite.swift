@@ -49,6 +49,13 @@ struct VideoSeite: View {
     private func seite(_ video: Video) -> some View {
         let inhalt = zustand.videoSeiteInhalt(von: video)
         kopf(video, inhalt)
+        // Auftrag E01: „Drehen“ führt zur Dreh-Seite (die echte Dreh-Steuerung kommt mit E04). Ein Video, das online ist, wird nicht gedreht.
+        if inhalt.karte != .zahlen {
+            Knopf(DrehEinstieg.knopf, symbol: "video") {
+                zustand.drehWunsch = videoId
+            }
+            .accessibilityIdentifier(Bedienkennung.videoSeite("drehen"))
+        }
         kacheln(inhalt)
         if let timeline = inhalt.timeline {
             Karte {

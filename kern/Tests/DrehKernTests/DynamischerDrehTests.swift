@@ -285,9 +285,12 @@ struct DynamischerDrehTests {
         #expect(plan.maengel.contains { $0.pfad.hasSuffix("/ab_satz") })
     }
 
-    @Test("Die bestehende Ableitung der Takes übergeht die neuen Ereignisse (die neue kommt in DA02)")
+    // DA02: Für die Art `dynamisch` liest die Ableitung jetzt die Belegung (Tests in `BelegungTests`). Dieser Test prüft darum
+    // dieselben Ereignisse in einem Dreh alter Art: Dort bleiben die neuen Ereignisse ohne Wirkung.
+    @Test("Die Ableitung der alten Dreh-Arten übergeht die neuen Ereignisse")
     func alteAbleitungUebergehtNeues() throws {
-        let mit = try DrehBeispiele.mitEreignissen("dynamisch")
+        var mit = try DrehBeispiele.mitEreignissen("dynamisch")
+        mit.dreh.art = .teilFuerTeil
         let ohneNeues = DrehMitEreignissen(dreh: mit.dreh, ereignisse: mit.ereignisse.filter { e in
             ![.takesErkannt, .takeGrenzen, .takeVerworfen, .pruefenGeloest, .takeKamera, .grenze, .takeBewertet].contains(e.art)
         })

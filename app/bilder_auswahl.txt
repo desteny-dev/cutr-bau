@@ -4,3 +4,9 @@
 # Die Zeile +video startet auch bei Auswahl die Vorführung (im vollen Lauf läuft sie immer).
 # Trifft ein Anfang keine Seite, endet der Bilder-Schritt rot („Auswahl ‚xyz‘ trifft keine Seite“).
 # Vor dem Push auf main wieder leeren (Auftrag E00 hat sie geleert).
+claude_verbinden
+konto
+plan_erstellen
+video_seite_geplant
+dreh_neues_video
+anmelden

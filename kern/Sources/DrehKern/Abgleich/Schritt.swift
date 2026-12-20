@@ -31,6 +31,8 @@ public enum VideoFeld: Codable, Hashable, Sendable {
     case folgeNummer(Int?)
     case originalId(Kennung?)
     case termin(Kalendertag?)
+    /// Die Sprech-Art bei diesem Video (E01); nil = es gilt die Vorgabe des Nutzers.
+    case drehText(DrehTextModus?)
 }
 
 /// Ein Feld eines Abschnitts mit neuem Wert.
@@ -222,6 +224,7 @@ extension Schritt {
             case .folgeNummer(let w): v.folgeNummer = w
             case .originalId(let w): v.originalId = w
             case .termin(let w): v.termin = w
+            case .drehText(let w): v.drehText = w
             }
             return .neu(.video(v))
 

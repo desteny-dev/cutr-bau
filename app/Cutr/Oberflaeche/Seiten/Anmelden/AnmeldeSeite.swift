@@ -121,6 +121,12 @@ struct AnmeldeSeite: View {
         } else if let hinweis = anmeldung.hinweis {
             Nebentext(hinweis)
                 .padding(.horizontal, Abstand.rand)
+        } else if anmeldung.schritt == .server, !ServerVorgabe.istVorgabe(anmeldung.serverText) {
+            // Auftrag E01: Die Adresse ist fest vorgegeben; wer sie geändert hat, kommt mit einem Tipp zurück.
+            TextVerweis("Vorgabe verwenden", kennung: Bedienkennung.anmeldenServerVorgabe) {
+                anmeldung.serverVorgabeEinsetzen()
+            }
+            .padding(.horizontal, Abstand.mittel)
         }
     }
 

@@ -178,6 +178,12 @@ public protocol Netz: Sendable {
     func auftraegeHolen(nurOffene: Bool) async throws -> [AuftragStand]
     func auftragAendern(_ id: Kennung, basis: Int, _ aenderung: AuftragAenderung) async throws -> AuftragAntwort
 
+    // Claude verbinden (E01)
+    /// Die verbundenen Claude-Clients (`GET /api/v1/claude_verbindungen`).
+    func claudeVerbindungenHolen() async throws -> [ClaudeVerbindung]
+    /// Trennt einen Client endgültig (`DELETE /api/v1/claude_verbindungen/<id>`); seine Token gelten sofort nicht mehr.
+    func claudeVerbindungTrennen(id: String) async throws
+
     // Zahlen (VK5)
     /// Die Zahlen eines Kanals (`GET /api/v1/kanaele/<id>/zahlen`, Format `schema/kanal_zahlen.schema.json`). Immer genau eines Kanals.
     func kanalZahlenHolen(kanal: Kennung) async throws -> KanalZahlen
@@ -220,6 +226,15 @@ extension Netz {
     }
     public func verbindungTrennen(kanal: Kennung, plattform: Plattform) async throws -> VerbindungGetrennt {
         throw NetzFehler.keinNetz("Verbindungen gibt es bei diesem Netz nicht.")
+    }
+
+    /// Für Netze ohne Claude-Verbindungen (z. B. Stellvertreter in Tests): es gibt sie nicht. Die echten Fassungen überschreiben das.
+    public func claudeVerbindungenHolen() async throws -> [ClaudeVerbindung] {
+        throw NetzFehler.keinNetz("Claude-Verbindungen gibt es bei diesem Netz nicht.")
+    }
+
+    public func claudeVerbindungTrennen(id: String) async throws {
+        throw NetzFehler.keinNetz("Claude-Verbindungen gibt es bei diesem Netz nicht.")
     }
 
     /// Für Netze ohne Zahlen (z. B. Stellvertreter in Tests): es gibt keine. Die echten Fassungen (`ServerNetz`, `TestNetz`) überschreiben das.

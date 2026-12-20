@@ -555,6 +555,18 @@ public actor AbgleichDienst {
         try await mitAnmeldung { try await self.netz.verbindungTrennen(kanal: kanal, plattform: plattform) }
     }
 
+    // MARK: Claude verbinden (E01)
+
+    /// Die verbundenen Claude-Clients (`GET /api/v1/claude_verbindungen`).
+    public func claudeVerbindungenHolen() async throws -> [ClaudeVerbindung] {
+        try await mitAnmeldung { try await self.netz.claudeVerbindungenHolen() }
+    }
+
+    /// Trennt einen Client endgültig. Die App ruft das erst nach der Rückgängig-Frist (`ClaudeVerbinden.rueckgaengigSekunden`).
+    public func claudeVerbindungTrennen(id: String) async throws {
+        try await mitAnmeldung { try await self.netz.claudeVerbindungTrennen(id: id) }
+    }
+
     // MARK: Anmeldung
 
     public func codeAnfordern(email: String) async throws {

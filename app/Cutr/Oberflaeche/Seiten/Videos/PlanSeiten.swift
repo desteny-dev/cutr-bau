@@ -233,24 +233,31 @@ struct PlanSatz: View {
 // MARK: - Plan erstellen
 
 /// Die Seite „Plan erstellen“: oben, was passiert oder was fehlt (Titel und Zeile aus dem Kern), darunter die Sprech-Art
-/// (Ablesen · Frei sprechen) und der Hauptknopf. Ohne KI führt er ins Konto (Claude verbinden), verbunden legt „Planen lassen“
-/// einen Auftrag für Claude an; dann steht „Claude plant…“.
+/// (Ablesen · Frei sprechen) und der Hauptknopf. Ohne KI führt er zu „Claude verbinden“ (daneben „Trotzdem planen lassen“: nichts
+/// wird gesperrt); verbunden legt „Planen lassen“ einen Auftrag für Claude an, dann steht „Claude plant…“; steht der Plan,
+/// führt der Knopf zur Plan-Seite. Der Stand kommt aus den Daten des Abgleichs (`AppZustand.planErstellenStand`).
 /// „Von Hand planen“ fehlt mit Absicht: Einen Plan-Editor gibt es in der App noch nicht (kein Knopf ohne Wirkung).
 struct PlanErstellenSeite: View {
     @Environment(AppZustand.self) private var zustand
     let videoId: Kennung
     let oeffne: (Ziel) -> Void
-    @State private var stand: PlanErstellenStand
-    @State private var modus: DrehTextModus = .ablesen
-    /// Der Auftrag, den „Planen lassen“ angelegt hat. Noch nur auf dieser Seite: Die App hat keine Ablage für Claude-Aufträge.
-    @State private var auftrag: ClaudeAuftrag?
+    /// Fester Stand für Bilder und Tests; nil = aus den Daten.
+    private let festerStand: PlanErstellenStand?
+    /// Die Wahl der Sprech-Art auf dieser Seite; nil = die am Video, sonst die Vorgabe des Nutzers.
+    @State private var modusWahl: DrehTextModus?
 
-    /// - Parameters:
-    ///   - stand: fester Stand für Bilder und Tests; nil = aus den Daten (heute ist keine KI verbunden: „Keine KI verbunden“).
     init(videoId: Kennung, stand: PlanErstellenStand? = nil, oeffne: @escaping (Ziel) -> Void = { _ in }) {
         self.videoId = videoId
         self.oeffne = oeffne
-        _stand = State(initialValue: stand ?? PlanErstellen.stand(quelle: nil, auftrag: nil))
+        self.festerStand = stand
+    }
+
+    private var stand: PlanErstellenStand {
+        festerStand ?? zustand.planErstellenStand(videoId: videoId)
+    }
+
+    private var modus: DrehTextModus {
+        modusWahl ?? zustand.planModus(videoId: videoId)
     }
 
     var body: some View {
@@ -262,6 +269,10 @@ struct PlanErstellenSeite: View {
                 if let titel = seite.hauptKnopf, let aktion = hauptAktion(seite.stand) {
                     Knopf(titel, art: .haupt, aktion: aktion)
                         .accessibilityIdentifier(Bedienkennung.planErstellen("haupt"))
+                }
+                if let titel = seite.trotzdemKnopf {
+                    Knopf(titel, art: .neben) { planenLassen() }
+                        .accessibilityIdentifier(Bedienkennung.planErstellen("trotzdem"))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -309,7 +320,7 @@ struct PlanErstellenSeite: View {
                         SchalterPlatz<DrehTextModus>(
                             PlanErstellen.modusWort(art), wert: art,
                             kennung: Bedienkennung.planErstellen("modus_" + art.rawValue))
-                    }, gewaehlt: $modus)
+                    }, gewaehlt: Binding(get: { modus }, set: { modusWahl = $0 }))
                 } else {
                     Text(PlanErstellen.modusWort(modus))
                         .font(Schrift.zeilenTitel.font)
@@ -324,21 +335,25 @@ struct PlanErstellenSeite: View {
     private func hauptAktion(_ stand: PlanErstellenStand) -> (() -> Void)? {
         switch stand {
         case .keineKI:
-            return { oeffne(.konto) }
-        case .bereit(let quelle):
-            return { planenLassen(quelle) }
+            return { oeffne(.claudeVerbinden) }
+        case .bereit:
+            return { planenLassen() }
+        case .fehler(let fehler):
+            if fehler == .abgemeldet {
+                return { Task { await zustand.anmeldung?.abmelden() } }
+            }
+            return { planenLassen() }
+        case .planDa:
+            return { oeffne(.plan(videoId)) }
         case .plant, .vorschlag:
             // „Vorschlag ansehen“ braucht die Ansicht des Vorschlags; die gibt es noch nicht.
             return nil
         }
     }
 
-    private func planenLassen(_ quelle: PlanQuelle) {
-        let neu = PlanErstellen.auftrag(videoId: videoId, modus: modus, jetzt: zustand.jetzt)
-        auftrag = neu
-        Bewegung.mit(.wechsel) {
-            stand = PlanErstellen.stand(quelle: quelle, auftrag: neu)
-        }
+    private func planenLassen() {
+        let gewaehlt = modus
+        Task { await zustand.planenLassen(videoId: videoId, modus: gewaehlt) }
     }
 }
 

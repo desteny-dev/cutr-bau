@@ -30,11 +30,13 @@ public struct Take: Hashable, Sendable {
     public var nummer: Int
     /// Abdeckung des Texts in Prozent (nur „In einem durch“ mit Text; sonst nil).
     public var abdeckung: Int?
+    /// Feste Kennung des erkannten Takes (nur Dreh-Art `dynamisch`, aus der `Belegung`; sonst nil).
+    public var takeId: Kennung?
 
     public var dauerMs: Int { bisMs - vonMs }
 
     public init(teilId: Kennung, drehId: Kennung, clip: Int, clipStartMs: Int, vonMs: Int, bisMs: Int,
-                urteil: TakeUrteil?, sicher: Bool, nummer: Int, abdeckung: Int? = nil) {
+                urteil: TakeUrteil?, sicher: Bool, nummer: Int, abdeckung: Int? = nil, takeId: Kennung? = nil) {
         self.teilId = teilId
         self.drehId = drehId
         self.clip = clip
@@ -45,6 +47,7 @@ public struct Take: Hashable, Sendable {
         self.sicher = sicher
         self.nummer = nummer
         self.abdeckung = abdeckung
+        self.takeId = takeId
     }
 }
 
@@ -107,6 +110,8 @@ public enum TakeAbleitung {
     enum Schritt {
         case take(Take)
         case besterTake(teilId: Kennung, drehId: Kennung, vonMs: Int)
+        /// `bester_take` in der Form des dynamischen Drehs: der Take mit dieser festen Kennung (Grenzen dürfen sich geändert haben).
+        case besterTakeKennung(teilId: Kennung, takeId: Kennung)
         case zeichen(teilId: Kennung, TeilZeichen)
     }
 
@@ -195,7 +200,7 @@ public enum TakeAbleitung {
                     g.verlauf[take.teilId]!.takes.append(take)
                     g.takes.append(take)
                     schritt = .take(take)
-                case .besterTake(let teil, _, _):
+                case .besterTake(let teil, _, _), .besterTakeKennung(let teil, _):
                     merke(teil)
                 case .zeichen(let teil, _):
                     merke(teil)
@@ -223,6 +228,12 @@ public enum TakeAbleitung {
                     g.verlauf[teil]!.handZeichen = nil
                     g.verlauf[teil]!.handGutTake = nil
                 }
+            case .besterTakeKennung(let teil, let takeId):
+                if let t = g.verlauf[teil]!.takes.last(where: { $0.takeId == takeId }) {
+                    g.verlauf[teil]!.handBest = t
+                    g.verlauf[teil]!.handZeichen = nil
+                    g.verlauf[teil]!.handGutTake = nil
+                }
             case .zeichen(let teil, let z):
                 g.verlauf[teil]!.handZeichen = z
                 g.verlauf[teil]!.handGutTake = z == .gut ? g.verlauf[teil]!.letzter : nil
@@ -238,7 +249,7 @@ public enum TakeAbleitung {
     /// (App beendet, Absturz) endet am letzten davon, nicht an einem späteren ✕ oder einer Bestätigung.
     static let aufnahmeArten: Set<EreignisArt> = [
         .aufnahmeStart, .aufnahmeEnde, .takeStart, .takeEnde, .merken, .pause, .tonMarke, .textModus,
-        .stelleImText, .neustartErkannt, .rueckgaengig,
+        .stelleImText, .neustartErkannt, .rueckgaengig, .grenze,
     ]
 
     /// Ereignisse eines Drehs nach Zeit, bei gleicher Zeit in Datei-Reihenfolge.
@@ -331,7 +342,8 @@ public enum TakeAbleitung {
         // Ereignisse der Kopplung (Gerät da/weg, Uhr, Kamera gewählt) zählen nicht, auch nicht als letztes Ereignis.
         // Ereignisse anderer Geräte (Kameras) zählen nicht: Takes kommen nur aus den Knöpfen der Regie (FP2 M8).
         let ereignisse = gueltig(d.ereignisse)
-        let knoepfeZaehlen = d.dreh.art != .inEinemDurch
+        // Dynamischer Dreh: Takes kommen nur aus der Belegung (DA02), nie aus Knopf-Ereignissen.
+        let knoepfeZaehlen = d.dreh.art != .inEinemDurch && d.dreh.art != .dynamisch
         let drehId = d.dreh.id
         let alleClips = clips(ereignisse)
 
@@ -373,7 +385,9 @@ public enum TakeAbleitung {
                     offen = (teil, beginn)
                 }
             case .besterTake:
-                if let teil = e.teilId, let von = e.daten[DatenSchluessel.takeVonMs]?.ganzzahl {
+                if d.dreh.art == .dynamisch, case .besterTake(let takeId, let bereichId)? = e.dynamisch {
+                    a.schritte.append(ZeitSchritt(zeitMs: e.zeitMs, schritt: .besterTakeKennung(teilId: bereichId, takeId: takeId)))
+                } else if let teil = e.teilId, let von = e.daten[DatenSchluessel.takeVonMs]?.ganzzahl {
                     let ziel = e.daten[DatenSchluessel.takeDrehId]?.kennung ?? drehId
                     a.schritte.append(ZeitSchritt(zeitMs: e.zeitMs, schritt: .besterTake(teilId: teil, drehId: ziel, vonMs: von)))
                 }
@@ -419,9 +433,27 @@ public enum TakeAbleitung {
                 }
             a.schritte.insert(contentsOf: takes, at: stelle)
         }
+        if d.dreh.art == .dynamisch { a.schritte.insert(contentsOf: dynamischeTakes(d, drehId: drehId), at: 0) }
         // Frei drehen: keine Teile, also keine Takes und keine Zeichen (Merken bleibt in den Ereignissen).
         if d.dreh.art == .frei { a.schritte = [] }
         return a
+    }
+
+    /// Die Takes eines dynamischen Drehs: die Takes der `Belegung` (ohne verworfene), nach Aufnahme und Beginn. `teilId` ist der
+    /// Bereich des Takes (Abschnitt oder Szene). Vorläufig bis DA05/DA19: ein Take mit `ganz` nein zählt wie abgebrochen, sonst wie gut.
+    /// Zeit des Schritts ist das Ende des Takes (wie bei den Knöpfen).
+    static func dynamischeTakes(_ d: DrehMitEreignissen, drehId: Kennung) -> [ZeitSchritt] {
+        let belegung = Belegung.aus(d)
+        var starts: [Int: Int] = [:]
+        for a in belegung.aufnahmen { starts[a.nummer] = a.startMs }
+        return belegung.takes.compactMap { s -> ZeitSchritt? in
+            guard let t = s.take else { return nil }
+            let urteil: TakeUrteil = t.ganz == false ? .abgebrochen : .gut
+            return ZeitSchritt(zeitMs: s.bisMs, schritt: .take(Take(
+                teilId: t.bereichId, drehId: drehId, clip: s.clip, clipStartMs: starts[s.clip] ?? 0,
+                vonMs: s.vonMs, bisMs: s.bisMs, urteil: urteil, sicher: true, nummer: 0,
+                abdeckung: t.abdeckung, takeId: t.takeId)))
+        }
     }
 
     /// Die Reihenfolge der Vorschläge (und damit der Take-Nummern): nach Beginn, Ende, Teil. Eine Stelle für Takes und Ansicht.

@@ -257,18 +257,32 @@ final class AnmeldenTests: XCTestCase {
 
     // MARK: Ergänzend
 
-    func testOhneAdresseBeginntDieAnmeldungBeimServer() async {
+    /// Auftrag E01: Ohne eigene Einstellung gilt die fest vorgegebene Adresse; die Anmeldung beginnt bei der E-Mail.
+    func testOhneAdresseBeginntDieAnmeldungMitDerVorgabe() async {
         let welt = welt()
         let anmeldung = welt.app().anmeldung!
         await anmeldung.starten()
         XCTAssertEqual(anmeldung.phase, .anmelden)
-        XCTAssertEqual(anmeldung.schritt, .server)
+        XCTAssertEqual(anmeldung.schritt, .email)
+        XCTAssertEqual(anmeldung.serverAdresse, ServerAdresse.vorgabe)
+        XCTAssertNil(welt.adresse, "Die Vorgabe wird nicht als eigene Einstellung gemerkt")
+    }
+
+    /// „Vorgabe verwenden“ im Schritt Server setzt die fest vorgegebene Adresse wieder ein.
+    func testVorgabeEinsetzen() async {
+        let anmeldung = welt().app().anmeldung!
+        await anmeldung.starten()
+        anmeldung.zurueck(zu: .server)
+        anmeldung.serverEingeben("anderer.test")
+        anmeldung.serverVorgabeEinsetzen()
+        XCTAssertTrue(ServerVorgabe.istVorgabe(anmeldung.serverText))
     }
 
     func testUngueltigeServerAdresseGibtEinenSatz() async {
         let welt = welt()
         let anmeldung = welt.app().anmeldung!
         await anmeldung.starten()
+        anmeldung.zurueck(zu: .server)
         anmeldung.serverEingeben("das ist keine Adresse")
         anmeldung.serverWeiter()
         XCTAssertEqual(anmeldung.fehler?.satz, AnmeldeSaetze.serverUngueltig)

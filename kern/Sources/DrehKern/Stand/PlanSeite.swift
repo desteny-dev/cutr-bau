@@ -141,6 +141,43 @@ public enum PlanErstellenStand: Hashable, Sendable {
     case plant(PlanQuelle)
     /// Ein Vorschlag liegt vor: übernehmen oder verwerfen.
     case vorschlag(PlanQuelle)
+    /// Der Auftrag ist erledigt und der Plan steht im Video (E01).
+    case planDa(PlanQuelle)
+    /// Der Auftrag ging nicht an den Server (E01): Die Seite sagt warum und bietet „Noch einmal“.
+    case fehler(PlanFehler)
+}
+
+/// Warum „Planen lassen“ nicht ging.
+public enum PlanFehler: Hashable, Sendable {
+    /// Kein Netz oder der Server antwortet nicht: später noch einmal.
+    case keinNetz
+    /// Der Server hat den Auftrag nicht angenommen.
+    case abgelehnt
+    /// Die Sitzung ist abgelaufen: neu anmelden.
+    case abgemeldet
+
+    public init(_ fehler: NetzFehler) {
+        switch fehler {
+        case .keinNetz, .serverFehler: self = .keinNetz
+        case .abgemeldet: self = .abgemeldet
+        case .abgelehnt, .antwortUnlesbar: self = .abgelehnt
+        }
+    }
+
+    public var titel: String {
+        switch self {
+        case .keinNetz, .abgelehnt: return "Planen ging nicht"
+        case .abgemeldet: return "Du bist abgemeldet"
+        }
+    }
+
+    public var zeile: String {
+        switch self {
+        case .keinNetz: return "Kein Netz oder der Server antwortet nicht. Dein Video bleibt, versuch es gleich noch einmal."
+        case .abgelehnt: return "Der Server hat den Auftrag nicht angenommen. Dein Video bleibt, versuch es noch einmal."
+        case .abgemeldet: return "Melde dich wieder an, dann kann Claude planen."
+        }
+    }
 }
 
 /// Die Seite „Plan erstellen“: Stand, Texte und welche Knöpfe es gibt.
@@ -153,6 +190,9 @@ public struct PlanErstellen: Hashable, Sendable {
     public var zeile: String
     /// Der Hauptknopf; nil, wenn gerade geplant wird.
     public var hauptKnopf: String?
+    /// Ein zweiter Weg, wenn der Hauptknopf zum Verbinden führt: den Auftrag trotzdem anlegen (er wartet, bis Claude verbunden ist).
+    /// nil in allen anderen Ständen. Nichts wird gesperrt.
+    public var trotzdemKnopf: String?
     /// „Von Hand planen“ steht immer da (nichts wird gesperrt).
     public var vonHandKnopf: String { "Von Hand planen" }
     /// Die Sprech-Art kann man wählen, solange nicht geplant wird.
@@ -176,15 +216,48 @@ public struct PlanErstellen: Hashable, Sendable {
 
     /// Der Stand aus den Daten: verbundene Quelle (nil = keine) und der jüngste Auftrag „Plan erstellen“ dieses Videos.
     public static func stand(quelle: PlanQuelle?, auftrag: ClaudeAuftrag?) -> PlanErstellenStand {
-        guard let quelle else { return .keineKI }
-        guard let auftrag, auftrag.art == .planErstellen else { return .bereit(quelle) }
-        switch auftrag.status {
-        case .offen: return .plant(quelle)
-        case .erledigt:
-            if auftrag.vorschlag != nil && auftrag.vorschlagEntscheidung == nil { return .vorschlag(quelle) }
-            return .bereit(quelle)
-        case .vonHand: return .bereit(quelle)
+        stand(verbindung: quelle.map { .verbunden($0) } ?? .keine, auftrag: auftrag, planVorhanden: false, fehler: nil)
+    }
+
+    /// Der Stand aus allen Daten (E01). Die Reihenfolge ist die Regel:
+    /// 1. Ein Auftrag läuft → „Claude plant…“ (auch wenn die Liste der Verbindungen gerade fehlt).
+    /// 2. Ein Vorschlag wartet auf eine Entscheidung → „Vorschlag ansehen“.
+    /// 3. Das Senden ging schief → der Fehler mit „Noch einmal“.
+    /// 4. Der jüngste Auftrag ist erledigt und der Plan steht → „Plan ist da“.
+    /// 5. Sonst: keine KI verbunden → der Weg zum Verbinden; unbekannt (nicht gefragt, kein Netz) oder verbunden → „Planen lassen“.
+    /// `planVorhanden`: Der Plan des Videos hat mindestens einen Abschnitt (`hatPlan`).
+    public static func stand(
+        verbindung: KIVerbindung, auftrag: ClaudeAuftrag?, planVorhanden: Bool, fehler: PlanFehler?
+    ) -> PlanErstellenStand {
+        let quelle: PlanQuelle
+        switch verbindung {
+        case .verbunden(let q): quelle = q
+        case .unbekannt, .keine: quelle = .claude
         }
+        if let auftrag, auftrag.art == .planErstellen {
+            switch auftrag.status {
+            case .offen: return .plant(quelle)
+            case .erledigt:
+                if auftrag.vorschlag != nil && auftrag.vorschlagEntscheidung == nil { return .vorschlag(quelle) }
+            case .vonHand: break
+            }
+        }
+        if let fehler { return .fehler(fehler) }
+        if let auftrag, auftrag.art == .planErstellen, auftrag.status == .erledigt, planVorhanden { return .planDa(quelle) }
+        if verbindung == .keine { return .keineKI }
+        return .bereit(quelle)
+    }
+
+    /// Hat das Video einen Plan, den man ansehen kann (mindestens ein Abschnitt)?
+    public static func hatPlan(_ plan: Plan?) -> Bool {
+        !(plan?.abschnitte.isEmpty ?? true)
+    }
+
+    /// Der jüngste Auftrag „Plan erstellen“ eines Videos aus der Liste der Aufträge.
+    public static func juengsterAuftrag(videoId: Kennung, in liste: [AuftragStand]) -> ClaudeAuftrag? {
+        liste.map(\.auftrag)
+            .filter { $0.videoId == videoId && $0.art == .planErstellen }
+            .max { $0.angelegtAm < $1.angelegtAm }
     }
 
     public static func bauen(stand: PlanErstellenStand, modus: DrehTextModus) -> PlanErstellen {
@@ -192,19 +265,29 @@ public struct PlanErstellen: Hashable, Sendable {
         case .keineKI:
             return PlanErstellen(
                 stand: stand, modus: modus, titel: "Keine KI verbunden",
-                zeile: "Zum Planen lassen: Konto → Claude verbinden", hauptKnopf: "Claude verbinden", modusWaehlbar: true)
+                zeile: "Zum Planen lassen: Konto → Claude verbinden", hauptKnopf: "Claude verbinden",
+                trotzdemKnopf: "Trotzdem planen lassen", modusWaehlbar: true)
         case .bereit(let quelle):
             return PlanErstellen(
                 stand: stand, modus: modus, titel: "Plan erstellen",
-                zeile: quelle.name + " schreibt Kapitel, Szenen und Text", hauptKnopf: "Planen lassen", modusWaehlbar: true)
+                zeile: quelle.name + " schreibt Kapitel, Szenen und Text", hauptKnopf: "Planen lassen",
+                trotzdemKnopf: nil, modusWaehlbar: true)
         case .plant(let quelle):
             return PlanErstellen(
                 stand: stand, modus: modus, titel: quelle.name + " plant…",
-                zeile: "Du kannst die Seite verlassen", hauptKnopf: nil, modusWaehlbar: false)
+                zeile: "Du kannst die Seite verlassen", hauptKnopf: nil, trotzdemKnopf: nil, modusWaehlbar: false)
         case .vorschlag(let quelle):
             return PlanErstellen(
                 stand: stand, modus: modus, titel: "Vorschlag von " + quelle.name,
-                zeile: "Ansehen und übernehmen", hauptKnopf: "Vorschlag ansehen", modusWaehlbar: false)
+                zeile: "Ansehen und übernehmen", hauptKnopf: "Vorschlag ansehen", trotzdemKnopf: nil, modusWaehlbar: false)
+        case .planDa(let quelle):
+            return PlanErstellen(
+                stand: stand, modus: modus, titel: "Plan ist da",
+                zeile: quelle.name + " hat geplant", hauptKnopf: "Plan ansehen", trotzdemKnopf: nil, modusWaehlbar: false)
+        case .fehler(let fehler):
+            return PlanErstellen(
+                stand: stand, modus: modus, titel: fehler.titel, zeile: fehler.zeile,
+                hauptKnopf: fehler == .abgemeldet ? "Anmelden" : "Noch einmal", trotzdemKnopf: nil, modusWaehlbar: true)
         }
     }
 

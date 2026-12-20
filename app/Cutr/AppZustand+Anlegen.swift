@@ -11,8 +11,8 @@ import DrehKern
 enum AnlegeBlatt: Hashable, Identifiable, Sendable {
     case kanal
     case format
-    /// Ein neues Video im Format (`nil` = Einzeln).
-    case video(formatId: Kennung?)
+    /// Ein neues Video im Format (`nil` = Einzeln). `weg`: „Direkt drehen“ oder „Erst planen“ (Auftrag E01); nil = die Seite des Videos.
+    case video(formatId: Kennung?, weg: NeuesVideoWeg? = nil)
 
     var id: Self { self }
 
@@ -109,14 +109,16 @@ extension AppZustand {
     }
 
     /// Legt ein Video im gewählten Kanal an (Titel; Folge-Nummer, Art und Ziel-Länge bestimmt der Kern: `NeuesVideo`).
-    /// Bei Erfolg steht die Kennung in `angelegtesVideo`; das Gerüst öffnet die Seite des Videos.
-    func legeVideoAn(titel: String, formatId: Kennung?) async -> AnlegeErgebnis {
+    /// Bei Erfolg steht die Kennung in `angelegtesVideo`; das Gerüst öffnet die Seite, die `angelegtesVideoWeg` nennt
+    /// (ohne Wahl die Seite des Videos).
+    func legeVideoAn(titel: String, formatId: Kennung?, weg: NeuesVideoWeg? = nil) async -> AnlegeErgebnis {
         guard let kanalId = gewaehlteKanalId else { return .saetze([AnlegeSaetze.allgemein]) }
         let format = formate.first { $0.id == formatId }
         var video = NeuesVideo.anlegen(format: format, kanalId: kanalId, videos: daten.videos, jetzt: jetzt)
         video.titel = Self.getrimmt(titel)
         switch await fuehreAus(Schritt(.videoAnlegen(video))) {
         case .vorgemerkt:
+            angelegtesVideoWeg = weg?.nachAnlegen ?? .videoSeite
             angelegtesVideo = video.id
             return .angelegt(video.id)
         case .saetze(let saetze):

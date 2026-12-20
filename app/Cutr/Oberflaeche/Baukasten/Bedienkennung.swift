@@ -164,6 +164,16 @@ enum Bedienkennung {
     /// Auf der Konto-Seite.
     static let kontoAbmelden = "konto_abmelden"
 
+    // MARK: Video-Seite löst aus (Auftrag E01)
+
+    /// Der Eintrag „Claude verbinden“ und der Knopf „Server ändern“ auf der Konto-Seite.
+    static let kontoClaude = "konto_claude"
+    static let kontoServerAendern = "konto_server_aendern"
+    /// Im Schritt Server: die vorgegebene Adresse einsetzen.
+    static let anmeldenServerVorgabe = "anmelden_server_vorgabe"
+    /// Die Seite „Claude verbinden“; die Stelle schreibt die Seite selbst („adresse“, „kopieren“, „liste“, „trennen_<id>“).
+    static func claudeVerbinden(_ stelle: String) -> String { "claude_verbinden_" + stelle }
+
     // MARK: Design-Runde 9 (Auftrag D9)
 
     /// Das ✕ im ⓘ-Pop-up (`InfoFenster`).

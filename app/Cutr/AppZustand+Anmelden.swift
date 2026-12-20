@@ -223,7 +223,7 @@ final class NetzWaechter: @unchecked Sendable {
 @Observable
 final class AnmeldeZustand {
     private(set) var phase: AnmeldePhase = .start
-    private(set) var schritt: AnmeldeSchritt = .server
+    private(set) var schritt: AnmeldeSchritt = .email
     /// Was in den Feldern steht. Geändert wird nur über `serverEingeben`, `emailEingeben`, `codeEingeben` (sie löschen den Fehl-Satz).
     private(set) var serverText = ""
     private(set) var email = ""
@@ -241,11 +241,22 @@ final class AnmeldeZustand {
     private(set) var wartend = 0
     /// Die Nachfrage beim Abmelden ist offen.
     var abmeldenNachfrage = false
+    /// Die Nachfrage „Server ändern?“ im Konto ist offen (Auftrag E01).
+    var serverAendernNachfrage = false
+
+    // Auftrag E01: Claude. Die Liste der verbundenen Clients (nil = noch nicht geholt), warum das Holen nicht ging, die Clients, die
+    // der Nutzer getrennt hat und die noch 5 s zurückgeholt werden können, und warum „Planen lassen“ je Video nicht ging.
+    private(set) var claudeVerbindungen: [ClaudeVerbindung]?
+    private(set) var claudeFehler: String?
+    private(set) var trennenVorgemerkt: Set<String> = []
+    private(set) var trennenFehler: String?
+    private(set) var planFehler: [Kennung: PlanFehler] = [:]
 
     @ObservationIgnored private let umgebung: AnmeldeUmgebung
     @ObservationIgnored private weak var app: AppZustand?
     @ObservationIgnored private var dienst: AbgleichDienst?
     @ObservationIgnored private(set) var takt: AbgleichTakt?
+    @ObservationIgnored private var trennenAufgaben: [String: Task<Void, Never>] = [:]
 
     init(umgebung: AnmeldeUmgebung = .geraet, app: AppZustand? = nil) {
         self.umgebung = umgebung
@@ -273,13 +284,21 @@ final class AnmeldeZustand {
     }
 
     /// Für das Bild der Konto-Seite: angemeldet, vor 2 Minuten abgeglichen.
-    static func fuerKontoBild(ohneNetz: Bool = false) -> AnmeldeZustand {
+    /// Für „Claude verbinden“ geben `claude`, `claudeFehler` und `vorgemerkt` die Liste vor (nil = „wird geladen“).
+    static func fuerKontoBild(
+        ohneNetz: Bool = false, claude: [ClaudeVerbindung]? = nil, claudeFehler: String? = nil, vorgemerkt: Set<String> = [],
+        trennenFehler: String? = nil
+    ) -> AnmeldeZustand {
         let zustand = AnmeldeZustand(umgebung: .bild)
         zustand.phase = .app
         zustand.kontoEmail = "nathan@beispiel.test"
-        zustand.serverAdresse = URL(string: "https://cutr.desteny.at")
+        zustand.serverAdresse = ServerAdresse.vorgabe
         zustand.letzterAbgleich = Date(timeIntervalSinceNow: -120)
         zustand.ohneNetz = ohneNetz
+        zustand.claudeVerbindungen = claude
+        zustand.claudeFehler = claudeFehler
+        zustand.trennenVorgemerkt = vorgemerkt
+        zustand.trennenFehler = trennenFehler
         return zustand
     }
 
@@ -290,7 +309,8 @@ final class AnmeldeZustand {
     func starten() async {
         guard phase == .start else { return }
         email = umgebung.email() ?? ""
-        guard let adresse = umgebung.adresse() else {
+        // Auftrag E01: Ohne eigene Einstellung gilt die fest vorgegebene Adresse; die Anmeldung fragt nicht danach.
+        guard let adresse = umgebung.adresse() ?? ServerAdresse.vorgabe else {
             zeigeAnmelden(schritt: .server)
             return
         }
@@ -428,6 +448,8 @@ final class AnmeldeZustand {
         await datenUebernehmen()
         phase = .app
         neuerTakt.start()
+        // Ob Claude verbunden ist, weiß die Seite „Plan erstellen“ aus dieser Liste; sie wird im Hintergrund geholt.
+        Task { [weak self] in await self?.claudeVerbindungenLaden() }
     }
 
     /// Nach jedem Abgleich: neue Daten zeigen, Zeit und „kein Netz“ merken; bei 401 zurück zur Anmeldung.
@@ -452,8 +474,11 @@ final class AnmeldeZustand {
         guard let dienst else { return }
         let dokumente = await dienst.dokumente
         let abgelehnt = await dienst.nichtUebernommen
+        let auftraege = await dienst.auftraege
         wartend = await dienst.wartend.count
-        app?.uebernehmen(AppDaten.aus(dokumente: dokumente, nutzer: Nutzer(email: kontoEmail ?? ""), abgelehnt: abgelehnt))
+        app?.uebernehmen(
+            AppDaten.aus(
+                dokumente: dokumente, nutzer: Nutzer(email: kontoEmail ?? ""), abgelehnt: abgelehnt, auftraege: auftraege))
     }
 
     // MARK: Schritte (Auftrag VA2)
@@ -497,7 +522,120 @@ final class AnmeldeZustand {
         }
     }
 
+    // MARK: Planen lassen und Claude verbinden (Auftrag E01)
+
+    /// Ob eine KI verbunden ist, aus der Liste der verbundenen Clients (`KIVerbindung`). Noch nicht geholt = unbekannt.
+    var kiVerbindung: KIVerbindung {
+        KIVerbindung.aus(claudeVerbindungen: claudeVerbindungen)
+    }
+
+    /// Holt die Liste der verbundenen Claude-Clients. Ging es schief, bleibt eine frühere Liste stehen; ohne frühere Liste steht der Satz.
+    func claudeVerbindungenLaden() async {
+        guard let dienst else { return }
+        do {
+            claudeVerbindungen = try await dienst.claudeVerbindungenHolen()
+            claudeFehler = nil
+        } catch {
+            if claudeVerbindungen == nil {
+                claudeFehler = ClaudeVerbinden.fehlerSatz(Self.netzFehler(error))
+            }
+        }
+    }
+
+    /// „Trennen“: Die Zeile zeigt „Rückgängig“; erst nach `ClaudeVerbinden.rueckgaengigSekunden` geht das Trennen zum Server.
+    func trennen(_ id: String) {
+        guard !trennenVorgemerkt.contains(id) else { return }
+        trennenFehler = nil
+        trennenVorgemerkt.insert(id)
+        trennenAufgaben[id] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(ClaudeVerbinden.rueckgaengigSekunden) * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.trennenSenden(id)
+        }
+    }
+
+    /// „Rückgängig“ innerhalb der Frist: Nichts geht zum Server.
+    func trennenZurueck(_ id: String) {
+        trennenAufgaben[id]?.cancel()
+        trennenAufgaben[id] = nil
+        trennenVorgemerkt.remove(id)
+    }
+
+    private func trennenSenden(_ id: String) async {
+        trennenAufgaben[id] = nil
+        guard let dienst else {
+            trennenVorgemerkt.remove(id)
+            return
+        }
+        do {
+            try await dienst.claudeVerbindungTrennen(id: id)
+            claudeVerbindungen?.removeAll { $0.id == id }
+        } catch {
+            trennenFehler = ClaudeVerbinden.fehlerSatz(Self.netzFehler(error))
+        }
+        trennenVorgemerkt.remove(id)
+    }
+
+    /// „Planen lassen“: hält die Sprech-Art am Video fest und legt den Auftrag an Claude an. Der Stand („Claude plant…“, später
+    /// „Plan ist da“) folgt aus den Aufträgen des Abgleichs. Geht es nicht, steht der Fehler bei diesem Video (`planFehler`).
+    func planenLassen(videoId: Kennung, modus: DrehTextModus) async {
+        guard let dienst else { return }
+        planFehler[videoId] = nil
+        if let video = app?.daten.videos.first(where: { $0.id == videoId }),
+           let schritt = PlanErstellen.modusSchritt(video: video, modus: modus) {
+            _ = await ausfuehren(schritt)
+        }
+        do {
+            let auftrag = PlanErstellen.auftrag(videoId: videoId, modus: modus, jetzt: app?.jetzt ?? Zeitpunkt(Date()))
+            _ = try await dienst.auftragAnlegen(video: videoId, art: auftrag.art, angaben: auftrag.angaben)
+            await datenUebernehmen()
+            // Der Abgleich fragt nun alle 30 s nach, bis Claude fertig ist.
+            takt?.vordergrund()
+        } catch {
+            planFehler[videoId] = PlanFehler(Self.netzFehler(error))
+        }
+    }
+
+    private static func netzFehler(_ fehler: any Error) -> NetzFehler {
+        (fehler as? NetzFehler) ?? NetzFehler.keinNetz("unbekannt")
+    }
+
+    /// Alles, was zu Claude gehört, vergessen (beim Abmelden).
+    private func claudeVergessen() {
+        for aufgabe in trennenAufgaben.values { aufgabe.cancel() }
+        trennenAufgaben = [:]
+        trennenVorgemerkt = []
+        trennenFehler = nil
+        claudeVerbindungen = nil
+        claudeFehler = nil
+        planFehler = [:]
+    }
+
     // MARK: Konto
+
+    /// „Server ändern“ im Konto: erst die Nachfrage. Die Sitzung gilt nur beim alten Server; danach meldet man sich beim neuen an.
+    func serverAendernVorbereiten() async {
+        if let dienst {
+            wartend = await dienst.wartend.count
+        } else {
+            wartend = 0
+        }
+        serverAendernNachfrage = true
+    }
+
+    /// Meldet ab und zeigt den Schritt Server (die Adresse steht im Feld; „Vorgabe“ setzt die vorgegebene Adresse ein).
+    func serverAendern() async {
+        serverAendernNachfrage = false
+        await abmelden()
+        zurueck(zu: .server)
+    }
+
+    /// Im Schritt Server: die fest vorgegebene Adresse einsetzen.
+    func serverVorgabeEinsetzen() {
+        if let vorgabe = ServerAdresse.vorgabe {
+            serverEingeben(ServerAdresseText.anzeige(vorgabe))
+        }
+    }
 
     /// „Abmelden“ auf der Konto-Seite: erst die Nachfrage (mit der Zahl der wartenden Änderungen).
     func abmeldenVorbereiten() async {
@@ -518,6 +656,7 @@ final class AnmeldeZustand {
         // Das Token wird in jedem Fall vergessen, auch wenn der Server nicht antwortet.
         try? await dienst?.abmelden()
         app?.uebernehmen(.leer)
+        claudeVergessen()
         letzterAbgleich = nil
         ohneNetz = false
         kontoEmail = nil
@@ -529,6 +668,7 @@ final class AnmeldeZustand {
         takt?.hintergrund()
         takt = nil
         app?.uebernehmen(.leer)
+        claudeVergessen()
         letzterAbgleich = nil
         ohneNetz = false
         kontoEmail = nil
