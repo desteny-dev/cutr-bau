@@ -89,11 +89,13 @@ final class DrehLauf {
         self.umgebung = umgebung
     }
 
-    /// Der Dreh-Lauf zu einem Video; nil im Beispiel-Modus (kein Abgleich, also kein Aufnahme-Dienst) oder ohne Plan.
+    /// Der Dreh-Lauf zu einem Video; nil im Beispiel-Modus (kein Abgleich, also kein Aufnahme-Dienst).
+    /// G2 (A9): Ohne Plan wird nach dem Ersatz-Plan gedreht (Kern: `OhnePlanDrehen`), die Seite zeigt dann den Titel statt Text.
     static func machen(videoId: Kennung, zustand: AppZustand) -> DrehLauf? {
         guard let anmeldung = zustand.anmeldung, let abgleich = anmeldung.takt?.dienst,
-              let video = zustand.daten.videos.first(where: { $0.id == videoId }),
-              let plan = zustand.plan(von: video) else { return nil }
+              let video = zustand.daten.videos.first(where: { $0.id == videoId }) else { return nil }
+        let gespeichert = zustand.plan(von: video)
+        let plan = OhnePlanDrehen.planFuerDreh(gespeichert: gespeichert, video: video)
         let daten = zustand.daten
         let kanal = daten.kanaele.first { $0.id == video.kanalId }
         let format = daten.formate.first { $0.id == video.formatId }
@@ -102,12 +104,19 @@ final class DrehLauf {
             video: { zustand.daten.videos.first { $0.id == videoId } },
             ausfuehren: { schritt in await anmeldung.ausfuehren(schritt) },
             jetzt: { zustand.jetzt })
-        return DrehLauf(
+        let lauf = DrehLauf(
             videoId: videoId, plan: plan, tempo: kanal?.tempoWoerterProMinute, format: format, abgleich: abgleich,
             einstellungen: DrehSeite.einstellungen(
                 video: video, kanaele: daten.kanaele, formate: daten.formate, videos: daten.videos),
             textModus: zustand.planModus(videoId: videoId), umgebung: umgebung, geraete: zustand.geraete)
+        if OhnePlanDrehen.istOhnePlan(gespeichert: gespeichert) {
+            lauf.freiZeile = OhnePlanDrehen.zeile(videoTitel: video.titel)
+        }
+        return lauf
     }
+
+    /// G2 (A9): Gesetzt, wenn das Video keinen Plan hat: die Zeile (Titel des Videos oder „frei“), die statt des Texts steht.
+    private(set) var freiZeile: String?
 
     // MARK: Werte für die Seite (aus dem Kern)
 
@@ -123,11 +132,13 @@ final class DrehLauf {
 
     /// Was die Seite zeigt (dieselbe Eingabe zeichnen die Bilder im Katalog).
     var eingabe: DrehSeitenEingabe {
-        DrehSeitenEingabe(
+        var neu = DrehSeitenEingabe(
             stand: phase == nil ? nil : stand, plan: plan, tempo: tempo, takes: takes, startAuswahl: startAuswahl,
             textModus: textModus, schriftStufe: schriftStufe, kameraSeite: kameraSeite, geraetZustand: geraetZustand,
             meldung: meldung, beschaeftigt: beschaeftigt, kameraBereit: ausruestung != nil, geraete: kameraGeraete,
-            timeline: freieTimeline, erkennungAn: erkennung.an, erkennungSichtbar: erkennungSichtbar)
+            timeline: freieTimeline, erkennungAn: erkennung.an, erkennungSichtbar: erkennungSichtbar, freiZeile: freiZeile)
+        neu.bildHilfen = ausruestung?.vorschau.bildHilfen
+        return neu
     }
 
     /// DA12: Die Erkennung gibt es im Dreh mit einem iPhone; mit gekoppelten Kameras dreht die Seite wie bisher.
@@ -196,6 +207,10 @@ final class DrehLauf {
             ausruestung = neu
             try await neu.bereitmachen()
             fehler = nil
+            // G1 (A3): Erlaubnis, Sprachpaket und Erkenner jetzt vorbereiten, nicht erst beim Tipp auf Start.
+            let zuhoerer = neu.zuhoerer
+            let sprache = einstellungen.sprache
+            Task.detached { await zuhoerer.vorbereiten(sprache: sprache) }
         } catch {
             fehler = ProbeAblauf.text(error)
         }
@@ -549,7 +564,7 @@ final class DrehLauf {
         let akku = GeraetWerte.akku()
         if akku.prozent == 0 { return nil }
         let messung = KameraZustand(
-            akkuProzent: akku.prozent, laedt: akku.laedt, speicherFreiBytes: GeraetWerte.speicherFreiBytes(),
+            akkuProzent: akku.prozent, laedt: akku.laedt, speicherFreiBytes: GeraetWerte.speicherFreiGemerkt(),
             hitze: GeraetWerte.hitzeJetzt(), verloreneBilder: 0, nimmtAuf: nimmtAuf)
         return KameraWerte.geraetZustand(messung, lage: .quer, kameraBereit: true)
     }

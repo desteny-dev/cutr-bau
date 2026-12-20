@@ -29,14 +29,6 @@ enum Ziel: Hashable {
     case takesPruefen(Kennung, Kennung?)
     /// Der Papierkorb des Kanals (E09): Videos, die man hineingelegt hat, mit „Zurückholen“.
     case papierkorb
-
-    /// Auf der Seite eines Videos und auf der Seite „Kanal hinzufügen“ (Tastatur, Hauptknopf) ist die Leiste mit den Tabs nicht zu sehen (Vorgabe §7).
-    var zeigtLeiste: Bool {
-        switch self {
-        case .video, .kanalAnlegen, .geraete, .plan, .planErstellen, .schneiden, .filmSichern, .takes, .takesPruefen, .papierkorb: return false
-        default: return true
-        }
-    }
 }
 
 /// Das App-Gerüst (Version 4): vier Orte (Dashboard, Videos, Dreh, Kanal), keine Seitentitel. Oben schweben links die Kanal-Pille
@@ -62,6 +54,8 @@ struct Geruest: View {
     @State private var leisteHoehe: CGFloat = Mass.leisteHoehe
     /// E04: Der Dreh eines Videos, der gerade als Vollbild offen ist; nil = keiner.
     @State private var drehLauf: DrehLauf?
+    /// G2 (A10): Die Tastatur ist offen (die Leiste steht dann nicht auf ihr; Kern: `TabLeiste.sichtbar`).
+    @State private var tastaturOffen = false
     @Environment(\.scenePhase) private var szene
     private let dashboard: DashboardAnfang
     private let dreh: DrehAnfang
@@ -100,8 +94,14 @@ struct Geruest: View {
         self.videos = videos
     }
 
+    /// G2 (A10): Die Leiste steht auf allen Ebenen eines Tabs; weg ist sie nur im Vollbild-Dreh und bei offener Tastatur (Kern).
     private var leisteSichtbar: Bool {
-        pfade[ort]?.last?.zeigtLeiste ?? true
+        TabLeiste.sichtbar(drehVollbild: drehLauf != nil, tastaturOffen: tastaturOffen)
+    }
+
+    /// Platz unter dem Inhalt jeder Seite: die Höhe der Leiste, solange sie steht.
+    private var platzUnten: CGFloat {
+        tastaturOffen ? 0 : leisteHoehe
     }
 
     /// Kanal-Pille und Konto stehen nur auf den Seiten der Orte selbst; tiefer zeigt die Seite ihren Titel und „Zurück“.
@@ -187,7 +187,7 @@ struct Geruest: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ZStack {
                 if leisteSichtbar {
-                    LeisteUnten(ort: wahl)
+                    LeisteUnten(ort: wahl, tiefe: pfade[ort]?.count ?? 0, zurGrundansicht: zurGrundansicht)
                         .onGeometryChange(for: CGFloat.self) { flaeche in
                             flaeche.size.height
                         } action: { hoehe in
@@ -197,6 +197,12 @@ struct Geruest: View {
                 }
             }
             .animation(Bewegung.ueberlagerung.animation, value: leisteSichtbar)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            tastaturOffen = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            tastaturOffen = false
         }
         .blatt(wert: blattZumAnlegen, titel: { $0.titel }) { blatt in
             switch blatt {
@@ -252,6 +258,11 @@ struct Geruest: View {
         .tint(Farbe.akzent.wert)
     }
 
+    /// G2 (A10): Ein Tipp auf den gewählten Tab führt zurück zu seiner Grundansicht (Kern: `TabLeiste.tipp`).
+    private func zurGrundansicht() {
+        Bewegung.mit(.wechsel) { pfade[ort] = [] }
+    }
+
     /// Wechselt in den Tab Dreh und zeigt dort den Tag des Videos (Kern: `DrehEinstieg.tag`). E04: Mit Konto und Plan geht
     /// darüber gleich die Dreh-Seite des Videos auf (im Beispiel-Modus gibt es keinen Aufnahme-Dienst, dort bleibt der Tab).
     private func geheZumDreh(_ videoId: Kennung) {
@@ -275,7 +286,7 @@ struct Geruest: View {
             dreh: dreh,
             kanal: kanal,
             videos: videos,
-            platzUnten: leisteHoehe
+            platzUnten: platzUnten
         )
         .accessibilityHidden(platz != ort)
     }
@@ -447,44 +458,46 @@ struct TabStapel: View {
                 .scrollEdgeEffectStyle(.soft, for: .vertical)
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: Ziel.self) { ziel in
-                    switch ziel {
-                    case .konto:
-                        KontoSeite(oeffne: { pfad.append($0) })
-                            .safeAreaPadding(.bottom, platzUnten)
-                    case .claudeVerbinden:
-                        ClaudeVerbindenSeite()
-                            .safeAreaPadding(.bottom, platzUnten)
-                    case .video(let videoId):
-                        // Hier ist die Leiste nicht zu sehen (`Ziel.zeigtLeiste`), also kein Platz dafür.
-                        VideoSeite(videoId: videoId, oeffne: { pfad.append($0) })
-                    case .verlauf:
-                        VerlaufSeite()
-                            .safeAreaPadding(.bottom, platzUnten)
-                    case .kanalAnlegen:
-                        KanalAnlegenSeite()
-                    case .geraete:
-                        GeraeteSeite(dienst: zustand.geraete)
-                    case .plan(let videoId):
-                        PlanSeiteAnsicht(videoId: videoId, oeffne: { pfad.append($0) })
-                    case .planErstellen(let videoId):
-                        PlanErstellenSeite(videoId: videoId, oeffne: { pfad.append($0) })
-                    case .schneiden(let videoId):
-                        SchnittSeite(videoId: videoId, oeffne: { pfad.append($0) })
-                    case .filmSichern(let videoId):
-                        FilmSichernSeite(videoId: videoId)
-                    case .takes(let videoId):
-                        TakesSeite(videoId: videoId, oeffne: { pfad.append($0) })
-                    case .takesPruefen(let videoId, let knotenId):
-                        TakesPruefenSeite(videoId: videoId, knotenId: knotenId, oeffne: { pfad.append($0) })
-                    case .papierkorb:
-                        PapierkorbSeite()
-                    case .format(let formatId):
-                        FormatSeite(
-                            formatId: formatId, oeffne: { pfad.append($0) },
-                            neuesVideo: { zustand.zeigeAnlegen(.video(formatId: formatId)) })
-                            .safeAreaPadding(.bottom, platzUnten)
-                    }
+                    // G2 (A10): Die Leiste steht auf jeder Seite des Tabs; darum lässt jede Seite den Platz dafür unten frei.
+                    seite(ziel)
+                        .safeAreaPadding(.bottom, platzUnten)
                 }
+        }
+    }
+
+    @ViewBuilder
+    private func seite(_ ziel: Ziel) -> some View {
+        switch ziel {
+        case .konto:
+            KontoSeite(oeffne: { pfad.append($0) })
+        case .claudeVerbinden:
+            ClaudeVerbindenSeite()
+        case .video(let videoId):
+            VideoSeite(videoId: videoId, oeffne: { pfad.append($0) })
+        case .verlauf:
+            VerlaufSeite()
+        case .kanalAnlegen:
+            KanalAnlegenSeite()
+        case .geraete:
+            GeraeteSeite(dienst: zustand.geraete)
+        case .plan(let videoId):
+            PlanSeiteAnsicht(videoId: videoId, oeffne: { pfad.append($0) })
+        case .planErstellen(let videoId):
+            PlanErstellenSeite(videoId: videoId, oeffne: { pfad.append($0) })
+        case .schneiden(let videoId):
+            SchnittSeite(videoId: videoId, oeffne: { pfad.append($0) })
+        case .filmSichern(let videoId):
+            FilmSichernSeite(videoId: videoId)
+        case .takes(let videoId):
+            TakesSeite(videoId: videoId, oeffne: { pfad.append($0) })
+        case .takesPruefen(let videoId, let knotenId):
+            TakesPruefenSeite(videoId: videoId, knotenId: knotenId, oeffne: { pfad.append($0) })
+        case .papierkorb:
+            PapierkorbSeite()
+        case .format(let formatId):
+            FormatSeite(
+                formatId: formatId, oeffne: { pfad.append($0) },
+                neuesVideo: { zustand.zeigeAnlegen(.video(formatId: formatId)) })
         }
     }
 

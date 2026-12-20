@@ -40,7 +40,7 @@ struct DrehLaufSeite: View {
     private var bild: some View {
         if let vorschau = lauf.ausruestung?.vorschau {
             switch vorschau {
-            case .kamera(let sitzung): KameraVorschau(sitzung: sitzung)
+            case .kamera(let kamera): KameraVorschau(kamera: kamera)
             case .testvideo: SimulatorVorschau()
             case .keine: AufnahmeBildPlatzhalter()
             }
@@ -80,12 +80,18 @@ struct DrehSeitenEingabe {
     /// Nur für die Bilder: Zoom der freien Timeline (Punkte je Sekunde) und die Stelle (ms) in der Mitte.
     var zoomPunkte: Double? = nil
     var zoomUmMs: Int? = nil
+    /// G1 (A5): Die Seite zeigt die Hör-Probe (kein Kamera-Wechsel, im Menü der Teil „Probe“). Eine Seite für Katalog, Probe und Dreh.
+    var probe = false
+    /// G1 (A6/A7): was über dem Live-Bild liegt (von der echten Kamera); nil = keine.
+    var bildHilfen: BildHilfenQuelle? = nil
+    /// G2 (A9): Das Video hat keinen Plan. Statt Text zeigt die Seite diese Zeile (Titel des Videos oder „frei“; Kern: `OhnePlanDrehen`).
+    var freiZeile: String? = nil
 
     var phase: SteuerungsPhase? { stand?.phase }
 
     var ansicht: AufnahmeAnsicht {
         let jetzt = stand ?? DrehSeitenStand(phase: .bereit, textModus: textModus)
-        let saetze = DrehSeite.saetze(stand: jetzt, plan: plan)
+        let saetze = freiZeile.map { [$0] } ?? DrehSeite.saetze(stand: jetzt, plan: plan)
         if let geraete {
             // Das große Bild ist das der Regie (dieses iPhone); hinter den anderen Buchstaben liegt die ruhige Fläche.
             let regie = geraete.first { $0.istRegie }?.buchstabe
@@ -105,7 +111,8 @@ struct DrehSeitenEingabe {
 struct DrehSeitenAktionen {
     var knopf: (AufnahmeKnopf, AufnahmeAuswahl) -> Void = { _, _ in }
     var merken: () -> Void = {}
-    var beenden: () -> Void = {}
+    /// „Dreh beenden“; nil = die Seite hat keinen Weg zurück (die Probe), dann fehlt der Teil im Menü.
+    var beenden: (() -> Void)? = {}
     var kamera: (KameraSeite) -> Void = { _ in }
     var textModus: (DrehTextModus) -> Void = { _ in }
     var schrift: (Int) -> Void = { _ in }
@@ -113,6 +120,10 @@ struct DrehSeitenAktionen {
     var erkennung: (Bool) -> Void = { _ in }
     /// DA12: Ein Tipp auf eine Pille während der Aufnahme.
     var pille: (GrossePille) -> Void = { _ in }
+    /// G1 (A5): Inhalt des Teils „Probe“ im Menü (Sprache, Ton, Dauer); nil = der Teil fehlt.
+    var probe: (() -> AnyView)? = nil
+    /// Die Kennung eines Knopfs (die Probe behält ihre Kennungen für die Vorführung).
+    var kennung: (AufnahmeKnopf) -> String = { Bedienkennung.aufnahme("knopf_" + $0.rawValue) }
 }
 
 /// Die Aufnahme-Seite für einen Dreh mit einem iPhone oder, ab E07, mit den gekoppelten Kameras ([A][B][C]).
@@ -154,6 +165,7 @@ struct DrehSeitenAnsicht: View {
             jetztGroesse: ProbeSeite.schriftGroessen[stufe],
             gesperrt: gesperrt,
             merken: merkenAktion,
+            kennung: aktionen.kennung,
             aktion: aktionen.knopf,
             beenden: aktionen.beenden)
         neu.liveZeigerMs = eingabe.zeigerMs
@@ -164,12 +176,14 @@ struct DrehSeitenAnsicht: View {
                 pille: aktionen.pille, zoomPunkte: eingabe.zoomPunkte, zoomUmMs: eingabe.zoomUmMs)
         }
         neu.menueTeile = AufnahmeMenueTeil.imDreh(
-            hatWarnung: ansicht.hatWarnung, kameraWechsel: DrehSeite.kameraWechselMoeglich(phase: eingabe.phase))
+            hatWarnung: ansicht.hatWarnung, kameraWechsel: !eingabe.probe && DrehSeite.kameraWechselMoeglich(phase: eingabe.phase),
+            probe: eingabe.probe)
         neu.menueInhalt = { teil in menueInhalt(teil) }
+        neu.bildHilfen = eingabe.bildHilfen
         return neu
     }
 
-    /// Vor dem Start: ein Fehler oder der Hinweis der Steuerung (z. B. nach einem Neustart); sonst nichts.
+    /// Vor dem Start: ein Fehler oder der Hinweis der Steuerung (z. B. nach einem Neustart; in der Probe sonst, wozu sie da ist); sonst nichts.
     private var vorbereitung: AnyView? {
         guard let meldung = eingabe.meldung else { return nil }
         return AnyView(
@@ -177,6 +191,7 @@ struct DrehSeitenAnsicht: View {
                 .font(Schrift.chip.font)
                 .foregroundStyle(Farbe.text.wert)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(Bedienkennung.aufnahme("dreh_meldung")))
     }
 
@@ -186,6 +201,7 @@ struct DrehSeitenAnsicht: View {
         switch teil {
         case .kameraSeite: return AnyView(kameraSchalter)
         case .sprechArt: return AnyView(textEinstellungen)
+        case .probe: return aktionen.probe?()
         case .warnungen, .kameras, .bildHilfen, .kameraDaten, .beenden: return nil
         }
     }

@@ -52,6 +52,8 @@ public actor DrehSteuerung {
     private var zuhoerAufgabe: Task<Void, Never>?
     /// Zählt die Aufnahmen; ein Wort gehört immer zur Aufnahme, in der es gehört wurde.
     private var lauf = 0
+    /// G1: Die laufende Aufnahme wurde schon angehalten (ein Zuhörer, der erst danach fertig startet, hört gleich auf).
+    private var zuhoererAngehalten = false
     /// Dreh-Zeit, zu der der laufende Clip begann (die Wörter des Zuhörers zählen ab dort).
     private var clipStartMs = 0
     private var gehoertZahl = 0
@@ -603,6 +605,12 @@ public actor DrehSteuerung {
         await woertGehoert(wort, lauf: lauf)
     }
 
+    /// G1 (A1, A3): Bereitet den Zuhörer vor (Erlaubnis, Sprachpaket, Erkenner), damit Start sofort geht. Die App ruft es
+    /// beim Öffnen der Dreh-Seite; die Knöpfe gehen währenddessen.
+    public func zuhoererVorbereiten() async {
+        await zuhoerer.vorbereiten(sprache: einstellungen.sprache)
+    }
+
     /// Hört nicht mehr auf Kamera und Zuhörer (App-Ende).
     public func schliessen() {
         abbruchAufgabe?.cancel()
@@ -687,6 +695,7 @@ public actor DrehSteuerung {
         clipStartMs = t
         clipNummer = nummer
         lauf += 1
+        zuhoererAngehalten = false
         if ablauf.dreh.art == .dynamisch {
             erkennungClip = nummer
             erkennungModus = ablauf.textModus
@@ -695,6 +704,8 @@ public actor DrehSteuerung {
         }
         nachEingabe(neu)
         await festhalten(neu)
+        // G1 (A1): Die Kamera läuft, die Aufnahme ist offen: ab hier gehen die Knöpfe wieder, auch während der Zuhörer startet.
+        kameraArbeit = false
         await zuhoerenStarten(lauf: lauf)
         return neu
     }
@@ -737,6 +748,11 @@ public actor DrehSteuerung {
     private func zuhoerenStarten(lauf nummer: Int) async {
         do {
             let strom = try await zuhoerer.starten(sprache: einstellungen.sprache)
+            // G1: Während der Zuhörer startete, gingen die Knöpfe; endete die Aufnahme inzwischen, hört er gleich wieder auf.
+            guard nummer == lauf, ablauf.aufnahmeOffen, !zuhoererAngehalten else {
+                await zuhoerer.stoppen()
+                return
+            }
             zuhoerAufgabe?.cancel()
             zuhoerAufgabe = Task { [weak self] in
                 for await wort in strom {
@@ -754,6 +770,7 @@ public actor DrehSteuerung {
     private func kameraAnhalten() async {
         kameraArbeit = true
         defer { kameraArbeit = false }
+        zuhoererAngehalten = true
         zuhoerAufgabe = nil
         await zuhoerer.stoppen()
         do {

@@ -1,14 +1,11 @@
 import SwiftUI
 import DrehKern
 
-// Die Hör-Probe auf der neuen Aufnahme-Seite (Auftrag D5, Punkt 10): Hier steht, wie aus dem `ProbeAblauf` die Ansicht des Kerns
-// (`AufnahmeAnsicht`) wird und was die Knöpfe tun. Der Ablauf selbst (Messung, Weg, Kopplung) ist unverändert; geändert ist nur,
+// Die Hör-Probe auf der Dreh-Seite (Auftrag D5, Punkt 10; seit G1 dieselbe Seite wie der Dreh, `DrehSeitenAnsicht`): Hier steht,
+// wie aus dem `ProbeAblauf` die Eingabe der Dreh-Seite wird und was die Knöpfe tun. Der Ablauf selbst (Messung, Weg, Kopplung) ist unverändert; geändert ist nur,
 // was man sieht. Alle Regeln (Zustand, Zeilen, Knöpfe, Warnungen) stehen im Kern.
 
 extension ProbeAblauf {
-    /// Das iPhone allein ist die Regie und die einzige Kamera: Buchstabe D wie bei der Kopplung ohne Kamera-Wahl.
-    private static let geraetBuchstabe: KameraBuchstabe = .d
-
     /// Die Phase der Probe als Phase der Steuerung (der Kern macht daraus den Zustand der Seite).
     var aufnahmePhase: SteuerungsPhase {
         switch phase {
@@ -28,33 +25,41 @@ extension ProbeAblauf {
         return KameraWerte.geraetZustand(messung, lage: .quer, kameraBereit: true)
     }
 
-    /// Alles, was die Seite zeigt, vom Kern gebaut.
-    func aufnahmeAnsicht() -> AufnahmeAnsicht {
+    /// G1 (A4/A5): Was die Dreh-Seite für die Probe zeigt: dieselbe Seite wie im Dreh (Timeline, Text, Knöpfe, Menü „Optionen“),
+    /// mit dem Probe-Text als Plan. Teil, Satz und Zeiger rechnet der Kern (`ProbePlan`).
+    func seitenEingabe() -> DrehSeitenEingabe {
         let nimmtAuf = phase == .laeuft || phase == .stoppt
-        let geraet = AufnahmeGeraet(
-            buchstabe: Self.geraetBuchstabe, name: "Dieses iPhone", istRegie: true,
-            stand: nimmtAuf ? .nimmtAuf : .bereit, zustand: aufnahmeZustand, bildGewaehlt: true)
-        var satz: Int?
-        if nimmtAuf { satz = aktuellerSatz }
-        var ansicht = AufnahmeAnsicht.bauen(
-            phase: aufnahmePhase, teilNummer: nil, takeNummer: nil, zeitText: ProbeSeite.zeitText(dauerS),
-            countdownRestMs: nil, satz: satz, saetze: saetze, vonVornMoeglich: false,
-            bilanzText: aufnahmeBilanz, geraete: [geraet], gewaehlt: nil)
-        ansicht.kopf = "Probe · \(art.titel)"
-        return ansicht
+        let stand = ProbePlan.stand(
+            phase: aufnahmePhase, satzIndex: nimmtAuf ? aktuellerSatz : nil, plan: plan, textModus: art.textModus,
+            zeitText: DauerText.uhr(ms: dauerS * 1000), bilanzText: aufnahmeBilanz)
+        var teil: Int?
+        if nimmtAuf { teil = ProbePlan.stelle(satzIndex: aktuellerSatz, plan: plan)?.teilIndex }
+        var eingabe = DrehSeitenEingabe(stand: stand, plan: plan, tempo: nil, takes: [:])
+        eingabe.textModus = art.textModus
+        eingabe.schriftStufe = schriftStufe
+        eingabe.geraetZustand = aufnahmeZustand
+        eingabe.meldung = aufnahmeStatus
+        eingabe.beschaeftigt = phase == .stoppt
+        eingabe.kameraBereit = phase != .bereitet
+        eingabe.timeline = ProbePlan.timeline(plan: plan, teilIndex: teil, msImTeil: laufMs - teilBeginnMs)
+        eingabe.probe = true
+        eingabe.bildHilfen = ausruestung.vorschau.bildHilfen
+        return eingabe
     }
 
     /// Nach dem Durchgang: wo er liegt.
     var aufnahmeBilanz: String {
         guard phase == .fertig else { return "" }
-        return "Fertig · Ordner \(ordnerName)"
+        let fertig = "Fertig · Ordner \(ordnerName)"
+        return erkennungZeile.isEmpty ? fertig : fertig + " · " + erkennungZeile
     }
 
-    /// Der Satz zur Vorbereitung oder zu einem Fehler; nil, wenn es nichts zu sagen gibt.
+    /// Der Satz über den Knöpfen: vor dem Start wozu die Seite da ist (G2, A13) oder eine Meldung, sonst ein Fehler; nil, wenn es
+    /// nichts zu sagen gibt. Während die Kamera vorbereitet wird, ist „Start“ gesperrt; der Satz bleibt die Erklärung (G1M).
     var aufnahmeStatus: String? {
         switch phase {
-        case .bereitet: return "Die Kamera wird vorbereitet …"
-        case .bereit: return meldung.isEmpty ? nil : meldung
+        case .bereitet: return ProbeSeitenText.vorDemStart(meldung: "")
+        case .bereit: return ProbeSeitenText.vorDemStart(meldung: meldung)
         case .fehler(let satz): return "Fehler: \(satz)"
         case .laeuft, .stoppt, .fertig: return nil
         }

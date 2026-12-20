@@ -23,12 +23,17 @@ public enum ZuhoererFehler: Error, Hashable, Sendable {
 /// - `stoppen()`: beendet das Zuhören. Der Strom endet, nachdem das Letzte, was schon gehört wurde, geliefert ist.
 /// - `endgueltigeWoerter()` (E02): alle Wörter des letzten Zuhörens, die die Erkennung endgültig gemeldet hat, in der Reihenfolge
 ///   ihrer Zeit; nach `stoppen()` aufrufen. nil = diese Fassung unterscheidet nicht (dann gilt, was der Strom lieferte).
+/// - `vorbereiten(sprache:)` (G1): alles Langsame (Erlaubnis, Sprachpaket, Erkenner) schon beim Öffnen der Seite, damit
+///   `starten` sofort geht (`ErkennungsSchritt.wann`). Ohne Aufruf bereitet `starten` selbst vor. Fehler hier sind nicht
+///   schlimm: `starten` meldet sie dann.
 public protocol Zuhoerer: Sendable {
     func starten(sprache: String) async throws -> AsyncStream<Wort>
     func stoppen() async
     func endgueltigeWoerter() async -> [Wort]?
+    func vorbereiten(sprache: String) async
 }
 
 extension Zuhoerer {
     public func endgueltigeWoerter() async -> [Wort]? { nil }
+    public func vorbereiten(sprache: String) async {}
 }

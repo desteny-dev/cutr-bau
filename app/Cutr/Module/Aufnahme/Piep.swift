@@ -75,4 +75,21 @@ enum AudioSitzung {
         try sitzung.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker])
         try sitzung.setActive(true)
     }
+
+    /// G1 (A1): dasselbe abseits des Haupt-Fadens (die Ton-Sitzung kann eine Weile blockieren).
+    static func vorbereitenAbseits() async throws {
+        try await Task.detached(priority: .userInitiated) { try vorbereiten() }.value
+    }
+
+    /// Für die Wiedergabe: Ist nicht schon „Aufnehmen und Spielen“ eingestellt, auf „Wiedergabe“ stellen, damit der Ton auch bei
+    /// stumm geschaltetem iPhone zu hören ist. Abseits des Haupt-Fadens (G1).
+    static func wiedergabeVorbereiten() async {
+        await Task.detached(priority: .userInitiated) {
+            let sitzung = AVAudioSession.sharedInstance()
+            if sitzung.category != .playAndRecord {
+                try? sitzung.setCategory(.playback)
+                try? sitzung.setActive(true)
+            }
+        }.value
+    }
 }

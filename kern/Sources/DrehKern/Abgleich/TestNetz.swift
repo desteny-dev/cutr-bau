@@ -32,6 +32,7 @@ public actor TestServer {
     private var claudeClients: [ClaudeVerbindung] = []
     private var ereignisse: [Kennung: [Ereignis]] = [:]
     private var kanalZahlen: [Kennung: KanalZahlen] = [:]
+    private var claudeEmpfehlungen: [Kennung: [ClaudeEmpfehlung]] = [:]
     private var nummer = 0
     private var tokens: Set<String> = []
     private var codes: [String: String] = [:]
@@ -116,6 +117,9 @@ public actor TestServer {
 
     /// Legt die Zahlen eines Kanals an (wie der Server sie nach dem Einsammeln hat); ersetzt die früheren des Kanals.
     public func kanalZahlenEinspielen(_ zahlen: KanalZahlen) { kanalZahlen[zahlen.kanalId] = zahlen }
+
+    /// Legt fest, was Claude zu den Takes eines Drehs empfohlen hat (VS12); ersetzt die früheren des Drehs.
+    public func claudeEmpfehlungenEinspielen(dreh: Kennung, _ liste: [ClaudeEmpfehlung]) { claudeEmpfehlungen[dreh] = liste }
 
     public func auftrag(_ id: Kennung) -> AuftragStand? { auftraege[id]?.stand }
 
@@ -259,6 +263,11 @@ public actor TestServer {
         e.nummer = nummer
         auftraege[id] = e
         return .gespeichert(e.stand)
+    }
+
+    func claudeEmpfehlungenHolen(token: String?, dreh: Kennung) throws -> [ClaudeEmpfehlung] {
+        try pruefen(token)
+        return claudeEmpfehlungen[dreh] ?? []
     }
 
     func kanalZahlenHolen(token: String?, kanal: Kennung) throws -> KanalZahlen {
@@ -476,6 +485,13 @@ public actor TestNetz: Netz {
         let token = sitzung.lesen()
         return try await anfrage("PUT /auftraege/\(id.text) basis=\(basis)") {
             try await self.server.auftragAendern(token: token, id, basis: basis, aenderung)
+        }
+    }
+
+    public func claudeEmpfehlungenHolen(dreh: Kennung) async throws -> [ClaudeEmpfehlung] {
+        let token = sitzung.lesen()
+        return try await anfrage("GET /drehs/\(dreh.text)/empfehlungen") {
+            try await self.server.claudeEmpfehlungenHolen(token: token, dreh: dreh)
         }
     }
 

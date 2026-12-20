@@ -349,7 +349,7 @@ struct D10Tests {
         #expect(ohne.zeile.contains("Konto"))
         #expect(ohne.hauptKnopf == "Claude verbinden")
         let plant = PlanErstellen.bauen(stand: .plant(.claude), modus: .ablesen)
-        #expect(plant.titel == "Claude plant…")
+        #expect(plant.titel == "Wartet auf Claude")
         #expect(plant.hauptKnopf == nil)
         #expect(!plant.modusWaehlbar)
         // Von Hand planen geht in jedem Stand (nichts wird gesperrt).

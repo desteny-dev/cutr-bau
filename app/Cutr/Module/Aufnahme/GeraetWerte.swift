@@ -28,6 +28,12 @@ enum GeraetWerte {
         return Int(frei)
     }
 
+    /// G1 (A1): Der freie Platz, wie er zuletzt gemessen wurde (0 vor der ersten Messung). Liegt die Messung über 5 s
+    /// zurück, wird abseits des Haupt-Fadens neu gemessen; der Aufrufer wartet nie auf das Dateisystem.
+    static func speicherFreiGemerkt() -> Int {
+        SpeicherMerker.geteilt.wert()
+    }
+
     /// Akku in Prozent (0, wenn das Gerät ihn nicht sagt, z. B. im Simulator) und ob es lädt.
     @MainActor
     static func akku() -> (prozent: Int, laedt: Bool) {
@@ -58,4 +64,37 @@ enum GeraetWerte {
 
     /// Gleichmäßige Uhr in ms (läuft nie zurück, hängt nicht von der Uhrzeit ab). Dieselbe Uhr wie `TestKamera.echteUhr`.
     static let uhrMs: @Sendable () -> Int = TestKamera.echteUhr
+}
+
+/// Merkt den freien Platz (G1). Gesperrt mit einem NSLock, weil Haupt-Faden und Kamera-Warteschlange lesen.
+final class SpeicherMerker: @unchecked Sendable {
+    static let geteilt = SpeicherMerker()
+    /// So lange gilt eine Messung (ms).
+    static let gueltigMs = 5000
+
+    private let sperre = NSLock()
+    private var frei = 0
+    private var gemessenUm: Int?
+    private var misstGerade = false
+
+    func wert() -> Int {
+        let jetzt = GeraetWerte.uhrMs()
+        sperre.lock()
+        let alt = gemessenUm.map { jetzt - $0 >= Self.gueltigMs } ?? true
+        let starten = alt && !misstGerade
+        if starten { misstGerade = true }
+        let ergebnis = frei
+        sperre.unlock()
+        if starten {
+            Task.detached(priority: .utility) { [self] in
+                let neu = GeraetWerte.speicherFreiBytes()
+                sperre.lock()
+                frei = neu
+                gemessenUm = GeraetWerte.uhrMs()
+                misstGerade = false
+                sperre.unlock()
+            }
+        }
+        return ergebnis
+    }
 }

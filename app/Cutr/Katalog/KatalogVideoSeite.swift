@@ -45,8 +45,21 @@ enum KatalogVideoSeite {
             eintrag("plan_erstellen_bereit", seite: "Plan erstellen", zustand: "Claude verbunden: Sprech-Art wählen, „Planen lassen“", modus: .dunkel) {
                 NavigationStack { PlanErstellenSeite(videoId: geplantesVideo(quer: true), stand: .bereit(.claude)) }
             },
-            eintrag("plan_erstellen_plant", seite: "Plan erstellen", zustand: "„Claude plant…“ mit Ladekreis, Sprech-Art fest", modus: .dunkel) {
-                NavigationStack { PlanErstellenSeite(videoId: geplantesVideo(quer: true), stand: .plant(.claude)) }
+            eintrag("plan_wartet_auf_claude", seite: "Plan erstellen", zustand: "„Wartet auf Claude“: Thema, Satz zum Sagen, „Satz kopieren“, „Abbrechen“", modus: .dunkel) {
+                NavigationStack {
+                    PlanErstellenSeite(
+                        videoId: geplantesVideo(quer: true), stand: .plant(.claude),
+                        auftrag: planAuftrag(status: .offen, antwort: nil))
+                }
+            },
+            eintrag("plan_claude_antwort", seite: "Plan erstellen", zustand: "Claude hat geantwortet, aber keinen Plan geschrieben: seine Antwort, Thema, „Noch einmal planen lassen“", modus: .dunkel) {
+                NavigationStack {
+                    PlanErstellenSeite(
+                        videoId: geplantesVideo(quer: true), stand: .keinPlanGeschrieben(.claude),
+                        auftrag: planAuftrag(
+                            status: .erledigt,
+                            antwort: "Ich habe keinen Plan geschrieben, weil „Worum geht’s?“ zu allgemein ist. Sag mir, was in dem Video passieren soll."))
+                }
             },
         ]
     }
@@ -66,6 +79,15 @@ enum KatalogVideoSeite {
 
     /// Ein Video, das wirklich nur geplant ist (Bild „geplant“, keine Datei, nichts gedreht), im Quer- oder Hochformat.
     @MainActor
+    /// Ein Plan-Auftrag mit erfundenem Thema für die Bilder von „Plan erstellen“ (G2, A11).
+    private static func planAuftrag(status: ClaudeAuftragStatus, antwort: String?) -> ClaudeAuftrag {
+        var auftrag = PlanErstellen.auftrag(
+            videoId: Kennung(), modus: .frei, thema: "Wie eine Glocke gegossen wird", jetzt: BeispielDaten.jetzt)
+        auftrag.status = status
+        auftrag.antwortText = antwort
+        return auftrag
+    }
+
     private static func geplantesVideo(quer: Bool) -> Kennung {
         let zustand = AppZustand.beispiel()
         let treffer = zustand.videos.first {

@@ -41,8 +41,29 @@ public enum ProbeArt: String, CaseIterable, Codable, Hashable, Sendable {
         switch self {
         case .ablesen: return "Ablesen"
         case .frei: return "Frei"
-        case .lang: return "12 Minuten"
+        case .lang: return "Frei, 12 Min. am Stück"
         }
+    }
+
+    /// G1 (A5): Auf der Dreh-Seite wählt man die Art wie im Dreh: Ablesen oder Frei (Teil „Text“), und nur bei Frei die Dauer
+    /// (Teil „Probe“): 5 Minuten oder 12 Minuten am Stück.
+    public var textModus: DrehTextModus { self == .ablesen ? .ablesen : .frei }
+
+    /// Der lange Durchgang am Stück.
+    public var amStueck: Bool { self == .lang }
+
+    /// Die Art aus der Wahl im Menü.
+    public static func aus(textModus: DrehTextModus, amStueck: Bool) -> ProbeArt {
+        switch textModus {
+        case .ablesen: return .ablesen
+        case .frei: return amStueck ? .lang : .frei
+        }
+    }
+
+    /// Wörter der Dauer im Menü (nur bei Frei).
+    public static let dauerTitel = "Dauer"
+    public static func dauerWort(amStueck: Bool) -> String {
+        amStueck ? "12 Min. am Stück" : "5 Min."
     }
 
     /// Dauer, die Jonathan sprechen soll.

@@ -393,9 +393,7 @@ struct AufnahmeSeite: View {
                 daten.bild
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
-                if bildHilfen.contains(.gitter) {
-                    AufnahmeGitter()
-                }
+                AufnahmeBildUeberlagerung(hilfen: bildHilfen, quelle: daten.bildHilfen)
             } else if buchstabe == bildBei, let wiedergabe, let teilId = timeline?.szene?.teilId, let quelleFuer = wiedergabeQuelle {
                 // Auftrag E06: der Take läuft hier wirklich (Spieler-Modul); „Live“ steht schon oben rechts.
                 TakeWiedergabeAnsicht(teilId: teilId, takeNummer: wiedergabe.takeNummer, startMs: wiedergabe.positionMs, quelleFuer: quelleFuer)

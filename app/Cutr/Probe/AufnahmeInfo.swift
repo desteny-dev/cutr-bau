@@ -39,7 +39,7 @@ struct AufnahmeOptionenMenue: View {
         teile.filter { teil in
             switch teil {
             case .beenden: return beenden != nil
-            case .kameraSeite, .sprechArt: return zusatz(teil) != nil
+            case .kameraSeite, .sprechArt, .probe: return zusatz(teil) != nil
             case .warnungen, .kameras, .bildHilfen, .kameraDaten: return true
             }
         }
@@ -100,7 +100,7 @@ struct AufnahmeOptionenMenue: View {
         case .warnungen: achtung
         case .kameras: vorschauen
         case .bildHilfen: hilfen
-        case .kameraSeite, .sprechArt: zusatz(teil) ?? AnyView(EmptyView())
+        case .kameraSeite, .sprechArt, .probe: zusatz(teil) ?? AnyView(EmptyView())
         case .kameraDaten: daten
         case .beenden: beendenKnopf
         }
@@ -382,45 +382,127 @@ extension AufnahmeWarnungArt {
     }
 }
 
-// MARK: - Gitter über dem Bild
+// MARK: - Bildhilfen über dem Bild
 
-/// Die Bildhilfe „Gitter“: zwei senkrechte und zwei waagrechte Linien in Dritteln über dem Live-Bild. Schärfe und Zebra brauchen die
-/// Pixel der Kamera (Aufnahme-Modul) und zeigen bis dahin nur die Marke „Schärfe“ bzw. „Zebra“ im Bild (`AufnahmeBildHilfenMarke`).
-struct AufnahmeGitter: View {
+/// G1 (A6/A7): Was über dem Live-Bild liegt: Gitter, Zebra und Schärfe-Hilfe genau auf dem Rechteck, in dem das Bild liegt
+/// (eingepasst, nicht auf der ganzen Box), dazu der Satz, wenn die Haltung nicht zum Format passt. Der Stand kommt von der
+/// Kamera (`BildHilfenQuelle`, ein paar Mal je Sekunde gelesen); Rechteck und Zellen rechnet der Kern (`BildHilfenStand`).
+/// Ohne Quelle (Platzhalter, Test-Video) liegt das Gitter auf der ganzen Fläche wie das Bild.
+struct AufnahmeBildUeberlagerung: View {
+    let hilfen: Set<AufnahmeBildHilfe>
+    let quelle: BildHilfenQuelle?
+
     var body: some View {
+        Group {
+            if let quelle {
+                TimelineView(.periodic(from: .now, by: 1.0 / Double(BildHilfenAnalyse.bilderJeSekunde))) { _ in
+                    zeichnen(quelle.stand())
+                }
+            } else {
+                zeichnen(nil)
+            }
+        }
+        .onChange(of: hilfen, initial: true) { _, neu in
+            quelle?.aktiv = AufnahmeBildHilfe.brauchtBilder(neu)
+        }
+        .onDisappear { quelle?.aktiv = false }
+    }
+
+    private func zeichnen(_ stand: BildHilfenStand?) -> some View {
         GeometryReader { flaeche in
-            Path { weg in
-                for teil in [1.0, 2.0] {
-                    let x = flaeche.size.width * teil / 3
-                    let y = flaeche.size.height * teil / 3
-                    weg.move(to: CGPoint(x: x, y: 0))
-                    weg.addLine(to: CGPoint(x: x, y: flaeche.size.height))
-                    weg.move(to: CGPoint(x: 0, y: y))
-                    weg.addLine(to: CGPoint(x: flaeche.size.width, y: y))
+            let bild = stand?.bildRechteck(flaecheBreite: flaeche.size.width, flaecheHoehe: flaeche.size.height)
+                ?? BildRechteck(x: 0, y: 0, breite: flaeche.size.width, hoehe: flaeche.size.height)
+            ZStack(alignment: .top) {
+                if let stand, hilfen.contains(.schaerfe) {
+                    zellen(BildHilfenStand.zellen(stand.schaerfe, in: bild))
+                        .fill(Farbe.akzent.wert.opacity(0.7))
+                }
+                if let stand, hilfen.contains(.zebra) {
+                    streifen(BildHilfenStand.zellen(stand.zebra, in: bild), groesse: flaeche.size)
+                }
+                if hilfen.contains(.gitter) {
+                    gitter(bild)
+                        .stroke(Farbe.text.wert.opacity(0.6), lineWidth: Mass.haarlinie * 2)
+                }
+                if let satz = stand?.hinweis {
+                    Text(satz)
+                        .font(Schrift.nebentext.font)
+                        .foregroundStyle(Farbe.text.wert)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, Abstand.mittel)
+                        .padding(.vertical, Abstand.klein)
+                        .glassEffect(.regular, in: .capsule)
+                        .padding(.top, Abstand.normal)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityIdentifier(Bedienkennung.aufnahme("haltung_hinweis"))
                 }
             }
-            .stroke(Farbe.text.wert.opacity(0.6), lineWidth: Mass.haarlinie * 2)
+            .frame(width: flaeche.size.width, height: flaeche.size.height, alignment: .top)
         }
         .allowsHitTesting(false)
-        .accessibilityHidden(true)
+    }
+
+    private func gitter(_ bild: BildRechteck) -> Path {
+        let linien = bild.gitterLinien
+        return Path { weg in
+            for x in linien.senkrecht {
+                weg.move(to: CGPoint(x: x, y: bild.y))
+                weg.addLine(to: CGPoint(x: x, y: bild.y + bild.hoehe))
+            }
+            for y in linien.waagrecht {
+                weg.move(to: CGPoint(x: bild.x, y: y))
+                weg.addLine(to: CGPoint(x: bild.x + bild.breite, y: y))
+            }
+        }
+    }
+
+    private func zellen(_ liste: [BildRechteck]) -> Path {
+        Path { weg in
+            for z in liste {
+                weg.addRect(CGRect(x: z.x, y: z.y, width: z.breite, height: z.hoehe))
+            }
+        }
+    }
+
+    /// Zebra: schräge Streifen, nur in den zu hellen Zellen.
+    private func streifen(_ liste: [BildRechteck], groesse: CGSize) -> some View {
+        let abstand = Mass.haarlinie * 12
+        let laenge = groesse.width + groesse.height
+        return Path { weg in
+            var x = -groesse.height
+            while x < laenge {
+                weg.move(to: CGPoint(x: x, y: groesse.height))
+                weg.addLine(to: CGPoint(x: x + groesse.height, y: 0))
+                x += abstand
+            }
+        }
+        .stroke(Farbe.balken.wert, lineWidth: Mass.haarlinie * 4)
+        .mask { zellen(liste).fill(Farbe.text.wert) }
     }
 }
 
-/// Die Marke im Bild, solange eine Bildhilfe an ist (kleine Glas-Kapsel oben rechts).
+/// Die Marke im Bild, solange Zebra oder Schärfe an ist (kleine Glas-Kapsel oben rechts): je Hilfe ihr Symbol und ihr Wort
+/// (G1, A7). Welche Hilfen dort stehen, sagt der Kern (`AufnahmeBildHilfe.marke`).
 struct AufnahmeBildHilfenMarke: View {
     let hilfen: Set<AufnahmeBildHilfe>
 
     var body: some View {
-        let text = AufnahmeBildHilfe.allCases.filter { hilfen.contains($0) && $0 != .gitter }.map(\.wort).joined(separator: " · ")
-        if !text.isEmpty {
-            Text(text)
-                .font(Schrift.nebentext.font)
-                .foregroundStyle(Farbe.text.wert)
-                .lineLimit(1)
-                .padding(.horizontal, Abstand.mittel)
-                .padding(.vertical, Abstand.klein)
-                .glassEffect(.regular, in: .capsule)
-                .accessibilityIdentifier(Bedienkennung.aufnahme("hilfe_marke"))
+        let liste = AufnahmeBildHilfe.marke(hilfen)
+        if !liste.isEmpty {
+            HStack(spacing: Abstand.mittel) {
+                ForEach(liste, id: \.self) { hilfe in
+                    Label(hilfe.wort, systemImage: hilfe.symbol)
+                        .labelStyle(.titleAndIcon)
+                }
+            }
+            .font(Schrift.nebentext.font)
+            .foregroundStyle(Farbe.text.wert)
+            .lineLimit(1)
+            .padding(.horizontal, Abstand.mittel)
+            .padding(.vertical, Abstand.klein)
+            .glassEffect(.regular, in: .capsule)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(Bedienkennung.aufnahme("hilfe_marke"))
         }
     }
 }

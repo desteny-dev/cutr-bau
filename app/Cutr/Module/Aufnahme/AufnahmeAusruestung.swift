@@ -11,6 +11,8 @@ import DrehKern
 struct AufnahmeAusruestung {
     /// Der Dienst des Kerns: Kamera, Zuhörer und Senken für die Dreh-Steuerung.
     let dienst: AufnahmeDienst
+    /// Der Zuhörer im Dienst (G1, A3: wird beim Öffnen der Seite vorbereitet).
+    let zuhoerer: any Zuhoerer
     /// Fragt die Erlaubnisse und bereitet die Kamera vor. Wirft mit einem Satz, wenn etwas fehlt.
     var bereitmachen: () async throws -> Void
     /// Was die Seite als Vorschau zeigt.
@@ -61,8 +63,9 @@ struct AufnahmeAusruestung {
                                     geraetId: geraetId())
         return AufnahmeAusruestung(
             dienst: dienst,
+            zuhoerer: zuhoerer,
             bereitmachen: { try await kamera.bereitmachen() },
-            vorschau: .kamera(kamera.sitzung),
+            vorschau: .kamera(kamera),
             schliessen: { await kamera.beenden() })
     }
 
@@ -77,7 +80,8 @@ struct AufnahmeAusruestung {
                                     geraetId: geraetId())
         return AufnahmeAusruestung(
             dienst: dienst,
-            bereitmachen: { _ = try? AudioSitzung.vorbereiten() },
+            zuhoerer: zuhoerer,
+            bereitmachen: { try? await AudioSitzung.vorbereitenAbseits() },
             vorschau: .testvideo,
             schliessen: {})
     }

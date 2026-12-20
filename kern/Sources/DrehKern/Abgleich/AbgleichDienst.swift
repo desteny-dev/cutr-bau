@@ -206,6 +206,8 @@ public actor AbgleichDienst {
         } catch {
             return .keinNetz(String(describing: error))
         }
+        // VS12: Claudes Empfehlungen holen (Fehler hier halten den Abgleich nicht auf), dann gehen sie mit den Ereignissen weiter.
+        _ = await claudeEmpfehlungenAbholen()
         let ereignisse = await ereignisseSenden()
         guard case .fertig = ereignisse else { return ereignisse }
         return .fertig(anzahl)
@@ -579,6 +581,41 @@ public actor AbgleichDienst {
     /// Trennt einen Client endgültig. Die App ruft das erst nach der Rückgängig-Frist (`ClaudeVerbinden.rueckgaengigSekunden`).
     public func claudeVerbindungTrennen(id: String) async throws {
         try await mitAnmeldung { try await self.netz.claudeVerbindungTrennen(id: id) }
+    }
+
+    // MARK: Claude sieht den Dreh (VS12)
+
+    /// Hängt die gehörten Wörter der Takes, die stehen, als `take_woerter` an die Ereignis-Datei ihres Drehs an (leise; gesendet wird
+    /// mit den anderen Ereignissen, auch später und ohne Netz). Was der Server schon hat, kommt nicht noch einmal.
+    /// - Returns: wie viele Ereignisse neu angehängt wurden.
+    @discardableResult
+    public func woerterAnhaengen(clips: [Clip], transkripte: [Transkript], uhren: [Kennung: DrehUhren] = [:]) throws -> Int {
+        var anzahl = 0
+        let jetzt = uhr()
+        for d in drehsMitEreignissen() where d.dreh.art == .dynamisch {
+            let neue = TakeWoerterAbleitung.neue(dreh: d, clips: clips, transkripte: transkripte, uhren: uhren[d.dreh.id], jetzt: jetzt)
+            guard !neue.isEmpty else { continue }
+            try ereignisseAnhaengen(neue, dreh: d.dreh.id)
+            anzahl += neue.count
+        }
+        return anzahl
+    }
+
+    /// Holt, was Claude zu den Takes empfohlen hat, und hängt es als `take_bewertet` (Quelle `ki`) an die Ereignis-Datei. Nur Drehs,
+    /// von denen Wörter beim Server liegen, werden gefragt; ohne verbundenes Claude ist die Antwort leer und nichts ändert sich.
+    /// Fehler (kein Netz, abgemeldet) werden verschluckt: die Empfehlung ist ein Zusatz und hält nichts auf.
+    /// - Returns: wie viele Ereignisse neu angehängt wurden.
+    @discardableResult
+    public func claudeEmpfehlungenAbholen() async -> Int {
+        var anzahl = 0
+        for d in drehsMitEreignissen() where d.ereignisse.contains(where: { $0.art == .takeWoerter }) {
+            guard let liste = try? await mitAnmeldung({ try await self.netz.claudeEmpfehlungenHolen(dreh: d.dreh.id) }),
+                  !liste.isEmpty else { continue }
+            let neue = ClaudeEmpfehlungen.ereignisse(liste, dreh: d, jetzt: uhr())
+            guard !neue.isEmpty, (try? ereignisseAnhaengen(neue, dreh: d.dreh.id)) != nil else { continue }
+            anzahl += neue.count
+        }
+        return anzahl
     }
 
     // MARK: Anmeldung

@@ -234,8 +234,10 @@ struct PlanSatz: View {
 
 /// Die Seite „Plan erstellen“: oben, was passiert oder was fehlt (Titel und Zeile aus dem Kern), darunter die Sprech-Art
 /// (Ablesen · Frei sprechen) und der Hauptknopf. Ohne KI führt er zu „Claude verbinden“ (daneben „Trotzdem planen lassen“: nichts
-/// wird gesperrt); verbunden legt „Planen lassen“ einen Auftrag für Claude an, dann steht „Claude plant…“; steht der Plan,
-/// führt der Knopf zur Plan-Seite. Der Stand kommt aus den Daten des Abgleichs (`AppZustand.planErstellenStand`).
+/// wird gesperrt); verbunden legt „Planen lassen“ einen Auftrag für Claude an (G2, A11: mit dem Pflicht-Feld „Worum geht's?“).
+/// Dann steht ehrlich „Wartet auf Claude“ mit dem Satz zum Sagen, „Satz kopieren“ und „Abbrechen“. Hat Claude den Auftrag erledigt,
+/// zeigt die Seite seine Antwort (auch „kein Plan geschrieben, weil …“); steht der Plan, führt der Knopf zur Plan-Seite.
+/// Der Stand kommt aus den Daten des Abgleichs (`AppZustand.planErstellenStand`).
 /// „Von Hand planen“ fehlt mit Absicht: Einen Plan-Editor gibt es in der App noch nicht (kein Knopf ohne Wirkung).
 struct PlanErstellenSeite: View {
     @Environment(AppZustand.self) private var zustand
@@ -243,13 +245,23 @@ struct PlanErstellenSeite: View {
     let oeffne: (Ziel) -> Void
     /// Fester Stand für Bilder und Tests; nil = aus den Daten.
     private let festerStand: PlanErstellenStand?
+    /// Fester Auftrag für Bilder (G2, A11: Thema und Antwort von Claude); nil = der jüngste aus den Daten.
+    private let festerAuftrag: ClaudeAuftrag?
     /// Die Wahl der Sprech-Art auf dieser Seite; nil = die am Video, sonst die Vorgabe des Nutzers.
     @State private var modusWahl: DrehTextModus?
+    /// G2 (A11): Die Antwort auf „Worum geht's?“.
+    @State private var thema = ""
+    /// G2 (A11): Ob der Satz gerade als kopiert gezeigt wird (zwei Sekunden lang).
+    @State private var kopiert = false
 
-    init(videoId: Kennung, stand: PlanErstellenStand? = nil, oeffne: @escaping (Ziel) -> Void = { _ in }) {
+    init(
+        videoId: Kennung, stand: PlanErstellenStand? = nil, auftrag: ClaudeAuftrag? = nil,
+        oeffne: @escaping (Ziel) -> Void = { _ in }
+    ) {
         self.videoId = videoId
         self.oeffne = oeffne
         self.festerStand = stand
+        self.festerAuftrag = auftrag
     }
 
     private var stand: PlanErstellenStand {
@@ -260,19 +272,49 @@ struct PlanErstellenSeite: View {
         modusWahl ?? zustand.planModus(videoId: videoId)
     }
 
+    /// Darf „Planen lassen“ jetzt wirken? Nur mit einem Thema (Pflicht-Feld, Regel im Kern).
+    private var planenOffen: Bool {
+        PlanErstellen.planenErlaubt(thema: thema)
+    }
+
     var body: some View {
-        let seite = PlanErstellen.bauen(stand: stand, modus: modus)
+        let auftrag = festerAuftrag ?? (festerStand == nil ? zustand.planAuftrag(videoId: videoId) : nil)
+        let seite = PlanErstellen.bauen(stand: stand, modus: modus, auftrag: auftrag)
         ScrollView {
             VStack(alignment: .leading, spacing: Abstand.normal) {
                 kopf(seite)
+                if let antwort = seite.antwort {
+                    claudeAntwort(antwort)
+                }
+                if seite.fragtThema {
+                    themaFeld()
+                } else if let gesagt = seite.thema {
+                    Karte(PlanErstellen.themaTitel) {
+                        Zeile(gesagt)
+                            .accessibilityIdentifier(Bedienkennung.planErstellen("thema_gesagt"))
+                    }
+                }
                 sprechArt(seite)
-                if let titel = seite.hauptKnopf, let aktion = hauptAktion(seite.stand) {
+                if let satz = seite.abholSatz, let kopieren = seite.kopierKnopf {
+                    Knopf(kopiert ? seite.kopiertText : kopieren, symbol: kopiert ? "checkmark" : "doc.on.doc", art: .haupt) {
+                        satzKopieren(satz)
+                    }
+                    .accessibilityIdentifier(Bedienkennung.planErstellen("kopieren"))
+                }
+                // Knöpfe, die einen Auftrag anlegen, stehen erst da, wenn ein Thema im Feld steht (kein Knopf ohne Wirkung).
+                if let titel = seite.hauptKnopf, let aktion = hauptAktion(seite.stand),
+                   planenOffen || !fuehrtZumPlanen(seite.stand)
+                {
                     Knopf(titel, art: .haupt, aktion: aktion)
                         .accessibilityIdentifier(Bedienkennung.planErstellen("haupt"))
                 }
-                if let titel = seite.trotzdemKnopf {
+                if let titel = seite.trotzdemKnopf, planenOffen {
                     Knopf(titel, art: .neben) { planenLassen() }
                         .accessibilityIdentifier(Bedienkennung.planErstellen("trotzdem"))
+                }
+                if let titel = seite.abbrechenKnopf {
+                    Knopf(titel, art: .neben) { planAbbrechen() }
+                        .accessibilityIdentifier(Bedienkennung.planErstellen("abbrechen"))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -299,16 +341,35 @@ struct PlanErstellenSeite: View {
                             .accessibilityAddTraits(.isHeader)
                         Nebentext(seite.zeile)
                     }
-                    Spacer(minLength: Abstand.mittel)
-                    if case .plant = seite.stand {
-                        ProgressView()
-                            .tint(Farbe.nebentext.wert)
-                    }
                 }
             }
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(Bedienkennung.planErstellen("stand"))
+    }
+
+    /// G2 (A11): Claudes Antwort zum erledigten Auftrag, wörtlich.
+    private func claudeAntwort(_ antwort: String) -> some View {
+        Karte {
+            KartenBlock {
+                Text(antwort)
+                    .font(Schrift.text.font)
+                    .foregroundStyle(Farbe.text.wert)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+        }
+        .accessibilityIdentifier(Bedienkennung.planErstellen("antwort"))
+    }
+
+    /// G2 (A11): Das Pflicht-Feld „Worum geht's?“.
+    private func themaFeld() -> some View {
+        Karte(PlanErstellen.themaTitel) {
+            Eingabefeld(
+                PlanErstellen.themaHinweis, text: $thema, art: .name, vorlesen: PlanErstellen.themaTitel,
+                kennung: Bedienkennung.planErstellen("thema"))
+        }
     }
 
     @ViewBuilder
@@ -336,7 +397,7 @@ struct PlanErstellenSeite: View {
         switch stand {
         case .keineKI:
             return { oeffne(.claudeVerbinden) }
-        case .bereit:
+        case .bereit, .keinPlanGeschrieben:
             return { planenLassen() }
         case .fehler(let fehler):
             if fehler == .abgemeldet {
@@ -351,8 +412,33 @@ struct PlanErstellenSeite: View {
         }
     }
 
+    /// Legt der Hauptknopf dieses Stands einen Auftrag an (dann braucht er das Thema)?
+    private func fuehrtZumPlanen(_ stand: PlanErstellenStand) -> Bool {
+        switch stand {
+        case .bereit, .keinPlanGeschrieben: return true
+        case .fehler(let fehler): return fehler != .abgemeldet
+        case .keineKI, .planDa, .plant, .vorschlag: return false
+        }
+    }
+
     private func planenLassen() {
+        guard planenOffen else { return }
         let gewaehlt = modus
-        Task { await zustand.planenLassen(videoId: videoId, modus: gewaehlt) }
+        let gesagt = PlanErstellen.themaBereinigt(thema)
+        Task { await zustand.planenLassen(videoId: videoId, modus: gewaehlt, thema: gesagt) }
+    }
+
+    /// G2 (A11): „Abbrechen“ beim wartenden Auftrag.
+    private func planAbbrechen() {
+        Task { await zustand.planAbbrechen(videoId: videoId) }
+    }
+
+    private func satzKopieren(_ satz: String) {
+        UIPasteboard.general.string = satz
+        Bewegung.mit(.wechsel) { kopiert = true }
+        Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            Bewegung.mit(.wechsel) { kopiert = false }
+        }
     }
 }

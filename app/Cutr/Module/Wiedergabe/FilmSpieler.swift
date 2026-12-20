@@ -103,14 +103,13 @@ final class FilmSpieler {
         guard let player, bereit else { return }
         if positionMs >= film.dauerMs { springen(zuMs: 0) }
         // Mit der Aufnahme-Sitzung (Aufnehmen und Spielen) kommt der Ton schon über den Lautsprecher; sonst auf „Wiedergabe“ stellen,
-        // damit er auch bei stumm geschaltetem iPhone zu hören ist.
-        let sitzung = AVAudioSession.sharedInstance()
-        if sitzung.category != .playAndRecord {
-            try? sitzung.setCategory(.playback)
-            try? sitzung.setActive(true)
-        }
-        player.play()
+        // damit er auch bei stumm geschaltetem iPhone zu hören ist. G1: die Ton-Sitzung abseits des Haupt-Fadens, dann spielen.
         laeuft = true
+        Task { [weak self] in
+            await AudioSitzung.wiedergabeVorbereiten()
+            guard let self, self.laeuft else { return }
+            player.play()
+        }
     }
 
     func anhalten() {

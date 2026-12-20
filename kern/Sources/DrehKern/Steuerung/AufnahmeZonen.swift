@@ -191,6 +191,8 @@ public enum AufnahmeMenueTeil: String, Hashable, Sendable, CaseIterable {
     case sprechArt
     /// Die Daten aller Kameras in Ruhe nachsehen – unten, weil man sie selten braucht.
     case kameraDaten
+    /// G1 (A5): Was nur die Hör-Probe wählt (Sprache, Ton für die Erkennung, Dauer); steht im Menü statt über dem Text.
+    case probe
     /// Den Dreh beenden und zurück zur Video-Seite.
     case beenden
 
@@ -202,6 +204,7 @@ public enum AufnahmeMenueTeil: String, Hashable, Sendable, CaseIterable {
         case .bildHilfen: return "Bildhilfen"
         case .sprechArt: return "Text"
         case .kameraDaten: return "Kamera-Daten"
+        case .probe: return "Probe"
         case .beenden: return "Dreh beenden"
         }
     }
@@ -215,6 +218,7 @@ public enum AufnahmeMenueTeil: String, Hashable, Sendable, CaseIterable {
         case .bildHilfen: return "Schärfe, Belichtung und gerades Bild prüfen."
         case .sprechArt: return "Zwischen Ablesen und freiem Sprechen wechseln, ohne den Dreh zu verlassen."
         case .kameraDaten: return "Zustand aller Kameras nachsehen."
+        case .probe: return "Sprache, Ton für die Erkennung und Dauer der Hör-Probe wählen."
         case .beenden: return "Fertig oder Pause: zurück zur Video-Seite, die Takes bleiben."
         }
     }
@@ -234,15 +238,18 @@ public enum AufnahmeMenueTeil: String, Hashable, Sendable, CaseIterable {
 
     /// Die Teile auf der Dreh-Seite (E04, ein iPhone): nur, was dort wirklich wirkt. Warnungen nur, wenn es eine gibt; die Kamera
     /// vorn/hinten nur, solange sie sich wechseln lässt (`DrehSeite.kameraWechselMoeglich`); Text (Ablesen/Frei, Größe) und
-    /// Dreh beenden immer. Bildhilfen kommen später.
+    /// Dreh beenden immer. G1 (A7): Die Bildhilfen (Schärfe, Zebra, Gitter) wirken jetzt auf dem Bild und stehen darum auch hier.
     /// Auftrag E07: Mit mehr als einem Gerät (Regie und gekoppelte Kameras) kommen „Kameras“ (wessen Bild zu sehen ist) und
     /// „Kamera-Daten“ (Akku, Speicher, Verbindung aller Geräte) dazu.
-    public static func imDreh(hatWarnung: Bool, kameraWechsel: Bool, kameraAnzahl: Int = 1) -> [AufnahmeMenueTeil] {
+    /// G1 (A5): Dieselbe Seite zeigt die Hör-Probe (`probe`); deren Wahl steht dann im Teil „Probe“ unter dem Text.
+    public static func imDreh(hatWarnung: Bool, kameraWechsel: Bool, kameraAnzahl: Int = 1, probe: Bool = false) -> [AufnahmeMenueTeil] {
         var liste: [AufnahmeMenueTeil] = []
         if hatWarnung { liste.append(.warnungen) }
         if kameraAnzahl > 1 { liste.append(.kameras) }
         if kameraWechsel { liste.append(.kameraSeite) }
+        liste.append(.bildHilfen)
         liste.append(.sprechArt)
+        if probe { liste.append(.probe) }
         if kameraAnzahl > 1 { liste.append(.kameraDaten) }
         liste.append(.beenden)
         return liste

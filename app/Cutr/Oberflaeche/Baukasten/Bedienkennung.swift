@@ -140,6 +140,8 @@ enum Bedienkennung {
     /// Auswahl der Sprache und der Art des Durchgangs (E02) und ihre Plätze (Rohwerte: „de“, „en“; „ablesen“, „frei“, „lang“).
     static let probeSprache = "probe_sprache"
     static let probeArt = "probe_art"
+    /// G2 (A13): der Satz, wozu die Probe-Seite da ist.
+    static let probeErklaerung = "probe_erklaerung"
     static func probeSprachePlatz(_ roh: String) -> String { "probe_sprache_" + roh }
     static func probeArtPlatz(_ roh: String) -> String { "probe_art_" + roh }
     /// Die drei Schritte der Anleitung vor dem Start.

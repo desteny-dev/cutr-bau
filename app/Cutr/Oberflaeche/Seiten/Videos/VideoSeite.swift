@@ -10,7 +10,7 @@ import DrehKern
 /// dort der Eingang „Plan erstellen“. Sobald etwas gedreht ist, führt „Schneiden“ zur Schnitt-Seite (D11). Die Seite ist die Mitte: Plan, Drehen und Schneiden
 /// sind je eine eigene Seite, und jede führt hierher zurück.
 /// Die Seite rechnet nichts: Alle Angaben und Texte kommen aus dem Kern (`VideoSeiteInhalt`, `SchneidenEinstieg`).
-/// Die Leiste mit den Tabs ist hier nicht zu sehen (`Ziel.zeigtLeiste`).
+/// Die Leiste mit den Tabs steht auch hier (G2, A10: auf allen Ebenen eines Tabs; Kern: `TabLeiste`).
 struct VideoSeite: View {
     @Environment(AppZustand.self) private var zustand
     @Environment(\.dismiss) private var zurueck
@@ -22,11 +22,6 @@ struct VideoSeite: View {
         self.videoId = videoId
         self.oeffne = oeffne
     }
-
-    private let spalten = [
-        GridItem(.flexible(), spacing: Abstand.normal, alignment: .top),
-        GridItem(.flexible(), spacing: Abstand.normal, alignment: .top),
-    ]
 
     var body: some View {
         let video = zustand.video(kennung: videoId)
@@ -194,10 +189,22 @@ struct VideoSeite: View {
 
     // MARK: - Kacheln je Stand
 
+    /// G2 (A12): zwei Kacheln je Zeile, alle gleich breit und je Zeile gleich hoch (auch wenn eine einen Satz mehr hat, z. B.
+    /// „Noch kein Termin“). Ein Raster (`LazyVGrid`) gleicht die Höhen nicht an; darum je Zeile ein `HStack`, der so hoch ist
+    /// wie seine höchste Kachel (`fixedSize`), und Kacheln, die diese Höhe ausfüllen (`VideoFaktKachel`).
     private func kacheln(_ inhalt: VideoSeiteInhalt) -> some View {
-        LazyVGrid(columns: spalten, spacing: Abstand.normal) {
-            ForEach(Array(inhalt.fakten.enumerated()), id: \.offset) { stelle, fakt in
-                VideoFaktKachel(fakt: fakt, stelle: stelle)
+        let zeilen = Array(stride(from: 0, to: inhalt.fakten.count, by: 2))
+        return VStack(spacing: Abstand.normal) {
+            ForEach(zeilen, id: \.self) { anfang in
+                HStack(alignment: .top, spacing: Abstand.normal) {
+                    VideoFaktKachel(fakt: inhalt.fakten[anfang], stelle: anfang)
+                    if anfang + 1 < inhalt.fakten.count {
+                        VideoFaktKachel(fakt: inhalt.fakten[anfang + 1], stelle: anfang + 1)
+                    } else {
+                        Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

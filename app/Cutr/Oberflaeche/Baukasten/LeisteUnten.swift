@@ -1,4 +1,5 @@
 import SwiftUI
+import DrehKern
 
 /// Die vier Orte der App (Tabs): Dashboard · Archiv (intern `videos`) · Dreh · Kanal. Tabs sind Orte, keine Aktionen.
 enum TabOrt: String, CaseIterable, Identifiable, Sendable {
@@ -105,11 +106,17 @@ extension View {
 /// Eigener Baustein statt der System-Tab-Leiste, weil deren Beschriftung 10 pt hat (Regel: mindestens 13 pt).
 struct LeisteUnten: View {
     @Binding var ort: TabOrt
+    /// G2 (A10): wie viele Seiten im gewählten Tab über der Grundansicht offen sind.
+    let tiefe: Int
+    /// G2 (A10): Ein Tipp auf den schon gewählten Tab, der tiefer ist als die Grundansicht: zurück zur Grundansicht des Tabs.
+    let zurGrundansicht: () -> Void
     @ScaledMetric(relativeTo: .title3) private var symbolHoehe: CGFloat = 26
     @Namespace private var raum
 
-    init(ort: Binding<TabOrt>) {
+    init(ort: Binding<TabOrt>, tiefe: Int = 0, zurGrundansicht: @escaping () -> Void = {}) {
         self._ort = ort
+        self.tiefe = tiefe
+        self.zurGrundansicht = zurGrundansicht
     }
 
     var body: some View {
@@ -131,7 +138,11 @@ struct LeisteUnten: View {
     private func tab(_ platz: TabOrt) -> some View {
         let gewaehlt = platz == ort
         return Taste(haptik: gewaehlt ? nil : .auswahl, stil: .zeile, aktion: {
-            Bewegung.mit(.wechsel) { ort = platz }
+            switch TabLeiste.tipp(gewaehlt: gewaehlt, tiefe: tiefe) {
+            case .wechseln: Bewegung.mit(.wechsel) { ort = platz }
+            case .zurGrundansicht: zurGrundansicht()
+            case .nichts: break
+            }
         }) {
             VStack(spacing: Abstand.winzig) {
                 Image(systemName: gewaehlt ? platz.symbol + ".fill" : platz.symbol)

@@ -4,12 +4,18 @@ import DrehKern
 
 /// Was die Probe-Seite zum Vorschau-Bild zeigt.
 enum ProbeVorschauArt {
-    /// Das Live-Bild der echten Kamera.
-    case kamera(AVCaptureSession)
+    /// Das Live-Bild der echten Kamera (G1: die Kamera selbst, für Drehung und Bildhilfen).
+    case kamera(EchteKamera)
     /// Das Test-Video im Kreis (Simulator).
     case testvideo
     /// Kein Bild (Tests).
     case keine
+
+    /// G1 (A6/A7): Was über dem Bild liegt (Zebra, Schärfe, Lage, Satz zur Haltung); nil = keine echte Kamera.
+    var bildHilfen: BildHilfenQuelle? {
+        if case .kamera(let kamera) = self { return kamera.bildHilfen }
+        return nil
+    }
 }
 
 /// Die Geräte-Teile, mit denen ein Durchgang läuft: echt auf dem iPhone, nachgebaut im Simulator, beliebig in Tests.
@@ -72,7 +78,7 @@ struct ProbeAusruestung {
             },
             ordnerSetzen: { kamera.ordnerSetzen($0) },
             bereitmachen: { try await kamera.bereitmachen() },
-            vorschau: .kamera(kamera.sitzung),
+            vorschau: .kamera(kamera),
             dateiname: "clip.mov",
             moeglichkeiten: { kamera.moeglichkeiten },
             piep: { piep.spielen() },
@@ -93,7 +99,7 @@ struct ProbeAusruestung {
             },
             ordnerSetzen: { await kamera.ordnerSetzen($0) },
             bereitmachen: {
-                _ = try? AudioSitzung.vorbereiten()
+                try? await AudioSitzung.vorbereitenAbseits()
             },
             vorschau: .testvideo,
             dateiname: "clip.mp4",

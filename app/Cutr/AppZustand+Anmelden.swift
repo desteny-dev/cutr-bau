@@ -594,7 +594,7 @@ final class AnmeldeZustand {
 
     /// „Planen lassen“: hält die Sprech-Art am Video fest und legt den Auftrag an Claude an. Der Stand („Claude plant…“, später
     /// „Plan ist da“) folgt aus den Aufträgen des Abgleichs. Geht es nicht, steht der Fehler bei diesem Video (`planFehler`).
-    func planenLassen(videoId: Kennung, modus: DrehTextModus) async {
+    func planenLassen(videoId: Kennung, modus: DrehTextModus, thema: String? = nil) async {
         guard let dienst else { return }
         planFehler[videoId] = nil
         if let video = app?.daten.videos.first(where: { $0.id == videoId }),
@@ -602,11 +602,24 @@ final class AnmeldeZustand {
             _ = await ausfuehren(schritt)
         }
         do {
-            let auftrag = PlanErstellen.auftrag(videoId: videoId, modus: modus, jetzt: app?.jetzt ?? Zeitpunkt(Date()))
+            let auftrag = PlanErstellen.auftrag(
+                videoId: videoId, modus: modus, thema: thema, jetzt: app?.jetzt ?? Zeitpunkt(Date()))
             _ = try await dienst.auftragAnlegen(video: videoId, art: auftrag.art, angaben: auftrag.angaben)
             await datenUebernehmen()
             // Der Abgleich fragt nun alle 30 s nach, bis Claude fertig ist.
             takt?.vordergrund()
+        } catch {
+            planFehler[videoId] = PlanFehler(Self.netzFehler(error))
+        }
+    }
+
+    /// „Abbrechen“ beim wartenden Plan-Auftrag (G2, A11): der Auftrag wird von Hand erledigt, danach fragt die Seite wieder nach dem Thema.
+    func planAbbrechen(videoId: Kennung, auftragId: Kennung) async {
+        guard let dienst else { return }
+        planFehler[videoId] = nil
+        do {
+            _ = try await dienst.vonHandPlanen(auftragId)
+            await datenUebernehmen()
         } catch {
             planFehler[videoId] = PlanFehler(Self.netzFehler(error))
         }

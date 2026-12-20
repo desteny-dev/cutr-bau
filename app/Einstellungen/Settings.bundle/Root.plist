@@ -10,15 +10,15 @@
 			<key>Type</key>
 			<string>PSGroupSpecifier</string>
 			<key>Title</key>
-			<string>Probe</string>
+			<string>Stimme messen</string>
 			<key>FooterText</key>
-			<string>Zeigt beim nächsten Start der App die Probe-Seite (Aufnehmen und dabei mithören) statt der normalen App.</string>
+			<string>Zeigt beim nächsten Start statt der normalen App die Seite „Stimme messen“: Du sprichst ein paar Minuten und Cutr misst, wie gut es deine Stimme versteht. Zum Zurückkehren den Schalter wieder ausschalten.</string>
 		</dict>
 		<dict>
 			<key>Type</key>
 			<string>PSToggleSwitchSpecifier</string>
 			<key>Title</key>
-			<string>Probe-Seite zeigen</string>
+			<string>Stimme messen statt der App</string>
 			<key>Key</key>
 			<string>probe_zeigen</string>
 			<key>DefaultValue</key>

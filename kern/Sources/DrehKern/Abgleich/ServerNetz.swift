@@ -192,6 +192,16 @@ public struct ServerNetz: Netz {
         return try lesen(KanalZahlen.self, antwort.daten)
     }
 
+    // MARK: Claude sieht den Dreh (VS12)
+
+    public func claudeEmpfehlungenHolen(dreh: Kennung) async throws -> [ClaudeEmpfehlung] {
+        let antwort = try await anfrage("GET", "/api/v1/drehs/\(dreh.text)/empfehlungen", Optional<Leer>.none)
+        return try lesen(EmpfehlungListe.self, antwort.daten).empfehlungen.compactMap { z in
+            guard let take = Kennung(text: z.takeId), let wert = AufnahmeBewertung(rawValue: z.wert) else { return nil }
+            return ClaudeEmpfehlung(takeId: take, wert: wert)
+        }
+    }
+
     // MARK: Posten
 
     public func postblattHolen(video: Kennung) async throws -> Basis? {
@@ -456,6 +466,20 @@ private struct BlattKonflikt: Decodable {
 private struct PostblattAntwort: Decodable {
     let version: Int
     let dokument: PostBlatt
+}
+
+private struct EmpfehlungListe: Decodable {
+    let empfehlungen: [EmpfehlungZeile]
+}
+
+private struct EmpfehlungZeile: Decodable {
+    let takeId: String
+    let wert: String
+
+    enum CodingKeys: String, CodingKey {
+        case takeId = "take_id"
+        case wert
+    }
 }
 
 private struct DateiListe: Decodable {

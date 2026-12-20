@@ -275,4 +275,5 @@ private struct DienstZuhoerer: Zuhoerer {
     func starten(sprache: String) async throws -> AsyncStream<Wort> { try await dienst.zuhoerenStarten(sprache: sprache) }
     func stoppen() async { await innen.stoppen() }
     func endgueltigeWoerter() async -> [Wort]? { await innen.endgueltigeWoerter() }
+    func vorbereiten(sprache: String) async { await innen.vorbereiten(sprache: sprache) }
 }

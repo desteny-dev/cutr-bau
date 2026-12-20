@@ -107,6 +107,8 @@ struct AufnahmeSeiteDaten {
     var menueInhalt: (AufnahmeMenueTeil) -> AnyView? = { _ in nil }
     /// DA12: die freie Timeline des Drehs (Kern: `GrosseTimeline`) statt der alten Stellen; nil = die alte Timeline (Probe, Kameras).
     var drehTimeline: DrehTimelineDaten?
+    /// G1 (A6/A7): Zebra, Schärfe, Lage des Bildes und Satz zur Haltung von der Kamera; nil = keine echte Kamera.
+    var bildHilfen: BildHilfenQuelle? = nil
 
     init(
         ansicht: AufnahmeAnsicht,

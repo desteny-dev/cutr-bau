@@ -138,6 +138,8 @@ struct VideoFaktKachel: View {
                     Nebentext(satz)
                 }
             }
+            // G2 (A12): Die Kachel füllt die Höhe ihrer Zeile aus (der Inhalt steht oben), so sind beide gleich hoch.
+            .frame(maxHeight: .infinity, alignment: .top)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(fakt.titel)

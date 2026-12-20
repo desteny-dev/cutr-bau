@@ -75,6 +75,8 @@ enum ProbeOrdner {
     static let ereignisse = "ereignisse.jsonl"
     static let transkript = "transkript.json"
     static let messung = "messung.json"
+    /// G1 (A3): wo die Zeit der Erkennung blieb (`ErkennungsMessung`), nur beim echten Zuhörer.
+    static let erkennung = "erkennung.json"
 
     /// `Probe_<JJJJ-MM-TT_HHMMSS>_<Weg>`, z. B. `Probe_2026-12-11_143005_A`; mit `art` (E02) hängt die Art an:
     /// `Probe_2026-12-11_143005_A_frei`, damit man die drei Ordner der Messung M0 am Namen erkennt.

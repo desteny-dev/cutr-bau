@@ -137,7 +137,7 @@ public enum PlanErstellenStand: Hashable, Sendable {
     case keineKI
     /// Verbunden, noch nicht gestartet: „Planen lassen“.
     case bereit(PlanQuelle)
-    /// Ein Auftrag läuft: „Claude plant…“.
+    /// Ein Auftrag liegt offen (G2, A11): „Wartet auf Claude“. Er wartet, bis Claude ihn in einem Chat abholt; die Seite sagt, wie.
     case plant(PlanQuelle)
     /// Ein Vorschlag liegt vor: übernehmen oder verwerfen.
     case vorschlag(PlanQuelle)
@@ -145,6 +145,8 @@ public enum PlanErstellenStand: Hashable, Sendable {
     case planDa(PlanQuelle)
     /// Der Auftrag ging nicht an den Server (E01): Die Seite sagt warum und bietet „Noch einmal“.
     case fehler(PlanFehler)
+    /// Der Auftrag ist erledigt, aber Claude hat keinen Plan geschrieben (G2, A11): Die Seite zeigt Claudes Antwort („kein Plan, weil …“).
+    case keinPlanGeschrieben(PlanQuelle)
 }
 
 /// Warum „Planen lassen“ nicht ging.
@@ -197,6 +199,20 @@ public struct PlanErstellen: Hashable, Sendable {
     public var vonHandKnopf: String { "Von Hand planen" }
     /// Die Sprech-Art kann man wählen, solange nicht geplant wird.
     public var modusWaehlbar: Bool
+    /// G2 (A11): Das Feld „Worum geht's?“ steht auf der Seite (überall, wo man einen neuen Auftrag anlegen kann).
+    public var fragtThema = false
+    /// G2 (A11): Worum es im offenen Auftrag geht (aus seinen Angaben); nil, wenn nichts angegeben ist.
+    public var thema: String?
+    /// G2 (A11): Der Satz, den man zu Claude sagt, damit er den Auftrag abholt (steht, solange der Auftrag wartet).
+    public var abholSatz: String?
+    /// G2 (A11): Der Knopf, der diesen Satz kopiert; nil, wenn kein Auftrag wartet.
+    public var kopierKnopf: String?
+    /// G2 (A11): Was der Kopier-Knopf kurz zeigt, nachdem er kopiert hat.
+    public var kopiertText: String { "Kopiert" }
+    /// G2 (A11): Der Knopf, der den wartenden Auftrag zurücknimmt („Abbrechen“); nil, wenn kein Auftrag wartet.
+    public var abbrechenKnopf: String?
+    /// G2 (A11): Claudes Antwort zum erledigten Auftrag, wenn er eine geschrieben hat.
+    public var antwort: String?
 
     /// Die Wörter der Sprech-Art.
     public static func modusWort(_ modus: DrehTextModus) -> String {
@@ -220,11 +236,12 @@ public struct PlanErstellen: Hashable, Sendable {
     }
 
     /// Der Stand aus allen Daten (E01). Die Reihenfolge ist die Regel:
-    /// 1. Ein Auftrag läuft → „Claude plant…“ (auch wenn die Liste der Verbindungen gerade fehlt).
+    /// 1. Ein Auftrag liegt offen → „Wartet auf Claude“ (auch wenn die Liste der Verbindungen gerade fehlt).
     /// 2. Ein Vorschlag wartet auf eine Entscheidung → „Vorschlag ansehen“.
     /// 3. Das Senden ging schief → der Fehler mit „Noch einmal“.
     /// 4. Der jüngste Auftrag ist erledigt und der Plan steht → „Plan ist da“.
-    /// 5. Sonst: keine KI verbunden → der Weg zum Verbinden; unbekannt (nicht gefragt, kein Netz) oder verbunden → „Planen lassen“.
+    /// 5. Der jüngste Auftrag ist erledigt und es gibt keinen Plan → „Kein Plan geschrieben“ mit Claudes Antwort (G2, A11).
+    /// 6. Sonst: keine KI verbunden → der Weg zum Verbinden; unbekannt (nicht gefragt, kein Netz) oder verbunden → „Planen lassen“.
     /// `planVorhanden`: Der Plan des Videos hat mindestens einen Abschnitt (`hatPlan`).
     public static func stand(
         verbindung: KIVerbindung, auftrag: ClaudeAuftrag?, planVorhanden: Bool, fehler: PlanFehler?
@@ -243,7 +260,9 @@ public struct PlanErstellen: Hashable, Sendable {
             }
         }
         if let fehler { return .fehler(fehler) }
-        if let auftrag, auftrag.art == .planErstellen, auftrag.status == .erledigt, planVorhanden { return .planDa(quelle) }
+        if let auftrag, auftrag.art == .planErstellen, auftrag.status == .erledigt {
+            return planVorhanden ? .planDa(quelle) : .keinPlanGeschrieben(quelle)
+        }
         if verbindung == .keine { return .keineKI }
         return .bereit(quelle)
     }
@@ -260,7 +279,79 @@ public struct PlanErstellen: Hashable, Sendable {
             .max { $0.angelegtAm < $1.angelegtAm }
     }
 
-    public static func bauen(stand: PlanErstellenStand, modus: DrehTextModus) -> PlanErstellen {
+    // MARK: G2 (A11) – ehrlicher Zustand, Thema, Antwort
+
+    /// Der Satz, den man in Claude sagt, damit er den wartenden Auftrag abholt.
+    public static let abholSatzText = "Plane mein Video"
+    /// Die Beschriftung des Pflicht-Felds und was darin steht, solange es leer ist.
+    public static let themaTitel = "Worum geht's?"
+    public static let themaHinweis = "Kurz in einem Satz"
+    /// So viele Zeichen nimmt das Feld höchstens (der Rest wird abgeschnitten).
+    public static let themaMaxZeichen = 200
+    private static let themaVorsatz = "Worum geht's: "
+    private static let modusVorsatz = "Sprech-Art: "
+
+    /// Das Thema, wie es in den Auftrag kommt: Leerraum und Zeilenumbrüche zu einem Leerzeichen, auf `themaMaxZeichen` gekürzt;
+    /// nil, wenn nichts Lesbares drinsteht (dann ist das Pflicht-Feld nicht ausgefüllt).
+    public static func themaBereinigt(_ roh: String) -> String? {
+        let stuecke = roh.split(whereSeparator: { $0.isWhitespace })
+        let text = stuecke.joined(separator: " ")
+        guard !text.isEmpty else { return nil }
+        return String(text.prefix(themaMaxZeichen))
+    }
+
+    /// „Planen lassen“ geht nur mit ausgefülltem Feld „Worum geht's?“.
+    public static func planenErlaubt(thema: String) -> Bool {
+        themaBereinigt(thema) != nil
+    }
+
+    /// Die Angaben im Auftrag (Claude liest sie mit `auftraege_offen`): das Thema und die Sprech-Art, je eine Zeile.
+    public static func angaben(thema: String?, modus: DrehTextModus) -> String {
+        var zeilen: [String] = []
+        if let thema, let bereinigt = themaBereinigt(thema) { zeilen.append(themaVorsatz + bereinigt) }
+        zeilen.append(modusVorsatz + modusWort(modus))
+        return zeilen.joined(separator: "\n")
+    }
+
+    /// Das Thema aus den Angaben eines Auftrags; nil, wenn keins drinsteht (ältere Aufträge).
+    public static func thema(ausAngaben angaben: String) -> String? {
+        for zeile in angaben.split(separator: "\n", omittingEmptySubsequences: true) where zeile.hasPrefix(themaVorsatz) {
+            return themaBereinigt(String(zeile.dropFirst(themaVorsatz.count)))
+        }
+        return nil
+    }
+
+    /// Claudes Antwort zum Auftrag (ohne Leerraum am Rand); nil, wenn keine da ist.
+    public static func antwort(_ auftrag: ClaudeAuftrag?) -> String? {
+        guard let text = auftrag?.antwortText?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
+    }
+
+    /// Die Seite zu einem Stand. Mit dem jüngsten Auftrag dieses Videos kommen Thema und Antwort dazu.
+    public static func bauen(stand: PlanErstellenStand, modus: DrehTextModus, auftrag: ClaudeAuftrag? = nil) -> PlanErstellen {
+        var seite = grundseite(stand: stand, modus: modus)
+        switch stand {
+        case .keineKI, .bereit, .fehler, .keinPlanGeschrieben:
+            seite.fragtThema = true
+        case .plant:
+            seite.thema = auftrag.flatMap { thema(ausAngaben: $0.angaben) }
+            seite.abholSatz = abholSatzText
+            seite.kopierKnopf = "Satz kopieren"
+            seite.abbrechenKnopf = "Abbrechen"
+        case .vorschlag, .planDa:
+            break
+        }
+        switch stand {
+        case .planDa, .keinPlanGeschrieben: seite.antwort = antwort(auftrag)
+        default: break
+        }
+        if case .keinPlanGeschrieben = stand, seite.antwort == nil {
+            seite.zeile = "Dazu steht keine Antwort da. Versuch es noch einmal."
+        }
+        return seite
+    }
+
+    private static func grundseite(stand: PlanErstellenStand, modus: DrehTextModus) -> PlanErstellen {
         switch stand {
         case .keineKI:
             return PlanErstellen(
@@ -274,8 +365,9 @@ public struct PlanErstellen: Hashable, Sendable {
                 trotzdemKnopf: nil, modusWaehlbar: true)
         case .plant(let quelle):
             return PlanErstellen(
-                stand: stand, modus: modus, titel: quelle.name + " plant…",
-                zeile: "Du kannst die Seite verlassen", hauptKnopf: nil, trotzdemKnopf: nil, modusWaehlbar: false)
+                stand: stand, modus: modus, titel: "Wartet auf " + quelle.name,
+                zeile: "Öffne " + quelle.name + " und sag: „" + abholSatzText + "“", hauptKnopf: nil, trotzdemKnopf: nil,
+                modusWaehlbar: false)
         case .vorschlag(let quelle):
             return PlanErstellen(
                 stand: stand, modus: modus, titel: "Vorschlag von " + quelle.name,
@@ -288,12 +380,20 @@ public struct PlanErstellen: Hashable, Sendable {
             return PlanErstellen(
                 stand: stand, modus: modus, titel: fehler.titel, zeile: fehler.zeile,
                 hauptKnopf: fehler == .abgemeldet ? "Anmelden" : "Noch einmal", trotzdemKnopf: nil, modusWaehlbar: true)
+        case .keinPlanGeschrieben(let quelle):
+            return PlanErstellen(
+                stand: stand, modus: modus, titel: "Kein Plan geschrieben",
+                zeile: quelle.name + " schreibt dazu:", hauptKnopf: "Noch einmal planen lassen", trotzdemKnopf: nil,
+                modusWaehlbar: true)
         }
     }
 
-    /// Der Auftrag, den „Planen lassen“ anlegt (die Sprech-Art steht in den Angaben).
-    public static func auftrag(videoId: Kennung, modus: DrehTextModus, jetzt: Zeitpunkt, id: Kennung = Kennung()) -> ClaudeAuftrag {
-        ClaudeAuftrag(id: id, videoId: videoId, art: .planErstellen, angaben: "Sprech-Art: " + modusWort(modus), angelegtAm: jetzt)
+    /// Der Auftrag, den „Planen lassen“ anlegt (Thema und Sprech-Art stehen in den Angaben).
+    public static func auftrag(
+        videoId: Kennung, modus: DrehTextModus, thema: String? = nil, jetzt: Zeitpunkt, id: Kennung = Kennung()
+    ) -> ClaudeAuftrag {
+        ClaudeAuftrag(
+            id: id, videoId: videoId, art: .planErstellen, angaben: angaben(thema: thema, modus: modus), angelegtAm: jetzt)
     }
 }
 

@@ -186,7 +186,7 @@ public enum AufnahmeBildHilfe: String, Hashable, Sendable, CaseIterable {
     public var symbol: String {
         switch self {
         case .schaerfe: return "scope"
-        case .zebra: return "line.3.horizontal.decrease"
+        case .zebra: return "circle.lefthalf.striped.horizontal"
         case .gitter: return "grid"
         }
     }

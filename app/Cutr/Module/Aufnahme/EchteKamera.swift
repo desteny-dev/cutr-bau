@@ -39,6 +39,11 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
     private let uhrMs: @Sendable () -> Int
     /// Welche Kamera und wie das Bild in der Datei steht (E03); gilt ab `bereitmachen()`.
     let vorgabe: AufnahmeVorgabe
+    /// G1 (A6/A7): Zebra, Schärfe, Winkel der Vorschau und Satz zur Haltung für die Seite.
+    let bildHilfen: BildHilfenQuelle
+    /// G1 (A7): Bilder für Zebra und Schärfe (neben der Film-Ausgabe; ohne Platz dafür bleiben die Hilfen leer).
+    private let bildAusgabe = AVCaptureVideoDataOutput()
+    private let abtaster: BildHilfenAbtaster
     private let sperre = NSLock()
 
     // Alles unter `sperre`:
@@ -51,6 +56,10 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
     private var tonWeiter: (@Sendable (CMSampleBuffer) -> Void)?
     private var tonLeitetWeiter = false
     private var beobachter: [any NSObjectProtocol] = []
+    /// G1 (A2): die Kamera nach `bereitmachen()` (die Vorschau baut damit den RotationCoordinator).
+    private var geraetWert: AVCaptureDevice?
+    /// G1 (A2): Winkel des Geräts für die Aufnahme, wie ihn der RotationCoordinator der Vorschau zuletzt meldete; nil = unbekannt.
+    private var geraetWinkelWert: Double?
 
     /// - Parameters:
     ///   - ordner: wohin die Aufnahme geschrieben wird (muss es geben).
@@ -59,6 +68,9 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         self.ordnerWert = ordner
         self.vorgabe = vorgabe
         self.uhrMs = uhrMs
+        let quelle = BildHilfenQuelle(vorgabe: vorgabe)
+        self.bildHilfen = quelle
+        self.abtaster = BildHilfenAbtaster(quelle: quelle)
         super.init()
         beobachten()
     }
@@ -75,6 +87,17 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
     /// Was das Gerät vorn kann (mehrere Zeilen), nach `bereitmachen()`.
     var moeglichkeiten: String {
         sperre.withLock { moeglichkeitenText }
+    }
+
+    /// Die Kamera, sobald sie eingerichtet ist (G1, A2: für den RotationCoordinator der Vorschau).
+    var geraet: AVCaptureDevice? {
+        sperre.withLock { geraetWert }
+    }
+
+    /// G1 (A2): Die Vorschau meldet den Winkel des Geräts für die Aufnahme (`videoRotationAngleForHorizonLevelCapture`).
+    /// Kurz vor jedem Start entscheidet der Kern daraus den Winkel der Datei (`KameraAusrichtung.aufnahmeWinkel`).
+    func geraetWinkelSetzen(_ winkel: Double?) {
+        sperre.withLock { geraetWinkelWert = winkel }
     }
 
     /// Wer den Ton der Aufnahme bekommt (Weg A). Wird nur während einer Aufnahme gerufen, auf der Ton-Warteschlange.
@@ -157,6 +180,11 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         sitzung.addOutput(filmAusgabe)
         sitzung.addOutput(tonAusgabe)
         tonAusgabe.setSampleBufferDelegate(self, queue: tonWarteschlange)
+        // G1 (A7): Bilder für Zebra und Schärfe, wenn die Sitzung Platz dafür hat (sonst bleibt die Aufnahme, wie sie war).
+        if sitzung.canAddOutput(bildAusgabe) {
+            sitzung.addOutput(bildAusgabe)
+            abtaster.einrichten(bildAusgabe)
+        }
         sitzung.commitConfiguration()
 
         // Format wählen: das größte, das 25 Bilder/s kann.
@@ -194,6 +222,7 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
             } else {
                 codec = "h264"
             }
+            // Erst einmal der feste Winkel der Lage; kurz vor jedem Start gilt die Haltung des Geräts (G1, A2, `starten`).
             let drehung = CGFloat(vorgabe.drehungGrad)
             if verbindung.isVideoRotationAngleSupported(drehung) {
                 verbindung.videoRotationAngle = drehung
@@ -205,6 +234,8 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         let kamFormat = KameraFormat(
             breite: breite, hoehe: hoehe, bildrate: wahl.bildrate, codec: codec,
             istZiel: FormatWahl.istZiel(breite: breite, hoehe: hoehe, bildrate: wahl.bildrate, codec: codec))
+        bildHilfen.formatSetzen(kamFormat)
+        sperre.withLock { geraetWert = geraet }
         if !sitzung.isRunning { sitzung.startRunning() }
         return Gewaehlt(format: kamFormat, moeglichkeiten: FormatWahl.beschreibung(kandidaten))
     }
@@ -233,7 +264,12 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
             return false
         }
         if belegt { throw KameraFehlerMeldung.laeuftSchon }
+        // G1 (A2): Winkel der Datei aus der Haltung jetzt; das Format des Videos entscheidet (Kern).
+        let winkel = CGFloat(KameraAusrichtung.aufnahmeWinkel(lage: vorgabe.lage, geraetWinkel: sperre.withLock { geraetWinkelWert }))
         warteschlange.async { [self] in
+            if let verbindung = filmAusgabe.connection(with: .video), verbindung.isVideoRotationAngleSupported(winkel) {
+                verbindung.videoRotationAngle = winkel
+            }
             filmAusgabe.startRecording(to: ziel, recordingDelegate: self)
         }
         let beginn = await neu.beginn.warten()
@@ -259,11 +295,16 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         if let fehler = ende.fehler, !Self.trotzdemFertig(fehler) {
             throw KameraFehlerMeldung.sonstiges("Die Aufnahme endete mit einem Fehler: \(fehler.localizedDescription)")
         }
-        let gemessen = await Self.bilderZaehlen(datei: ende.datei)
+        // G1 (A1): Nur die Dauer lesen (schnell). Die Bilder zu zählen liest die ganze Datei; das läuft danach abseits und
+        // meldet verlorene Bilder über `zustand()`, statt „Stopp“ warten zu lassen.
+        let dauerS = await Self.dauerLesen(datei: ende.datei) ?? 0
         let bildrate = (await format()).bildrate
-        let dauerS = gemessen?.dauerS ?? 0
-        let fehlend = gemessen.map { BilderRechnung.verloren(gezaehlt: $0.anzahl, dauerS: $0.dauerS, bildrate: bildrate) } ?? 0
-        sperre.withLock { verloren = fehlend }
+        let datei = ende.datei
+        Task.detached(priority: .utility) { [weak self] in
+            guard let gemessen = await EchteKamera.bilderZaehlen(datei: datei) else { return }
+            let fehlend = BilderRechnung.verloren(gezaehlt: gemessen.anzahl, dauerS: gemessen.dauerS, bildrate: bildrate)
+            self?.verlorenMelden(fehlend)
+        }
         return KameraClip(
             datei: ende.datei, start: aktuell.startZeit, dauerMs: Int((dauerS * 1000).rounded()),
             bildrate: bildrate, erstesBildMs: aktuell.erstesBildMs)
@@ -273,7 +314,7 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         let akku = await MainActor.run { GeraetWerte.akku() }
         let (fehlend, laeuft) = sperre.withLock { (verloren, lauf != nil) }
         return KameraZustand(
-            akkuProzent: akku.prozent, laedt: akku.laedt, speicherFreiBytes: GeraetWerte.speicherFreiBytes(),
+            akkuProzent: akku.prozent, laedt: akku.laedt, speicherFreiBytes: GeraetWerte.speicherFreiGemerkt(),
             hitze: GeraetWerte.hitzeJetzt(), verloreneBilder: fehlend, nimmtAuf: laeuft)
     }
 
@@ -380,6 +421,20 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
     }
 
     // MARK: Bilder zählen
+
+    /// Verlorene Bilder der letzten Aufnahme; läuft schon die nächste, bleibt deren Wert.
+    private func verlorenMelden(_ fehlend: Int) {
+        sperre.withLock {
+            if lauf == nil { verloren = fehlend }
+        }
+    }
+
+    /// Die Dauer der fertigen Datei in Sekunden (liest nur den Kopf der Datei).
+    static func dauerLesen(datei: URL) async -> Double? {
+        let film = AVURLAsset(url: datei)
+        guard let dauer = try? await film.load(.duration) else { return nil }
+        return dauer.seconds
+    }
 
     /// Zählt die Bilder der fertigen Datei (ohne zu entschlüsseln) und liest die Dauer.
     static func bilderZaehlen(datei: URL) async -> (anzahl: Int, dauerS: Double)? {

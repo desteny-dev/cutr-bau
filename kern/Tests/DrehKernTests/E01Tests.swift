@@ -46,7 +46,7 @@ struct E01Tests {
         #expect(!ohne.vonHandKnopf.isEmpty)
     }
 
-    @Test("Claude plant: ein offener Auftrag zeigt „Claude plant…“, auch ohne bekannte Verbindung")
+    @Test("Wartet auf Claude: ein offener Auftrag zeigt „Wartet auf Claude“, auch ohne bekannte Verbindung")
     func claudePlant() {
         let video = Kennung()
         let offen = Self.auftrag(video)
@@ -57,18 +57,18 @@ struct E01Tests {
         #expect(Self.stand(.verbunden(.claude), offen, fehler: .keinNetz) == .plant(.claude))
 
         let seite = PlanErstellen.bauen(stand: .plant(.claude), modus: .frei)
-        #expect(seite.titel == "Claude plant…")
+        #expect(seite.titel == "Wartet auf Claude")
         #expect(seite.hauptKnopf == nil)
         #expect(!seite.modusWaehlbar)
     }
 
-    @Test("Plan da: ein erledigter Auftrag und ein Plan im Video; ohne Plan bleibt es „Planen lassen“")
+    @Test("Plan da: ein erledigter Auftrag und ein Plan im Video; ohne Plan steht Claudes Antwort da (G2)")
     func planDa() {
         let video = Kennung()
         let erledigt = Self.auftrag(video, status: .erledigt)
         #expect(Self.stand(.verbunden(.claude), erledigt, plan: true) == .planDa(.claude))
         #expect(Self.stand(.unbekannt, erledigt, plan: true) == .planDa(.claude))
-        #expect(Self.stand(.verbunden(.claude), erledigt, plan: false) == .bereit(.claude))
+        #expect(Self.stand(.verbunden(.claude), erledigt, plan: false) == .keinPlanGeschrieben(.claude))
         // Von Hand geplant: kein „Plan ist da“ von Claude.
         let vonHand = Self.auftrag(video, status: .vonHand)
         #expect(Self.stand(.verbunden(.claude), vonHand, plan: true) == .bereit(.claude))

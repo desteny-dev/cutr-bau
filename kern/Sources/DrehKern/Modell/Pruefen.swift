@@ -248,6 +248,8 @@ extension Ereignis {
             m.grenzeMaengel(daten)
         case .takeBewertet:
             m.takeBewertetMaengel(daten)
+        case .takeWoerter:
+            m.takeWoerterMaengel(daten)
         default:
             break
         }

@@ -202,6 +202,10 @@ public protocol Netz: Sendable {
     func verbindungenHolen(kanal: Kennung) async throws -> [Verbindung]
     func verbindungStarten(kanal: Kennung, plattform: Plattform) async throws -> VerbindungStart
     func verbindungTrennen(kanal: Kennung, plattform: Plattform) async throws -> VerbindungGetrennt
+
+    // Claude sieht den Dreh (VS12)
+    /// Was Claude zu den Takes eines Drehs empfohlen hat (`GET /api/v1/drehs/<id>/empfehlungen`). Ohne verbundenes Claude: leer.
+    func claudeEmpfehlungenHolen(dreh: Kennung) async throws -> [ClaudeEmpfehlung]
 }
 
 extension Netz {
@@ -235,6 +239,11 @@ extension Netz {
 
     public func claudeVerbindungTrennen(id: String) async throws {
         throw NetzFehler.keinNetz("Claude-Verbindungen gibt es bei diesem Netz nicht.")
+    }
+
+    /// Für Netze ohne Claude-Empfehlungen (z. B. Stellvertreter in Tests): es gibt keine. Die echten Fassungen überschreiben das.
+    public func claudeEmpfehlungenHolen(dreh: Kennung) async throws -> [ClaudeEmpfehlung] {
+        throw NetzFehler.keinNetz("Empfehlungen von Claude gibt es bei diesem Netz nicht.")
     }
 
     /// Für Netze ohne Zahlen (z. B. Stellvertreter in Tests): es gibt keine. Die echten Fassungen (`ServerNetz`, `TestNetz`) überschreiben das.

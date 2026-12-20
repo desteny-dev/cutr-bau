@@ -166,7 +166,7 @@ final class GeraeteDienst {
         let filmOrdner = ablage?.filmOrdner ?? ProbeAusruestung.dokumente()
         #if targetEnvironment(simulator)
         let innen = SimulatorKamera(ordner: filmOrdner)
-        let kamera = BereiteKamera(innen: innen, bereitmachen: { _ = try? AudioSitzung.vorbereiten() })
+        let kamera = BereiteKamera(innen: innen, bereitmachen: { try? await AudioSitzung.vorbereitenAbseits() })
         #else
         let innen = EchteKamera(ordner: filmOrdner)
         let kamera = BereiteKamera(innen: innen, bereitmachen: { try await innen.bereitmachen() })

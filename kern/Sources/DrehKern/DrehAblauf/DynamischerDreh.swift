@@ -289,6 +289,8 @@ public enum DynamischesEreignis: Hashable, Sendable {
     case grenze(Grenze)
     /// Format 2: Empfehlung und/oder Bewertung des Nutzers für einen Take.
     case takeBewertet(TakeBewertet)
+    /// VS12: die gehörten Wörter eines Takes.
+    case takeWoerter(TakeWoerterInhalt)
 
     /// nil = die Art gehört nicht dazu oder der Inhalt ist fehlerhaft.
     init?(art: EreignisArt, daten d: [String: JSONWert]) {
@@ -354,6 +356,9 @@ public enum DynamischesEreignis: Hashable, Sendable {
         case .takeBewertet:
             guard let b = TakeBewertet(daten: d) else { return nil }
             self = .takeBewertet(b)
+        case .takeWoerter:
+            guard let w = TakeWoerterInhalt(daten: d) else { return nil }
+            self = .takeWoerter(w)
         default:
             return nil
         }

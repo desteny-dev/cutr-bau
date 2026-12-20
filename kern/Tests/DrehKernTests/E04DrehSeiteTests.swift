@@ -194,10 +194,11 @@ struct E04DrehSeiteTests {
     @Test("Optionen auf der Dreh-Seite: nur, was wirkt; Kamera vorn/hinten nur vor dem Start")
     func optionen() {
         let vorStart = AufnahmeMenueTeil.imDreh(hatWarnung: false, kameraWechsel: DrehSeite.kameraWechselMoeglich(phase: nil))
-        #expect(vorStart == [.kameraSeite, .sprechArt, .beenden])
+        #expect(vorStart == [.kameraSeite, .bildHilfen, .sprechArt, .beenden])
         let imDreh = AufnahmeMenueTeil.imDreh(hatWarnung: true, kameraWechsel: DrehSeite.kameraWechselMoeglich(phase: .aufnahme))
-        #expect(imDreh == [.warnungen, .sprechArt, .beenden])
-        #expect(!imDreh.contains(.bildHilfen))
+        #expect(imDreh == [.warnungen, .bildHilfen, .sprechArt, .beenden])
+        // G1 (A7): Die Bildhilfen wirken auf dem Bild und stehen darum auch im Dreh.
+        #expect(imDreh.contains(.bildHilfen))
         #expect(!AufnahmeMenueTeil.kameraSeite.zweck.isEmpty)
         #expect(DrehSeite.kameraWort(.vorn) != DrehSeite.kameraWort(.hinten))
         #expect(DrehSeite.schriftWorte.count == 3)

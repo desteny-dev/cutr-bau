@@ -26,10 +26,16 @@ extension AppZustand {
             video: daten.videos.first { $0.id == videoId }, vorgabe: daten.nutzer?.drehText ?? .ablesen)
     }
 
-    /// „Planen lassen“: die Sprech-Art am Video festhalten und den Auftrag an Claude anlegen.
-    func planenLassen(videoId: Kennung, modus: DrehTextModus) async {
+    /// Der jüngste Auftrag „Plan erstellen“ dieses Videos (G2, A11): daraus zeigt die Seite Thema und Antwort von Claude.
+    func planAuftrag(videoId: Kennung) -> ClaudeAuftrag? {
+        PlanErstellen.juengsterAuftrag(videoId: videoId, in: daten.auftraege)
+    }
+
+    /// „Planen lassen“: die Sprech-Art am Video festhalten und den Auftrag an Claude anlegen. `thema` ist die Antwort auf
+    /// „Worum geht's?“ (G2, A11); es steht in den Angaben des Auftrags.
+    func planenLassen(videoId: Kennung, modus: DrehTextModus, thema: String? = nil) async {
         if let anmeldung {
-            await anmeldung.planenLassen(videoId: videoId, modus: modus)
+            await anmeldung.planenLassen(videoId: videoId, modus: modus, thema: thema)
             return
         }
         var neu = daten
@@ -37,7 +43,22 @@ extension AppZustand {
             neu.videos[stelle].drehText = modus
         }
         neu.auftraege.append(
-            AuftragStand(version: 1, auftrag: PlanErstellen.auftrag(videoId: videoId, modus: modus, jetzt: jetzt)))
+            AuftragStand(
+                version: 1, auftrag: PlanErstellen.auftrag(videoId: videoId, modus: modus, thema: thema, jetzt: jetzt)))
+        uebernehmen(neu)
+    }
+
+    /// „Abbrechen“ beim wartenden Auftrag (G2, A11): der Auftrag gilt als von Hand erledigt, Claude holt ihn nicht mehr ab.
+    func planAbbrechen(videoId: Kennung) async {
+        guard let offen = planAuftrag(videoId: videoId), offen.status == .offen else { return }
+        if let anmeldung {
+            await anmeldung.planAbbrechen(videoId: videoId, auftragId: offen.id)
+            return
+        }
+        var neu = daten
+        if let stelle = neu.auftraege.firstIndex(where: { $0.auftrag.id == offen.id }) {
+            neu.auftraege[stelle].auftrag.status = .vonHand
+        }
         uebernehmen(neu)
     }
 }

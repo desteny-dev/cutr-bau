@@ -30,6 +30,7 @@ final class ProbeAblauf {
 
     // Für die Seite
     private(set) var phase: Phase = .bereitet
+    /// Woher der Ton für die Erkennung kommt (`ZuhoerWeg.wort`: Kamera oder Mikrofon); gewählt über `waehlen(weg:)`.
     var weg: ZuhoerWeg = .a
     /// Schriftgröße in drei Stufen: 0, 1, 2.
     var schriftStufe = 1
@@ -42,6 +43,12 @@ final class ProbeAblauf {
     var saetze: [String] { art.mitText ? textSaetze : [] }
     private(set) var aktuellerSatz = 0
     private(set) var dauerS = 0
+    /// G1 (A4/A5): Der Probe-Text als Plan (Teile zu je drei Sätzen), damit die Probe dieselbe Dreh-Seite mit Timeline zeigt.
+    /// Einmal gebaut je Sprache (die Kennungen der Teile bleiben gleich, solange der Text bleibt).
+    private(set) var plan: Plan
+    /// Zeit seit dem Start (ms, im Takt aufgefrischt) und wann der laufende Teil begann: daraus wandert der Zeiger der Timeline.
+    private(set) var laufMs = 0
+    private(set) var teilBeginnMs = 0
     private(set) var akkuProzent = 0
     private(set) var speicherFreiGB = 0.0
     private(set) var hitze: Hitze = .normal
@@ -50,6 +57,8 @@ final class ProbeAblauf {
     private(set) var gehoerteWoerter = 0
     private(set) var meldung = ""
     private(set) var ordnerName = ""
+    /// G1 (A3): was die Erkennung beim letzten Durchgang gemessen hat (eine Zeile; leer ohne echten Zuhörer).
+    private(set) var erkennungZeile = ""
 
     let ausruestung: ProbeAusruestung
 
@@ -57,6 +66,8 @@ final class ProbeAblauf {
     @ObservationIgnored private var mitlesen: Mitlesen
     @ObservationIgnored private let texte: (ProbeSprache) -> [String]
     @ObservationIgnored private var zuhoerer: (any Zuhoerer)?
+    /// G1 (A3): der Zuhörer für den nächsten Durchgang, schon vorbereitet (Weg und Sprache, für die er gilt).
+    @ObservationIgnored private var naechsterHoerer: (weg: ZuhoerWeg, sprache: ProbeSprache, hoerer: any Zuhoerer)?
     @ObservationIgnored private var woerterTask: Task<Void, Never>?
     @ObservationIgnored private var taktTask: Task<Void, Never>?
     @ObservationIgnored private var abbruchTask: Task<Void, Never>?
@@ -76,6 +87,7 @@ final class ProbeAblauf {
     /// Sprache und Art, mit denen der laufende Durchgang gestartet wurde (die Wahl ändert sich nicht mehr, aber so steht es fest).
     @ObservationIgnored private var laufSprache: ProbeSprache = .kanal
     @ObservationIgnored private var laufArt: ProbeArt = .ablesen
+    @ObservationIgnored private var laufTeil: Int?
 
     /// - Parameter texte: die Sätze des Probe-Texts je Sprache (im Betrieb aus dem App-Paket).
     init(ausruestung: ProbeAusruestung, texte: @escaping (ProbeSprache) -> [String],
@@ -86,6 +98,7 @@ final class ProbeAblauf {
         self.art = art
         let text = texte(sprache)
         textSaetze = text
+        plan = ProbePlan.plan(saetze: text)
         mitlesen = Mitlesen(teile: ProbeText.teile(saetze: art.mitText ? text : []), sprache: sprache.code)
     }
 
@@ -95,15 +108,36 @@ final class ProbeAblauf {
     }
 
     /// Wählt Sprache und Art des nächsten Durchgangs. Nur vor dem Start (nicht während der Aufnahme).
-    func waehlen(sprache neu: ProbeSprache? = nil, art neueArt: ProbeArt? = nil) {
+    func waehlen(sprache neu: ProbeSprache? = nil, art neueArt: ProbeArt? = nil, weg neuerWeg: ZuhoerWeg? = nil) {
         guard phase != .laeuft, phase != .stoppt else { return }
+        if let neuerWeg { weg = neuerWeg }
         if let neu, neu != sprache {
             sprache = neu
             textSaetze = texte(neu)
+            plan = ProbePlan.plan(saetze: textSaetze)
         }
         if let neueArt { art = neueArt }
         aktuellerSatz = 0
         mitlesen = Mitlesen(teile: ProbeText.teile(saetze: saetze), sprache: sprache.code)
+        zuhoererBereitstellen()
+    }
+
+    /// G1 (A3): Der Zuhörer für Weg und Sprache; derselbe, solange beide gleich bleiben (er bereitet sich nach jedem
+    /// Stopp selbst auf den nächsten Durchgang vor).
+    private func zuhoererHolen(weg: ZuhoerWeg, sprache: ProbeSprache) -> any Zuhoerer {
+        if let naechster = naechsterHoerer, naechster.weg == weg, naechster.sprache == sprache { return naechster.hoerer }
+        let neu = ausruestung.neuerZuhoerer(weg, sprache)
+        naechsterHoerer = (weg, sprache, neu)
+        return neu
+    }
+
+    /// G1 (A3): Erlaubnis, Sprachpaket und Erkenner schon jetzt vorbereiten, damit der Start nicht darauf wartet.
+    /// Die Seite bleibt bedienbar (der Zuhörer ist ein eigener Akteur).
+    func zuhoererBereitstellen() {
+        guard phase != .laeuft, phase != .stoppt, phase != .bereitet else { return }
+        let hoerer = zuhoererHolen(weg: weg, sprache: sprache)
+        let code = sprache.code
+        Task { await hoerer.vorbereiten(sprache: code) }
     }
 
     // MARK: Vorbereiten
@@ -129,6 +163,7 @@ final class ProbeAblauf {
         moeglichkeiten = ausruestung.moeglichkeiten()
         werteAuffrischen()
         phase = .bereit
+        zuhoererBereitstellen()
     }
 
     // MARK: Start und Stopp
@@ -164,6 +199,8 @@ final class ProbeAblauf {
         gehoerteWoerter = 0
         aktuellerSatz = 0
         dauerS = 0
+        laufMs = 0
+        teilBeginnMs = 0
         dreh = Kennung()
         geraet = Kennung()
         mitlesen = Mitlesen(teile: ProbeText.teile(saetze: saetze), sprache: laufSprache.code)
@@ -172,14 +209,14 @@ final class ProbeAblauf {
         werteAuffrischen()
 
         let abbrueche = await ausruestung.kamera.abbrueche()
-        let hoerer = ausruestung.neuerZuhoerer(laufWeg, laufSprache)
+        let hoerer = zuhoererHolen(weg: laufWeg, sprache: laufSprache)
         zuhoerer = hoerer
         let strom: AsyncStream<Wort>
         do {
             strom = try await hoerer.starten(sprache: laufSprache.code)
         } catch {
             zuhoerer = nil
-            phase = .fehler("Der Zuhörer ließ sich nicht starten (Weg \(laufWeg.rawValue)): \(Self.text(error))")
+            phase = .fehler("Der Zuhörer ließ sich nicht starten (\(laufWeg.wort)): \(Self.text(error))")
             return
         }
         zuhoererStartUhr = ausruestung.uhrMs()
@@ -192,6 +229,7 @@ final class ProbeAblauf {
             return
         }
         nullUhr = ausruestung.uhrMs()
+        laufTeil = ProbePlan.stelle(satzIndex: 0, plan: plan)?.teilIndex
         phase = .laeuft
 
         vorfall(.tonMarke, ["stelle": .text("start")])
@@ -237,6 +275,7 @@ final class ProbeAblauf {
             await zuhoerer?.stoppen()
             await woerterTask?.value
             endgueltige = await zuhoerer?.endgueltigeWoerter()
+            await erkennungMerken()
             zuhoerer = nil
             let zustand = await ausruestung.kamera.zustand()
             try schreiben(clip: clip, verloreneBilder: zustand.verloreneBilder, abbruch: abbruch)
@@ -274,6 +313,7 @@ final class ProbeAblauf {
     private func setzen(satz: Int, quelle: String) {
         mitlesen.satzAngetippt(teil: 0, satz: satz, zeitMs: laufZeitMs())
         aktuellerSatz = satz
+        teilWechselPruefen()
         vorfall(.stelleImText, ["satz": .ganzzahl(satz), "quelle": .text(quelle)])
     }
 
@@ -289,10 +329,21 @@ final class ProbeAblauf {
         let schritt = mitlesen.gehoert(imClip)
         if let neu = schritt.stelle.imText, neu.satz != aktuellerSatz {
             aktuellerSatz = neu.satz
+            teilWechselPruefen()
             vorfall(.stelleImText, ["satz": .ganzzahl(neu.satz), "quelle": .text("stimme")])
         }
         if let neustart = schritt.neustart {
             vorfall(.neustartErkannt, ["quelle": .text("stimme"), "satz": .ganzzahl(neustart.satz)])
+        }
+    }
+
+    /// G1 (A3): Messung der Erkennung in die Zeile und nach `erkennung.json`.
+    private func erkennungMerken() async {
+        guard let echt = zuhoerer as? EchterZuhoerer else { erkennungZeile = ""; return }
+        let messung = await echt.messung()
+        erkennungZeile = messung.zeile
+        if let ordner, let daten = try? JSONEncoder().encode(messung) {
+            try? daten.write(to: ordner.appendingPathComponent(ProbeOrdner.erkennung), options: .atomic)
         }
     }
 
@@ -304,6 +355,7 @@ final class ProbeAblauf {
         guard phase == .laeuft else { return }
         let jetzt = laufZeitMs()
         dauerS = jetzt / 1000
+        laufMs = jetzt
         werteAuffrischen()
         if jetzt >= naechsteHitzeMs {
             hitzeAnhaengen(zeitMs: jetzt)
@@ -317,8 +369,19 @@ final class ProbeAblauf {
 
     private func werteAuffrischen() {
         akkuProzent = GeraetWerte.akku().prozent
-        speicherFreiGB = Double(GeraetWerte.speicherFreiBytes()) / 1_000_000_000
+        speicherFreiGB = Double(GeraetWerte.speicherFreiGemerkt()) / 1_000_000_000
         hitze = GeraetWerte.hitzeJetzt()
+    }
+
+    /// Beginnt mit dem neuen Satz ein anderer Teil, beginnt der Zeiger dort von vorn.
+    private func teilWechselPruefen() {
+        guard phase == .laeuft else { return }
+        let teil = ProbePlan.stelle(satzIndex: aktuellerSatz, plan: plan)?.teilIndex
+        guard teil != laufTeil else { return }
+        let jetzt = laufZeitMs()
+        laufTeil = teil
+        teilBeginnMs = jetzt
+        laufMs = jetzt
     }
 
     /// Zeit seit Start der Aufnahme in ms.

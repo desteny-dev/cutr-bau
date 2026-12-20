@@ -56,15 +56,20 @@ final class TonEinlass: @unchecked Sendable {
     private var fortsetzung: AsyncStream<AnalyzerInput>.Continuation?
     private var wandler: TonWandler?
     private var gezaehlt = 0
+    private var ersterTon: Int?
 
     /// Wie viele Puffer angekommen sind (zum Anzeigen: kommt überhaupt Ton an?).
     var puffer: Int { sperre.withLock { gezaehlt } }
+
+    /// G1 (A3, Messung): Uhr (ms), zu der nach dem Öffnen der erste Ton in die Erkennung lief.
+    var ersterTonUhrMs: Int? { sperre.withLock { ersterTon } }
 
     func oeffnen(fortsetzung neu: AsyncStream<AnalyzerInput>.Continuation, zielFormat: AVAudioFormat) {
         sperre.withLock {
             fortsetzung = neu
             wandler = TonWandler(ziel: zielFormat)
             gezaehlt = 0
+            ersterTon = nil
         }
     }
 
@@ -87,6 +92,7 @@ final class TonEinlass: @unchecked Sendable {
         sperre.withLock {
             guard let fortsetzung, let wandler, let umgewandelt = wandler.wandeln(quelle) else { return }
             gezaehlt += 1
+            if ersterTon == nil { ersterTon = GeraetWerte.uhrMs() }
             fortsetzung.yield(AnalyzerInput(buffer: umgewandelt))
         }
     }

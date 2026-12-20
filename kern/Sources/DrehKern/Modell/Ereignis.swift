@@ -43,6 +43,8 @@ public enum EreignisArt: String, Codable, Hashable, Sendable, CaseIterable {
     case grenze
     /// Eine Empfehlung (App-Regel oder KI) und/oder die Bewertung des Nutzers für einen Take (Daten: `take_id`, `empfehlung`, `nutzer`).
     case takeBewertet = "take_bewertet"
+    /// Die gehörten Wörter eines Takes für Claude (VS12; Daten: `take_id`, `bereich_id`, `von_ms`, `bis_ms`, `woerter`). Ein neueres Ereignis zum selben Take ersetzt das ältere.
+    case takeWoerter = "take_woerter"
 }
 
 /// Ein Ereignis eines Drehs. Ereignisse werden nur angehängt, nie geändert.

@@ -60,9 +60,19 @@ final class AbgleichTakt {
         let auftraege = await dienst.auftraege.map(\.auftrag)
         guard Nachfragen.jetzt(anlass, auftraege: auftraege, zuletzt: zuletzt, jetzt: jetzt) else { return }
         zuletzt = jetzt
+        await woerterVormerken()
         let ende = await dienst.abgleichen()
         NSLog("%@", "CUTR_ABGLEICH \(anlass) \(ende)")
         await nachAbgleich?(ende)
+    }
+
+    /// Auftrag VS12: die gehörten Wörter der Takes, die stehen, kommen leise als Ereignis in die Ereignis-Datei und gehen mit den anderen
+    /// Ereignissen zum Server (auch später, ohne Netz). Was der Server schon hat, rechnet der Kern weg. Ein Fehler hält nichts auf.
+    private func woerterVormerken() async {
+        let drehs = await dienst.drehsMitEreignissen().filter { $0.dreh.art == .dynamisch }
+        guard !drehs.isEmpty else { return }
+        let material = TakeQuelle.material(drehs: drehs, geraete: [])
+        _ = try? await dienst.woerterAnhaengen(clips: material.clips, transkripte: material.transkripte)
     }
 
     /// Läuft, solange die App vorn ist; fragt nur nach, wenn ein Claude-Auftrag offen ist.

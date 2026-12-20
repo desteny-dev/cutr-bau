@@ -83,6 +83,12 @@ extension PruefKnopf {
 }
 
 extension TakeBewertung {
-    /// „◆ gut“ / „◇ gut“ in der Zeile eines Takes.
-    public var kurzText: String { zeichen + " " + wert.wort }
+    /// „◆ gut“ / „◇ gut“ in der Zeile eines Takes; eine Empfehlung von Claude sagt es dazu: „◇ Claude empfiehlt: gut“ (VS12).
+    public var kurzText: String {
+        if !vomNutzer && quelle == .ki {
+            // „empfiehlt: schlecht“ klänge widersprüchlich; eine Warnung steht darum nur als „Claude: …“.
+            return zeichen + (wert == .gut ? " Claude empfiehlt: " : " Claude: ") + wert.wort
+        }
+        return zeichen + " " + wert.wort
+    }
 }

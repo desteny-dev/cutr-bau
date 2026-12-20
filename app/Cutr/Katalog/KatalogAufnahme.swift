@@ -82,6 +82,9 @@ enum KatalogAufnahme {
                         .vor, start: AufnahmeStart(zeigerMs: 4_000, kameraMenueOffen: true, bildHilfen: [.gitter]),
                         takeNummer: 2))
             },
+            eintrag("aufnahme_bildhilfen_testbild", zustand: "Bildhilfen auf dem Testbild (G1, A6/A7): ein queres Bild eingepasst in die Kamera-Box, schwarze Ränder oben und unten; Gitter, Zebra (schräge Streifen rechts oben auf der fast weißen Fläche) und Schärfe (leuchtende Zellen im Schachbrett in der Mitte) liegen nur auf dem Bild, nicht auf den Rändern; oben rechts die Marke mit Symbol und Wort für Schärfe und Zebra") {
+                AufnahmeSeite(daten: testbildDaten())
+            },
             eintrag("aufnahme_optionen_eine_kamera", zustand: "Menü „Optionen“ mit nur einer Kamera ohne Warnung: kein „Achtung“, keine Kamera-Wahl; nur Bildhilfen, Kamera-Daten und „Dreh beenden“") {
                 AufnahmeSeite(
                     daten: daten(
@@ -99,14 +102,17 @@ enum KatalogAufnahme {
     @MainActor
     private static var probe: [KatalogEintrag] {
         [
-            eintrag("probe_seite", zustand: "Probe-Seite auf der Aufnahme-Seite (ohne Plan, ohne Timeline): Art „Ablesen“, Sprache Deutsch, Weg, Schrift und die drei Schritte vor dem Start") {
+            eintrag("probe_seite", zustand: "Probe auf derselben Dreh-Seite wie der Dreh (G1): Probe-Text als Plan mit Timeline, Ablesen, Deutsch; über dem Text keine Einstellungen, über den Knöpfen der Satz, wozu die Seite da ist (G2)") {
                 ProbeSeite(ablauf: probeAblauf())
             },
-            eintrag("probe_seite_frei", zustand: "Probe-Seite, Art „Frei“ (ohne Lese-Text), Sprache Deutsch: Auswahl und die drei Schritte vor dem Start") {
+            eintrag("probe_seite_optionen", zustand: "Probe, Menü „Optionen“ offen: Bildhilfen, Text (Ablesen/Frei, Größe) und Probe (Sprache, woher der Ton kommt: Kamera/Mikrofon, die drei Schritte)") {
+                ProbeSeite(ablauf: probeAblauf(), menueOffen: true)
+            },
+            eintrag("probe_seite_frei", zustand: "Probe, Frei (ohne Lese-Text), Deutsch: Timeline und Knöpfe, kein Text") {
                 ProbeSeite(ablauf: probeAblauf(art: .frei))
             },
-            eintrag("probe_seite_lang", zustand: "Probe-Seite, Art „12 Minuten“ am Stück (ohne Lese-Text), Sprache Englisch") {
-                ProbeSeite(ablauf: probeAblauf(sprache: .englisch, art: .lang))
+            eintrag("probe_seite_lang", zustand: "Probe, Frei 12 Min. am Stück, Englisch, Menü „Optionen“ offen: Dauer „12 Min. am Stück“ gewählt") {
+                ProbeSeite(ablauf: probeAblauf(sprache: .englisch, art: .lang), menueOffen: true)
             },
         ]
     }
@@ -175,6 +181,19 @@ enum KatalogAufnahme {
             ansicht: ansicht(zustand, nurRegie: nurRegie), bild: AnyView(AufnahmeBildPlatzhalter()),
             plan: AufnahmePlanDaten(plan: Beispiel.plan, tempo: nil, takes: Beispiel.takes),
             takeNummer: takeNummer, start: start, beenden: {})
+    }
+
+    /// G1 (A7): die Seite mit dem Testbild des Kerns statt der Kamera; Zebra und Schärfe sind ausgewertet wie bei einem echten Bild.
+    @MainActor
+    private static func testbildDaten() -> AufnahmeSeiteDaten {
+        let stand = BildHilfenStand.testbild(lage: .quer)
+        var neu = AufnahmeSeiteDaten(
+            ansicht: ansicht(.vor, nurRegie: true), bild: AnyView(AufnahmeTestbild(stand: stand)),
+            plan: AufnahmePlanDaten(plan: Beispiel.plan, tempo: nil, takes: Beispiel.takes),
+            takeNummer: 2, start: AufnahmeStart(gross: .kameras, zeigerMs: 4_000, bildHilfen: [.gitter, .zebra, .schaerfe]),
+            beenden: {})
+        neu.bildHilfen = BildHilfenQuelle(fest: stand)
+        return neu
     }
 
     /// Ein Take als Film ohne echte Datei (die ruhige Fläche mit den Knöpfen des Spielers).
@@ -288,5 +307,28 @@ enum KatalogAufnahme {
         KatalogEintrag(name: name, seite: "Aufnahme", zustand: zustand, modus: .dunkel) {
             AnyView(baue().environment(AppZustand.beispiel()).environment(\.ohneBewegung, true))
         }
+    }
+}
+
+/// Das Testbild des Kerns (`BildHilfenAnalyse.testbild`) als Bild in der Kamera-Box: die Helligkeit jeder Zelle als Grau, eingepasst
+/// wie die Vorschau (`resizeAspect`, schwarze Ränder). Nur für den Katalog; es steht für das Kamerabild, ist also Inhalt, keine Oberfläche.
+struct AufnahmeTestbild: View {
+    let stand: BildHilfenStand
+
+    var body: some View {
+        let raster = BildHilfenAnalyse.testbild().hell
+        Canvas { kontext, groesse in
+            kontext.fill(Path(CGRect(origin: .zero, size: groesse)), with: .color(.black))
+            let bild = stand.bildRechteck(flaecheBreite: groesse.width, flaecheHoehe: groesse.height)
+            for zeile in 0..<raster.hoehe {
+                for spalte in 0..<raster.breite {
+                    let z = bild.zelle(spalte: spalte, zeile: zeile, spalten: raster.breite, zeilen: raster.hoehe)
+                    let grau = Double(raster.wert(spalte, zeile)) / 255
+                    kontext.fill(Path(CGRect(x: z.x, y: z.y, width: z.breite + 0.5, height: z.hoehe + 0.5)),
+                                 with: .color(Color(white: grau)))
+                }
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
