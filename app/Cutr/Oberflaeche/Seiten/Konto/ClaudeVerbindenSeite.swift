@@ -22,7 +22,7 @@ struct ClaudeVerbindenSeite: View {
             vorgemerkt: anmeldung?.trennenVorgemerkt ?? [],
             jetzt: zustand.jetzt)
         ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.normal) {
+            VStack(alignment: .leading, spacing: Abstand.box) {
                 adresse(seite)
                 anleitung(seite)
                 liste(seite, anmeldung: anmeldung)
@@ -32,7 +32,6 @@ struct ClaudeVerbindenSeite: View {
             .padding(.top, Abstand.mittel)
             .padding(.bottom, Mass.platzUnten)
         }
-        .weicheKanten(.bottom)
         .background(Farbe.hintergrund.wert)
         .navigationTitle(seite.titel)
         .navigationBarTitleDisplayMode(.inline)

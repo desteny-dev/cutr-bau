@@ -24,12 +24,14 @@ extension Mass {
     static let tagKreis: CGFloat = 32
     /// Das kleine rote Zeichen an der Zahl eines Tags im Verzug (dezent; das Video selbst trägt den roten Punkt).
     static let verzugMarke: CGFloat = 7
-    /// Der Ring eines Formats (Fläche des Zeichens, nicht die Tippfläche).
-    static let formatRing: CGFloat = 64
+    /// Der Ring eines Formats (Fläche des Zeichens, nicht die Tippfläche). D12: größer, damit „von 3“ den Ring nicht berührt.
+    static let formatRing: CGFloat = 78
     /// Strichstärke des Rings.
     static let formatRingDicke: CGFloat = 7
-    /// Breite eines Platzes in der Reihe der Ringe (auf dem iPhone sind etwa vier zu sehen, der Rest liegt hinter dem Wischen).
-    static let formatRingPlatz: CGFloat = 76
+    /// Das Feld für Zahl und „von x“ im Ring: das Quadrat, das ganz in den inneren Kreis passt (Innen-Durchmesser 64 · 0,7).
+    static let formatRingInnen: CGFloat = 44
+    /// Breite eines Platzes in der Reihe der Ringe (auf dem iPhone sind gut drei zu sehen, der Rest liegt hinter dem Wischen).
+    static let formatRingPlatz: CGFloat = 92
     /// Blasse Darstellung des ursprünglichen Tags eines verschobenen Videos.
     static let blass: Double = 0.4
     /// Strichstärke der Verbindung zum Post-Tag.
@@ -78,7 +80,7 @@ struct GleichBreiteReihe: Layout {
 
 /// Die Format-Übersicht oben im Tab Dreh (D9, D10): oben der Kopf der Woche (‹ KW 51 › mit der Spanne), darunter eine waagerechte,
 /// wischbare Reihe von Ringen, ein Ring je Format, für genau diese Woche. Der Ring hat die Farbe des Formats, sein Füll-Bogen beginnt
-/// um 12 Uhr und hat runde Enden (das runde Ende ist die Marke des Anfangs); in der Mitte steht groß „2“ und klein „von 3“ (D10,
+/// um 12 Uhr und hat runde Enden (das runde Ende ist die Marke des Anfangs); in der Mitte steht groß „2“ und klein „von 3“ (D10; D12: im Quadrat innerhalb des Rings, Name fett 17;
 /// `FormatAktivitaet.ringText`), darunter der Name. Etwa vier sind zu sehen, der Rest liegt hinter dem Wischen; die Reihe läuft
 /// an beiden Rändern weich aus (`.weicheKanten()`). Antippen öffnet das Format.
 /// Füllung und Text kommen aus dem Kern (`FormatAktivitaet`, `FormatRing`).
@@ -139,16 +141,18 @@ struct FormatUebersicht<Kopf: View>: View {
                             .foregroundStyle(Farbe.nebentext.wert)
                     }
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .padding(.horizontal, Mass.formatRingDicke + Abstand.winzig)
+                    .minimumScaleFactor(0.6)
+                    // D12: Zahl und „von x“ bleiben im Quadrat innerhalb des Rings und berühren ihn nie.
+                    .frame(width: Mass.formatRingInnen, height: Mass.formatRingInnen)
                 }
                 .frame(width: Mass.formatRing, height: Mass.formatRing)
                 .dynamicTypeSize(...Werte.groessteSchriftLeiste)
+                // D12: Der Name ist der Titel des Rings – fett und größer (Zeilen-Titel 17).
                 Text(aktiv.name)
-                    .font(Schrift.beschriftung.font)
+                    .font(Schrift.zeilenTitel.font)
                     .foregroundStyle(Farbe.text.wert)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.75)
                     .frame(maxWidth: .infinity)
             }
             .frame(width: Mass.formatRingPlatz, alignment: .top)
@@ -483,9 +487,10 @@ struct MonatsKalender: View {
 
 // MARK: - Video am Tag
 
-/// Zeile eines Videos in der Liste des geöffneten Tags: Zeichen des Stands (Verzug = roter Punkt), Titel, Folge-Kürzel in der Farbe
-/// des Formats, das Zeichen für das Bildformat, darunter das Wort des Stands oder der Satz „Seit 10 Tagen im Verzug“ (nur hier, nicht
-/// in der Hauptansicht). Antippen öffnet das Video.
+/// Zeile eines Videos in der Liste des geöffneten Tags: Zeichen des Stands (Verzug = roter Punkt), Titel, darunter das Format
+/// ausgeschrieben in seiner Farbe (`FormatMarke`), das Zeichen für das Bildformat und – nur wenn nötig – der Satz „Seit 10 Tagen
+/// im Verzug“ bzw. „Geplant für 7.12.“ (`DrehEintrag.angabe`). D12: kein Kürzel und kein Stand-Wort; den Stand zeigt das
+/// Zeichen vorn, VoiceOver liest ihn vor (`untertext`). Antippen öffnet das Video.
 /// `knapp` (D10, Tab Dreh als feste Fläche): genau `DrehFlaeche.zeilenHoehe` hoch, Titel und Unterzeile je einzeilig.
 struct DrehVideoZeile: View {
     let eintrag: DrehEintrag
@@ -504,16 +509,19 @@ struct DrehVideoZeile: View {
                     hinten: { ZeilenPfeil() })
             }
         }
+        .accessibilityValue(eintrag.untertext)
         .accessibilityIdentifier(Bedienkennung.video(kennung: eintrag.video.id.text))
     }
 
     private var unterzeile: some View {
         HStack(spacing: Abstand.mittel) {
-            if let folge = eintrag.folge {
-                FolgePlakette(plakette: folge, farbe: eintrag.formatFarbe ?? .grau)
+            if let name = eintrag.formatName {
+                FormatMarke(name: name, farbe: eintrag.formatFarbe ?? .grau)
             }
             BildformatZeichen(bildformat: eintrag.video.art.bildformat)
-            Nebentext(eintrag.untertext)
+            if let angabe = eintrag.angabe {
+                Nebentext(angabe)
+            }
         }
     }
 
@@ -527,14 +535,16 @@ struct DrehVideoZeile: View {
                     .foregroundStyle(Farbe.text.wert)
                     .lineLimit(1)
                 HStack(spacing: Abstand.mittel) {
-                    if let folge = eintrag.folge {
-                        FolgePlakette(plakette: folge, farbe: eintrag.formatFarbe ?? .grau)
+                    if let name = eintrag.formatName {
+                        FormatMarke(name: name, farbe: eintrag.formatFarbe ?? .grau)
                     }
                     BildformatZeichen(bildformat: eintrag.video.art.bildformat)
-                    Text(eintrag.untertext)
-                        .font(Schrift.nebentext.font)
-                        .foregroundStyle(Farbe.nebentext.wert)
-                        .lineLimit(1)
+                    if let angabe = eintrag.angabe {
+                        Text(angabe)
+                            .font(Schrift.nebentext.font)
+                            .foregroundStyle(Farbe.nebentext.wert)
+                            .lineLimit(1)
+                    }
                 }
             }
             Spacer(minLength: Abstand.mittel)

@@ -45,7 +45,7 @@ enum KatalogE05 {
     @MainActor
     static var eintraege: [KatalogEintrag] {
         [
-            regieEintrag("geraete", "Regie mit zwei verbundenen Kameras (B, C): Buchstabe, Verbindung, Akku, Speicher",
+            regieEintrag("geraete", "Regie mit zwei verbundenen Kameras (B, C): Buchstabe, Verbindung, Akku, Speicher (D12: in Spalten untereinander)",
                          GeraeteAnsicht(stand: .geraete, zeilen: zweiVerbunden)),
             regieEintrag("geraete_niemand", "Noch keine Kamera gekoppelt: nur dieses iPhone und „Gerät koppeln“",
                          GeraeteAnsicht(stand: .niemandGekoppelt, zeilen: [regie])),

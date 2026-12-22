@@ -9,7 +9,7 @@ enum KatalogVideoSeite {
     @MainActor
     static var eintraege: [KatalogEintrag] {
         [
-            eintrag("video_seite_geplant", seite: "Video-Seite", zustand: "geplant, Video im Querformat: Bild breit, nichts abgehakt außer Geplant", modus: .dunkel) {
+            eintrag("video_seite_geplant", seite: "Video-Seite", zustand: "geplant, Video im Querformat: Bild breit, nichts abgehakt außer Geplant; D12: Plan nur Gliederung (ohne Text), jeder Punkt mit Ring, Bild parallel zur Karte gerundet", modus: .dunkel) {
                 Geruest(ort: .videos, pfad: [.video(geplantesVideo(quer: true))])
             },
             eintrag("video_seite_plan_teils", seite: "Video-Seite", zustand: "im Dreh: Plan als Liste (nur Gliederung und Thema, Pfeil öffnet den Plan), gedreht ✓, als Nächstes gerahmt, offen; darunter Schneiden", modus: .dunkel) {

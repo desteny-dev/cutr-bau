@@ -25,7 +25,7 @@ struct TakeVorschauBlatt: View {
     var body: some View {
         TakeRueckgaengig(lage: lage, jetzt: jetzt, tippen: tippen) { tippe in
             ScrollView {
-                VStack(alignment: .leading, spacing: Abstand.normal) {
+                VStack(alignment: .leading, spacing: Abstand.box) {
                     if let vorschau = lage.vorschau(takeId) {
                         VorschauInhalt(lage: lage, vorschau: vorschau, jetzt: jetzt, still: still, tippe: tippe, wechsle: { takeId = $0 })
                     } else {

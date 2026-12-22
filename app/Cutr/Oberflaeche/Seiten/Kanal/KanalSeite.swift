@@ -32,7 +32,7 @@ struct KanalSeite: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.rand) {
+            VStack(alignment: .leading, spacing: Abstand.box) {
                 if zustand.gewaehlterKanal == nil {
                     Eingang("Kanal anlegen", kennung: Bedienkennung.kanalNeu) {
                         zustand.zeigeAnlegen(.kanal)
@@ -49,7 +49,7 @@ struct KanalSeite: View {
                 }
             }
             .padding(.horizontal, Abstand.seite)
-            .padding(.top, Abstand.mittel)
+            .padding(.top, Abstand.box)
             .padding(.bottom, Mass.platzUnten)
         }
         .defaultScrollAnchor(unten ? .bottom : nil)

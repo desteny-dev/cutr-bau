@@ -15,10 +15,11 @@ struct DrehAnfang: Equatable, Sendable {
 ///   (groß „2“, klein „von 3“);
 /// · der Kalender: oben rechts das ⓘ (was die Zeichen bedeuten; das Pop-up wächst aus dem Knopf) und der Schalter Woche · Monat;
 ///   darunter Woche als Streifen oder Monat; wechselt die Woche, blendet der Inhalt über;
-/// · im Kalender der geöffnete Tag: so viele Videos, wie Platz haben (Regel im Kern: `DrehFlaeche.tagesZeilen`); was nicht passt,
-///   steht als „+ 2 weitere“ in der letzten Zeile und öffnet ein Blatt mit allen Videos des Tags. Ein leerer Tag (heute oder
-///   später) ist selbst der Eingang „Video für diesen Tag“;
-/// · unten fest: „Neues Video“ · „Geräte“.
+/// · D12: der geöffnete Tag in einer eigenen Karte unter dem Kalender (der Abstand zwischen den Karten trennt Wochentage und
+///   Videos; kein ＋ mehr, dafür gibt es „Neues Video“): so viele Videos, wie Platz haben (Regel im Kern:
+///   `DrehFlaeche.tagesZeilen`); was nicht passt, steht als „+ 2 weitere“ in der letzten Zeile und öffnet ein Blatt mit allen
+///   Videos des Tags. Ein leerer Tag (heute oder später) ist selbst der Eingang „Video für diesen Tag“;
+/// · unten fest (D12): Probe (Symbol) · „Neues Video“ · Geräte (Symbol).
 /// Der Rhythmus steht seit D10 nur noch auf dem Dashboard; seitliches Wischen über den Kalender gibt es nicht mehr (die Pfeile
 /// blättern). Passt die Fläche nicht (Monat auf dem kleinen iPhone, größte Schrift), rollt dieselbe Fläche, statt etwas
 /// abzuschneiden. Die Seite rechnet nichts: Zahlen, Zeichen, Zeilen und alle Texte kommen aus dem Kern (`DrehUebersicht`,
@@ -51,7 +52,7 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
                         zustand.zeigeAnlegen(.kanal)
                     }
                     .padding(.horizontal, Abstand.seite)
-                    .padding(.top, Abstand.mittel)
+                    .padding(.top, Abstand.box)
                 }
             } else {
                 ViewThatFits(in: .vertical) {
@@ -97,14 +98,15 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
 
     /// Die ganze Fläche. `fest`: Der Tag nimmt die freie Höhe und zeigt so viele Zeilen, wie passen; sonst (rollend) alle.
     private func flaeche(fest: Bool) -> some View {
-        VStack(alignment: .leading, spacing: Abstand.mittel) {
+        VStack(alignment: .leading, spacing: Abstand.box) {
             woche
-            kalender(fest: fest)
+            kalender
+            tag(fest: fest)
             knoepfe
         }
         .padding(.horizontal, Abstand.seite)
-        .padding(.top, Abstand.klein)
-        .padding(.bottom, Abstand.mittel)
+        .padding(.top, Abstand.box)
+        .padding(.bottom, Abstand.box)
         .frame(maxHeight: fest ? .infinity : nil, alignment: .top)
     }
 
@@ -178,9 +180,10 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
         }
     }
 
-    /// Der Kalender und darunter der geöffnete Tag. Wechselt der gezeigte Zeitraum (andere Woche, anderer Monat), blendet der
-    /// Inhalt über, ohne zu schieben: Alter und neuer Inhalt liegen dabei übereinander (ZStack), die Karte springt nicht.
-    private func kalender(fest: Bool) -> some View {
+    /// Der Kalender. Wechselt der gezeigte Zeitraum (andere Woche, anderer Monat), blendet der Inhalt über, ohne zu schieben:
+    /// Alter und neuer Inhalt liegen dabei übereinander (ZStack), die Karte springt nicht. D12: Der geöffnete Tag steht in der
+    /// eigenen Karte darunter.
+    private var kalender: some View {
         let ansicht = ansichtBinding.wrappedValue
         let zeitraum = RhythmusAnsicht.zeitraum(ansicht: ansicht, bezug: zustand.drehBezug)
         return Karte("Kalender", rechts: AnyView(kalenderRechts)) {
@@ -190,10 +193,9 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
                     .transition(.opacity)
             }
             .padding(.horizontal, Abstand.normal)
-            .padding(.vertical, Abstand.mittel)
-            tag(fest: fest)
+            .padding(.top, Abstand.klein)
+            .padding(.bottom, Abstand.mittel)
         }
-        .frame(maxHeight: fest ? .infinity : nil, alignment: .top)
     }
 
     @ViewBuilder
@@ -201,40 +203,33 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
         if ansicht == .monat {
             MonatsKalender(
                 monat: zustand.drehMonat, gewaehlt: zustand.drehBezug, tagHoehe: Mass.drehMonatsTag,
-                waehle: { zustand.waehle(drehTag: $0) })
+                waehle: { tag in Bewegung.mit(.wechsel) { zustand.waehle(drehTag: tag) } })
         } else {
             WochenStreifen(
                 woche: zustand.drehWoche, gewaehlt: zustand.drehBezug, hoehe: Mass.drehWochenTag,
-                waehle: { zustand.waehle(drehTag: $0) })
+                waehle: { tag in Bewegung.mit(.wechsel) { zustand.waehle(drehTag: tag) } })
         }
     }
 
     // MARK: - Der geöffnete Tag
 
-    /// Der geöffnete Tag: oben klein „Heute, 19. Dezember“ (heute und später mit ＋), darunter seine Videos. Fest: so viele Zeilen,
+    /// Der geöffnete Tag als eigene Karte (D12): oben klein „Heute, 19. Dezember“, darunter seine Videos. Fest: so viele Zeilen,
     /// wie in die freie Höhe passen, die letzte wird zu „+ 2 weitere“. Leer: heute und später ist die Fläche der Eingang, früher
-    /// steht ein Wort.
-    @ViewBuilder
+    /// steht ein Wort. Kein ＋ (D12): Neue Videos legt „Neues Video“ an.
     private func tag(fest: Bool) -> some View {
+        Karte(DrehUebersicht.tagesTitel(zustand.drehBezug, heute: zustand.heute)) {
+            tagInhalt(fest: fest)
+                .id(zustand.drehBezug)
+                .transition(.opacity)
+        }
+        .frame(maxHeight: fest ? .infinity : nil, alignment: .top)
+    }
+
+    @ViewBuilder
+    private func tagInhalt(fest: Bool) -> some View {
         let liste = zustand.drehTagesEintraege
         let spaeter = zustand.drehBezug >= zustand.heute
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Abstand.mittel) {
-                Text(DrehUebersicht.tagesTitel(zustand.drehBezug, heute: zustand.heute))
-                    .font(Schrift.beschriftung.font)
-                    .foregroundStyle(Farbe.nebentext.wert)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: Abstand.mittel)
-                if spaeter, !liste.isEmpty {
-                    PlusKnopf(vorlesen: "Video für diesen Tag", kennung: Bedienkennung.drehTab("tag_neu")) {
-                        neuesOffen = true
-                    }
-                }
-            }
-            .padding(.leading, Abstand.rand)
-            .padding(.trailing, Abstand.normal)
-            .frame(minHeight: Mass.tippMin)
             if liste.isEmpty {
                 Group {
                     if spaeter {
@@ -296,18 +291,22 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
 
     // MARK: - Unten fest
 
-    /// „Neues Video“ (Hauptknopf, nimmt den Platz), daneben „Geräte“ so breit wie sein Wort. Die Probe hat hier keinen Knopf mehr (E09): Sie liegt nur noch hinter dem Schalter in den iOS-Einstellungen.
+    /// D12 (Rückmeldung 20.12.): links die Probe, in der Mitte „Neues Video“ (Hauptknopf, nimmt den Platz), rechts die Geräte –
+    /// Probe und Geräte als runde Symbol-Knöpfe so hoch wie der Knopf.
     private var knoepfe: some View {
         HStack(spacing: Abstand.mittel) {
+            SymbolKnopf(symbol: "waveform.and.mic", vorlesen: "Probe", kennung: Bedienkennung.drehTab("probe")) {
+                oeffne(.probe)
+            }
             Knopf("Neues Video", symbol: "plus", kompakt: true) {
                 neuesOffen = true
             }
             .accessibilityIdentifier(Bedienkennung.drehTab("neu"))
-            Knopf("Geräte", art: .neben, kompakt: true) {
+            SymbolKnopf(
+                symbol: "iphone.gen3.radiowaves.left.and.right", vorlesen: "Geräte", kennung: Bedienkennung.drehTab("geraete")
+            ) {
                 oeffne(.geraete)
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .accessibilityIdentifier(Bedienkennung.drehTab("geraete"))
         }
         .dynamicTypeSize(...Werte.groessteSchriftLeiste)
     }

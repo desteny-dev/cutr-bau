@@ -113,7 +113,7 @@ struct FormatAendernBlatt: View {
             laeuft: laeuft, aktion: speichern
         ) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Abstand.normal) {
+                VStack(alignment: .leading, spacing: Abstand.box) {
                     name
                     takt
                     laenge
@@ -223,7 +223,7 @@ struct VideoAendernBlatt: View {
             laeuft: laeuft, aktion: speichern
         ) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Abstand.normal) {
+                VStack(alignment: .leading, spacing: Abstand.box) {
                     Karte("Name des Videos") {
                         Eingabefeld(
                             "Folge 1", text: $eingabe.titel, art: .name, vorlesen: "Name des Videos",

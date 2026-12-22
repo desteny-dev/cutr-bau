@@ -90,7 +90,7 @@ struct TakesAnsicht: View {
     var body: some View {
         TakeRueckgaengig(lage: lage, jetzt: jetzt, tippen: tippen) { tippe in
             ScrollView {
-                VStack(alignment: .leading, spacing: Abstand.normal) {
+                VStack(alignment: .leading, spacing: Abstand.box) {
                     pruefenKnopf
                     SchnittWeg(schnitt: schnitt)
                     ForEach(knoten, id: \.id) { k in
@@ -104,7 +104,6 @@ struct TakesAnsicht: View {
                 .padding(.top, Abstand.mittel)
                 .padding(.bottom, Mass.platzUnten)
             }
-            .weicheKanten(.bottom)
             .background(Farbe.hintergrund.wert)
             .blatt(wert: $vorschau, titel: { _ in TakeSeitenText.vorschau }) { wahl in
                 TakeVorschauBlatt(lage: lage, takeId: wahl.id, jetzt: jetzt, still: still, tippen: tippen)

@@ -354,6 +354,9 @@ enum Abstand {
     static let gross: CGFloat = 24
     /// Zwischen zwei Bereichen einer Seite.
     static let bereich: CGFloat = 32
+    /// Der eine Abstand zwischen Boxen (D12, VORGABE v12 §0.3): zwischen zwei Boxen, Box ↔ Knopf, Knopf ↔ Tab-Leiste, Kopf ↔
+    /// erste Box. Überall gleich, wie im Dashboard; `werkzeug/vor_push.mjs` prüft, dass Seiten keinen eigenen erfinden.
+    static let box: CGFloat = 16
 }
 
 enum Radius {
@@ -372,6 +375,13 @@ enum Radius {
     /// Untere Ecken einer Säule.
     static let saeuleFuss: CGFloat = 1.5
     static let taktBalken: CGFloat = 3
+
+    /// Ein Bild, das mit `einzug` Abstand in einer Karte liegt, rundet parallel zur Karte (D12, Rückmeldung 20.12.: „Video-Box
+    /// oben und unten gleiche Rundung“): Karten-Radius minus Einzug, nie kleiner als ein Vorschaubild. So laufen Bild- und
+    /// Kartenecke gleichmäßig nebeneinander, und die Kachel wirkt oben (Bild) und unten (Karte) gleich rund.
+    static func innen(einzug: CGFloat) -> CGFloat {
+        max(karte - einzug, vorschau)
+    }
 }
 
 enum Mass {
@@ -419,11 +429,11 @@ enum Mass {
     static let schalterHoehe: CGFloat = 36
     /// Luft unter dem letzten Inhalt einer Seite. Den Platz für die Leiste unten gibt das Gerüst dazu
     /// (`Geruest`: gemessene Höhe der Leiste), damit die letzte Zeile über der Leiste erreichbar ist.
-    static let platzUnten: CGFloat = 24
+    static let platzUnten: CGFloat = Abstand.box
     /// Höhe der Leiste unten bei normaler Schrift (Kreis + Rand darunter); das Gerüst misst die echte Höhe nach.
     static let leisteHoehe: CGFloat = leisteKapsel + Abstand.klein
     /// Weicher Rand oben und unten: So weit über der Leiste (bzw. unter dem Kopf) wird der Inhalt unscharf und blasser.
-    static let randAuslauf: CGFloat = 32
+    static let randAuslauf: CGFloat = Abstand.box
     /// Fester Platz für das Vorschaubild in jeder Zeile (der Text beginnt überall an derselben Stelle).
     static let bildPlatz = CGSize(width: 56, height: 40)
     /// Zeichen auf dem Vorschaubild (Pfeil, Uhr, Schere): ein voller Kreis, im Hoch- und Querformat gleich groß.

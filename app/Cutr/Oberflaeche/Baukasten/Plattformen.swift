@@ -1,9 +1,10 @@
 import SwiftUI
 import DrehKern
 
-// Die Plattformen als Zeichen (Auftrag D3, Punkt 3): neun gezeichnete Vektor-Zeichen, einfarbig, alle mit derselben
-// Linienstärke und derselben optischen Größe. Welche es gibt und in welcher Reihenfolge, steht im Kern (`PlattformArt`);
-// hier steht nur die Form je Eintrag. Keine Marken-Dateien. Der Name steht immer als Vorlese-Text dabei.
+// Die Plattformen als Zeichen (Auftrag D3, Punkt 3): neun Vektor-Zeichen, einfarbig, alle mit derselben optischen Größe.
+// Gezeichnet mit derselben Linienstärke; TikTok und Pinterest seit D12 als echte Glyphen (Simple Icons, CC0, `MarkenGlyphe`).
+// Welche es gibt und in welcher Reihenfolge, steht im Kern (`PlattformArt`); hier steht nur die Form je Eintrag.
+// Keine Marken-Dateien. Der Name steht immer als Vorlese-Text dabei.
 
 /// Das Zeichen einer Plattform, einfarbig.
 struct PlattformZeichen: View {
@@ -78,24 +79,6 @@ private struct ZeichenLinien: Shape {
         case .instagram:
             pfad.addRoundedRect(in: kasten(0.08, 0.08, 0.84, 0.84), cornerSize: ecke(0.26), style: .continuous)
             pfad.addEllipse(in: kasten(0.30, 0.30, 0.40, 0.40))
-        case .tiktok:
-            // D10: eine Note in einem Zug: der Bogen oben rechts, der Hals, unten der runde Kopf, der am Hals hängt
-            // (bis D9 lag der Kopf lose daneben und las sich als Kreis mit Strich).
-            pfad.move(to: p(0.84, 0.36))
-            pfad.addCurve(to: p(0.58, 0.08), control1: p(0.68, 0.36), control2: p(0.58, 0.24))
-            pfad.addLine(to: p(0.58, 0.68))
-            pfad.addArc(
-                center: p(0.40, 0.68), radius: 0.18 * b, startAngle: .degrees(0), endAngle: .degrees(359.9), clockwise: false)
-        case .pinterest:
-            // D10: ein „P“ im Kreis, dessen Hals schräg bis an den Kreis hinunterläuft wie eine Nadel; der Bauch ist rund und
-            // schließt an den Hals an (bis D9 ein steifes, kleines „P“, das sich wie ein „D“ las).
-            pfad.addEllipse(in: kasten(0.07, 0.07, 0.86, 0.86))
-            pfad.move(to: p(0.40, 0.28))
-            pfad.addLine(to: p(0.33, 0.88))
-            // Der Bauch beginnt oben am Hals (Punkt bei 215° auf dem Bogen) und endet unten wieder an ihm.
-            pfad.move(to: p(0.374, 0.321))
-            pfad.addArc(
-                center: p(0.53, 0.43), radius: 0.19 * b, startAngle: .degrees(215), endAngle: .degrees(150), clockwise: false)
         case .facebook:
             pfad.addEllipse(in: kasten(0.07, 0.07, 0.86, 0.86))
             pfad.move(to: p(0.56, 0.92))
@@ -134,6 +117,8 @@ private struct ZeichenLinien: Shape {
             pfad.addLine(to: p(0.28, 0.78))
             pfad.addLine(to: p(0.08, 0.70))
             pfad.closeSubpath()
+        case .tiktok, .pinterest:
+            break
         }
         return pfad
     }
@@ -164,9 +149,97 @@ private struct ZeichenFlaechen: Shape {
             pfad.addEllipse(in: punkt(0.74, 0.26, 0.05))
         case .linkedin:
             pfad.addEllipse(in: punkt(0.30, 0.30, 0.06))
-        case .tiktok, .pinterest, .facebook, .threads, .x, .snapchat:
+        case .tiktok:
+            pfad = MarkenGlyphe.tiktok(in: rect)
+        case .pinterest:
+            pfad = MarkenGlyphe.pinterest(in: rect)
+        case .facebook, .threads, .x, .snapchat:
             break
         }
+        return pfad
+    }
+}
+
+/// D12 (Rückmeldung 20.12.): TikTok und Pinterest als die echten Glyphen aus Simple Icons (simple-icons 16.41.0, Lizenz CC0),
+/// umgerechnet in absolute Befehle im Raster 24 × 24 (bis D11 eigene Linien, die man nicht erkannte). Gefüllt mit der
+/// Regel „nonzero“ (wie in Simple Icons). Optische Größe: so viel des Feldes nimmt die Glyphe ein, damit sie so groß und
+/// kräftig wirkt wie YouTube und Instagram (angesehen nebeneinander, Bild `baukasten_plattform_zeichen`).
+private enum MarkenGlyphe {
+    static let anteilTiktok: CGFloat = 0.92
+    static let anteilPinterest: CGFloat = 0.86
+
+    /// Rechnet einen Punkt im Raster 24 × 24 in das Feld um (mittig, `anteil` der Breite).
+    private static func umrechnung(_ rect: CGRect, _ anteil: CGFloat) -> (CGFloat, CGFloat) -> CGPoint {
+        let schritt = anteil * rect.width / 24
+        let rand = (rect.width - 24 * schritt) / 2
+        return { x, y in
+            CGPoint(x: rect.minX + rand + x * schritt, y: rect.minY + rand + y * schritt)
+        }
+    }
+
+    static func tiktok(in rect: CGRect) -> Path {
+        let p = umrechnung(rect, anteilTiktok)
+        var pfad = Path()
+        pfad.move(to: p(12.525, 0.02))
+        pfad.addCurve(to: p(16.435, 0), control1: p(13.835, 0), control2: p(15.135, 0.01))
+        pfad.addCurve(to: p(18.185, 4.17), control1: p(16.515, 1.53), control2: p(17.065, 3.09))
+        pfad.addCurve(to: p(22.425, 5.96), control1: p(19.305, 5.28), control2: p(20.885, 5.79))
+        pfad.addLine(to: p(22.425, 9.99))
+        pfad.addCurve(to: p(18.225, 9.02), control1: p(20.985, 9.94), control2: p(19.535, 9.64))
+        pfad.addCurve(to: p(16.605, 8.09), control1: p(17.655, 8.76), control2: p(17.125, 8.43))
+        pfad.addCurve(to: p(16.585, 16.84), control1: p(16.595, 11.01), control2: p(16.615, 13.93))
+        pfad.addCurve(to: p(15.235, 20.78), control1: p(16.505, 18.24), control2: p(16.045, 19.63))
+        pfad.addCurve(to: p(9.325, 23.99), control1: p(13.925, 22.7), control2: p(11.655, 23.95))
+        pfad.addCurve(to: p(5.245, 22.96), control1: p(7.895, 24.07), control2: p(6.465, 23.68))
+        pfad.addCurve(to: p(1.595, 17.25), control1: p(3.225, 21.77), control2: p(1.805, 19.59))
+        pfad.addCurve(to: p(1.585, 15.76), control1: p(1.575, 16.75), control2: p(1.565, 16.25))
+        pfad.addCurve(to: p(4.165, 10.8), control1: p(1.765, 13.86), control2: p(2.705, 12.04))
+        pfad.addCurve(to: p(10.315, 9.08), control1: p(5.825, 9.36), control2: p(8.145, 8.67))
+        pfad.addCurve(to: p(10.275, 13.52), control1: p(10.335, 10.56), control2: p(10.275, 12.04))
+        pfad.addCurve(to: p(7.255, 13.89), control1: p(9.285, 13.2), control2: p(8.125, 13.29))
+        pfad.addCurve(to: p(5.895, 15.64), control1: p(6.625, 14.3), control2: p(6.145, 14.93))
+        pfad.addCurve(to: p(5.755, 17.25), control1: p(5.685, 16.15), control2: p(5.745, 16.71))
+        pfad.addCurve(to: p(9.255, 20.12), control1: p(5.995, 18.89), control2: p(7.575, 20.27))
+        pfad.addCurve(to: p(12.025, 18.51), control1: p(10.375, 20.11), control2: p(11.445, 19.46))
+        pfad.addCurve(to: p(12.435, 17.45), control1: p(12.215, 18.18), control2: p(12.425, 17.84))
+        pfad.addCurve(to: p(12.505, 12.09), control1: p(12.535, 15.66), control2: p(12.495, 13.88))
+        pfad.addCurve(to: p(12.525, 0.02), control1: p(12.515, 8.06), control2: p(12.495, 4.04))
+        pfad.closeSubpath()
+        return pfad
+    }
+
+    static func pinterest(in rect: CGRect) -> Path {
+        let p = umrechnung(rect, anteilPinterest)
+        var pfad = Path()
+        pfad.move(to: p(12.017, 0))
+        pfad.addCurve(to: p(0.029, 11.987), control1: p(5.396, 0), control2: p(0.029, 5.367))
+        pfad.addCurve(to: p(7.647, 23.149), control1: p(0.029, 17.066), control2: p(3.187, 21.404))
+        pfad.addCurve(to: p(7.688, 19.71), control1: p(7.542, 22.2), control2: p(7.448, 20.746))
+        pfad.addCurve(to: p(9.094, 13.753), control1: p(7.907, 18.773), control2: p(9.094, 13.753))
+        pfad.addCurve(to: p(8.735, 11.972), control1: p(9.094, 13.753), control2: p(8.735, 13.033))
+        pfad.addCurve(to: p(10.903, 9.061), control1: p(8.735, 10.309), control2: p(9.702, 9.061))
+        pfad.addCurve(to: p(12.421, 10.749), control1: p(11.927, 9.061), control2: p(12.421, 9.83))
+        pfad.addCurve(to: p(11.429, 14.741), control1: p(12.421, 11.778), control2: p(11.768, 13.316))
+        pfad.addCurve(to: p(13.204, 16.906), control1: p(11.144, 15.934), control2: p(12.029, 16.906))
+        pfad.addCurve(to: p(16.972, 11.419), control1: p(15.332, 16.906), control2: p(16.972, 14.661))
+        pfad.addCurve(to: p(11.964, 6.55), control1: p(16.972, 8.558), control2: p(14.909, 6.55))
+        pfad.addCurve(to: p(6.555, 11.749), control1: p(8.554, 6.55), control2: p(6.555, 9.112))
+        pfad.addCurve(to: p(7.444, 14.49), control1: p(6.555, 12.782), control2: p(6.949, 13.892))
+        pfad.addCurve(to: p(7.529, 14.835), control1: p(7.543, 14.61), control2: p(7.556, 14.715))
+        pfad.addCurve(to: p(7.195, 16.198), control1: p(7.439, 15.21), control2: p(7.236, 16.034))
+        pfad.addCurve(to: p(6.794, 16.363), control1: p(7.142, 16.423), control2: p(7.023, 16.469))
+        pfad.addCurve(to: p(4.361, 11.717), control1: p(5.299, 15.673), control2: p(4.361, 13.485))
+        pfad.addCurve(to: p(12.281, 4.465), control1: p(4.361, 7.941), control2: p(7.109, 4.465))
+        pfad.addCurve(to: p(19.673, 11.388), control1: p(16.439, 4.465), control2: p(19.673, 7.432))
+        pfad.addCurve(to: p(13.44, 18.85), control1: p(19.673, 15.523), control2: p(17.066, 18.85))
+        pfad.addCurve(to: p(10.682, 17.471), control1: p(12.226, 18.85), control2: p(11.086, 18.221))
+        pfad.addLine(to: p(9.933, 20.319))
+        pfad.addCurve(to: p(8.435, 23.465), control1: p(9.664, 21.364), control2: p(8.929, 22.671))
+        pfad.addCurve(to: p(11.985, 24), control1: p(9.558, 23.81), control2: p(10.741, 24))
+        pfad.addCurve(to: p(23.97, 12.013), control1: p(18.592, 24), control2: p(23.97, 18.635))
+        pfad.addCurve(to: p(11.985, 0.026), control1: p(23.97, 5.39), control2: p(18.592, 0.026))
+        pfad.addLine(to: p(12.017, 0))
+        pfad.closeSubpath()
         return pfad
     }
 }

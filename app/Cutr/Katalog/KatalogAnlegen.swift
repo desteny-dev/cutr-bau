@@ -23,13 +23,13 @@ enum KatalogAnlegen {
     private static var blaetter: [KatalogEintrag] {
         [
             eintrag("dreh_neues_video", seite: "Dreh", zustand: "Blatt Neues Video (D10): die Formate, eine andere Box „Ohne Format“ und eine „+“-Box „Neues Format“", modus: .dunkel) {
-                blatt(titel: "Neues Video") { NeuesVideoWahl() }
+                blatt(titel: "Neues Video", ort: .dreh) { NeuesVideoWahl() }
             },
             eintrag("dreh_neues_video_format", seite: "Dreh", zustand: "Blatt Neues Video: Format gewählt (direkt drehen · erst planen)", modus: .dunkel) {
-                blatt(titel: "Neues Video") { NeuesVideoWahl(formatPlatz: 0) }
+                blatt(titel: "Neues Video", ort: .dreh) { NeuesVideoWahl(formatPlatz: 0) }
             },
             eintrag("dreh_neues_video_hell", seite: "Dreh", zustand: "Blatt Neues Video, hell", modus: .hell) {
-                blatt(titel: "Neues Video") { NeuesVideoWahl() }
+                blatt(titel: "Neues Video", ort: .dreh) { NeuesVideoWahl() }
             },
             eintrag("kanal_anlegen", seite: "Kanal hinzufügen", zustand: "eigene Seite: Kreis, Name, Plattformen als eine Reihe gleich großer Kacheln (Zeichen und Name), erste Formate, Hauptknopf", modus: .dunkel) {
                 Geruest(ort: .kanal, pfad: [.kanalAnlegen])
@@ -51,22 +51,22 @@ enum KatalogAnlegen {
                 NavigationStack { KanalAnlegenSeite(anfangSaetze: saetzeKanalOhneName()) }
             },
             eintrag("format_anlegen", seite: "Neues Format", zustand: "Name und Kürzel, Hauptknopf „Format anlegen“", modus: .dunkel) {
-                blatt(titel: "Neues Format") { FormatAnlegenBlatt() }
+                blatt(titel: "Neues Format", ort: .videos) { FormatAnlegenBlatt() }
             },
             eintrag("format_anlegen_hell", seite: "Neues Format", zustand: "wie oben, hell", modus: .hell) {
-                blatt(titel: "Neues Format") { FormatAnlegenBlatt() }
+                blatt(titel: "Neues Format", ort: .videos) { FormatAnlegenBlatt() }
             },
             eintrag("format_anlegen_satz", seite: "Neues Format", zustand: "Eingabe gilt nicht: Satz des Kerns, Eingabe bleibt", modus: .dunkel) {
-                blatt(titel: "Neues Format") { FormatAnlegenBlatt(anfangSaetze: saetzeFormatOhneName()) }
+                blatt(titel: "Neues Format", ort: .videos) { FormatAnlegenBlatt(anfangSaetze: saetzeFormatOhneName()) }
             },
             eintrag("video_anlegen", seite: "Neues Video", zustand: "Titel, Format steht darunter, Hauptknopf „Video anlegen“", modus: .dunkel) {
-                blatt(titel: "Neues Video") { VideoAnlegenBlatt(formatId: ersteFormatKennung()) }
+                blatt(titel: "Neues Video", ort: .dreh) { VideoAnlegenBlatt(formatId: ersteFormatKennung()) }
             },
             eintrag("video_anlegen_hell", seite: "Neues Video", zustand: "wie oben, hell", modus: .hell) {
-                blatt(titel: "Neues Video") { VideoAnlegenBlatt(formatId: ersteFormatKennung()) }
+                blatt(titel: "Neues Video", ort: .dreh) { VideoAnlegenBlatt(formatId: ersteFormatKennung()) }
             },
             eintrag("video_anlegen_einzeln", seite: "Neues Video", zustand: "als Einzeln (ohne Format)", modus: .dunkel) {
-                blatt(titel: "Neues Video") { VideoAnlegenBlatt(formatId: nil) }
+                blatt(titel: "Neues Video", ort: .dreh) { VideoAnlegenBlatt(formatId: nil) }
             },
         ]
     }
@@ -93,7 +93,7 @@ enum KatalogAnlegen {
     @MainActor
     private static var zustaende: [KatalogEintrag] {
         [
-            eintrag("dreh_ein_video", seite: "Dreh", zustand: "nur ein Video: kein „weitere“", modus: .dunkel) {
+            eintrag("dreh_ein_video", seite: "Dreh", zustand: "nur ein Video: kein „weitere“; D12: Format ausgeschrieben statt Kürzel, kein Stand-Wort (das Zeichen vorn zeigt ihn)", modus: .dunkel) {
                 Geruest(ort: .dreh, dreh: DrehAnfang()).environment(einKanal(mitFormat: true, videoAnzahl: 1))
             },
             eintrag("dreh_ein_video_hell", seite: "Dreh", zustand: "nur ein Video, hell", modus: .hell) {
@@ -128,20 +128,15 @@ enum KatalogAnlegen {
 
     // MARK: - Hilfen
 
-    /// Ein Blatt, statisch gezeichnet: hinter dem Gerüst, unten, mit abgerundeten oberen Ecken (wie `BaukastenBlatt`).
+    /// Ein Blatt, statisch gezeichnet (`BlattVorschau`): über dem Gerüst des Tabs, aus dem es kommt, dahinter abgedunkelt.
     @MainActor
-    private static func blatt<Inhalt: View>(titel: String, @ViewBuilder inhalt: @escaping () -> Inhalt) -> some View {
-        ZStack(alignment: .bottom) {
-            Geruest()
-            BlattInhalt(titel: titel, schliessen: {}) {
-                inhalt()
-            }
-            .frame(height: blattHoehe)
-            .background(
-                Farbe.karte.wert,
-                in: UnevenRoundedRectangle(topLeadingRadius: Radius.karte, topTrailingRadius: Radius.karte, style: .continuous)
-            )
-            .ignoresSafeArea(edges: .bottom)
+    private static func blatt<Inhalt: View>(
+        titel: String, ort: TabOrt = .dashboard, @ViewBuilder inhalt: @escaping () -> Inhalt
+    ) -> some View {
+        BlattVorschau(titel: titel, hoehe: blattHoehe) {
+            Geruest(ort: ort)
+        } inhalt: {
+            inhalt()
         }
     }
 

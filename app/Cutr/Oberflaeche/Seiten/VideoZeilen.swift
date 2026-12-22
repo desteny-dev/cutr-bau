@@ -16,22 +16,22 @@ extension VideoZeile {
         self.init(
             video: eintrag.video,
             stand: .online,
-            plakette: zustand.plakette(von: eintrag.video),
+            formatName: zustand.formatName(eintrag.video.formatId),
             angaben: [Zahlen.zeitText(eintrag.zeit, jetzt: zustand.jetzt)],
             plattformen: VideoZeile.plattformen(von: eintrag.video),
             oeffne: oeffne
         )
     }
 
-    /// Zeile eines Videos im Ordner (Seite Videos und Format-Seite): der Stand als Wort („Geplant“, „Im Schnitt“, „Fertig“,
-    /// „Wartet“, „Online“), bei Videos, die online sind, dazu die Zeichen der Plattformen.
+    /// Zeile eines Videos im Ordner (Seite Videos und Format-Seite): bei Videos, die online sind, die Zeichen der Plattformen.
+    /// D12: kein Stand-Wort mehr – den Stand zeigt das Bild vorn (`StandFuellung`), VoiceOver liest ihn vor.
     init(ordner eintrag: OrdnerEintrag, zustand: AppZustand, oeffne: @escaping () -> Void) {
         let stand = zustand.bildStand(von: eintrag.video)
         self.init(
             video: eintrag.video,
             stand: stand,
-            plakette: zustand.plakette(von: eintrag.video),
-            angaben: [stand.kurzWort],
+            formatName: zustand.formatName(eintrag.video.formatId),
+            angaben: [],
             plattformen: VideoZeile.plattformen(von: eintrag.video),
             oeffne: oeffne
         )
@@ -47,14 +47,14 @@ extension VideoZeile {
         self.init(
             video: eintrag.video,
             stand: zustand.bildStand(von: eintrag.video),
-            plakette: zustand.plakette(von: eintrag.video),
+            formatName: zustand.formatName(eintrag.video.formatId),
             angaben: angaben,
             oeffne: oeffne
         )
     }
 
-    /// Zeile eines Videos in der Vorschau des Dashboards: bei einem, das noch kommt, „Morgen · Geplant“; bei einem, das schon
-    /// online ist, „Mi 08:30“ und die Zeichen der Plattformen.
+    /// Zeile eines Videos in der Vorschau des Dashboards: bei einem, das noch kommt, der Termin („Morgen“; D12: ohne Stand-Wort,
+    /// das Bild vorn zeigt ihn); bei einem, das schon online ist, „Mi 08:30“ und die Zeichen der Plattformen.
     init(vorschau eintrag: VorschauEintrag, zustand: AppZustand, oeffne: @escaping () -> Void) {
         let stand = zustand.bildStand(von: eintrag.video)
         var angaben: [String] = []
@@ -62,14 +62,13 @@ extension VideoZeile {
             if let termin = eintrag.terminText {
                 angaben.append(termin)
             }
-            angaben.append(stand.kurzWort)
         } else if let zeit = eintrag.zeit {
             angaben.append(Zahlen.zeitText(zeit, jetzt: zustand.jetzt))
         }
         self.init(
             video: eintrag.video,
             stand: stand,
-            plakette: zustand.plakette(von: eintrag.video),
+            formatName: zustand.formatName(eintrag.video.formatId),
             angaben: angaben,
             plattformen: eintrag.kommt ? [] : VideoZeile.plattformen(von: eintrag.video),
             oeffne: oeffne

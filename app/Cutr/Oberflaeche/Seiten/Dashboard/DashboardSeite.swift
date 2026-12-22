@@ -32,7 +32,7 @@ struct DashboardSeite: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.rand) {
+            VStack(alignment: .leading, spacing: Abstand.box) {
                 AbgelehntHinweis()
                 if zustand.gewaehlterKanal == nil {
                     ohneKanal
@@ -44,7 +44,7 @@ struct DashboardSeite: View {
                 }
             }
             .padding(.horizontal, Abstand.seite)
-            .padding(.top, Abstand.mittel)
+            .padding(.top, Abstand.box)
             .padding(.bottom, Mass.platzUnten)
         }
         .defaultScrollAnchor(unten ? .bottom : nil)

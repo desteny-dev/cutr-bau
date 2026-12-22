@@ -88,11 +88,12 @@ final class SpeicherMerker: @unchecked Sendable {
         if starten {
             Task.detached(priority: .utility) { [self] in
                 let neu = GeraetWerte.speicherFreiBytes()
-                sperre.lock()
-                frei = neu
-                gemessenUm = GeraetWerte.uhrMs()
-                misstGerade = false
-                sperre.unlock()
+                // In async-Kontexten nur withLock (lock/unlock sind dort gesperrt, Mac-Bau 50639301519).
+                sperre.withLock {
+                    frei = neu
+                    gemessenUm = GeraetWerte.uhrMs()
+                    misstGerade = false
+                }
             }
         }
         return ergebnis

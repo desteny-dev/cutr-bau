@@ -92,6 +92,37 @@ enum Bewegung: CaseIterable, Sendable {
 
     /// Übergang für Zeilen, die in einer Karte kommen und gehen: nur einblenden (die Karte ändert ihre Höhe).
     static var einblenden: AnyTransition { .opacity }
+
+    /// So klein beginnt ein Inhalt, der aus einer Kachel wächst (D12).
+    static let kachelAnfang: CGFloat = 0.2
+
+    /// D12 (Rückmeldung 20.12.: „Ordner öffnen mit Animation aus der Ordner-Kachel heraus, nicht aufploppen“): Der Inhalt wächst
+    /// aus der Mitte der Kachel (`mitte`, im Raum des Inhalts gemessen) und blendet ein; zurück schrumpft er wieder in sie hinein.
+    @MainActor
+    static func ausKachel(_ mitte: CGPoint) -> AnyTransition {
+        guard !reduziert else { return .opacity }
+        return .opacity.combined(with: .modifier(
+            active: AusKachel(anteil: 0, mitte: mitte), identity: AusKachel(anteil: 1, mitte: mitte)))
+    }
+}
+
+/// Wachsen aus einem Punkt: bei `anteil` 0 klein (`Bewegung.kachelAnfang`) um `mitte`, bei 1 in voller Größe.
+private struct AusKachel: GeometryEffect {
+    var anteil: CGFloat
+    let mitte: CGPoint
+
+    var animatableData: CGFloat {
+        get { anteil }
+        set { anteil = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let massstab = Bewegung.kachelAnfang + (1 - Bewegung.kachelAnfang) * anteil
+        let wandel = CGAffineTransform(translationX: mitte.x, y: mitte.y)
+            .scaledBy(x: massstab, y: massstab)
+            .translatedBy(x: -mitte.x, y: -mitte.y)
+        return ProjectionTransform(wandel)
+    }
 }
 
 /// Für die Bilder: Bewegungen beim Erscheinen (wachsende Säulen) zeigen sofort den Endzustand.

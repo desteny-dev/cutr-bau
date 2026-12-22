@@ -18,7 +18,7 @@ struct KontoSeite: View {
     var body: some View {
         let anmeldung = zustand.anmeldung
         ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.normal) {
+            VStack(alignment: .leading, spacing: Abstand.box) {
                 Karte("Konto") {
                     Zeile(email, unten: { Nebentext("E-Mail") })
                     if let anmeldung {

@@ -37,7 +37,7 @@ struct KanalAnlegenSeite: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.rand) {
+            VStack(alignment: .leading, spacing: Abstand.box) {
                 kreis
                 Karte("Name des Kanals") {
                     Eingabefeld(

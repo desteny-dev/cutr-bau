@@ -26,7 +26,7 @@ struct VideoSeite: View {
     var body: some View {
         let video = zustand.video(kennung: videoId)
         ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.normal) {
+            VStack(alignment: .leading, spacing: Abstand.box) {
                 if let video {
                     AbgelehntHinweis()
                     seite(video)
@@ -37,7 +37,6 @@ struct VideoSeite: View {
             .padding(.top, Abstand.mittel)
             .padding(.bottom, Mass.platzUnten)
         }
-        .weicheKanten(.bottom)
         .background(Farbe.hintergrund.wert)
         .navigationTitle(video?.titel ?? "Video")
         .navigationBarTitleDisplayMode(.inline)
@@ -137,8 +136,9 @@ struct VideoSeite: View {
     private func bild(_ video: Video, _ bildformat: Bildformat) -> some View {
         FeldBild(
             stand: zustand.bildStand(von: video), farbe: zustand.formatFarbe(video.formatId),
-            seitenverhaeltnis: bildformat.seitenverhaeltnis, radius: Radius.kachelBild,
-            plakette: zustand.plakette(von: video))
+            // D12: parallel zur Karte (Einzug `Abstand.rand` des KartenBlocks), oben und unten gleich rund.
+            seitenverhaeltnis: bildformat.seitenverhaeltnis, radius: Radius.innen(einzug: Abstand.rand))
+            // D12: ohne Kürzel-Plakette – das Format steht ausgeschrieben daneben.
             .accessibilityIdentifier(Bedienkennung.videoSeite("bild"))
     }
 

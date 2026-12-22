@@ -12,7 +12,7 @@ struct GeraeteSeite: View {
     var body: some View {
         let ansicht = dienst.regieAnsicht
         ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.normal) {
+            VStack(alignment: .leading, spacing: Abstand.box) {
                 if let fehler = dienst.startFehler {
                     WarnZeile(fehler)
                         .padding(.horizontal, Abstand.rand)
@@ -35,7 +35,6 @@ struct GeraeteSeite: View {
             .padding(.top, Abstand.mittel)
             .padding(.bottom, Mass.platzUnten)
         }
-        .weicheKanten(.bottom)
         .background(Farbe.hintergrund.wert)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if ansicht.stand == .koppelnLaeuft {
@@ -84,21 +83,18 @@ struct GeraeteSeite: View {
 
     /// Unten, solange ein Code offen ist: „Neuer Code“ und „Fertig“.
     private var fuss: some View {
-        HStack(spacing: Abstand.mittel) {
-            Knopf(GeraeteSaetze.neuerCode, art: .neben, kompakt: true) {
-                Task { await dienst.koppelnBeginnen() }
+        FussLeiste {
+            HStack(spacing: Abstand.mittel) {
+                Knopf(GeraeteSaetze.neuerCode, art: .neben, kompakt: true) {
+                    Task { await dienst.koppelnBeginnen() }
+                }
+                .accessibilityIdentifier(Bedienkennung.geraete("neuer_code"))
+                Knopf(GeraeteSaetze.fertig, kompakt: true) {
+                    Task { await dienst.koppelnBeenden() }
+                }
+                .accessibilityIdentifier(Bedienkennung.geraete("fertig"))
             }
-            .accessibilityIdentifier(Bedienkennung.geraete("neuer_code"))
-            Knopf(GeraeteSaetze.fertig, kompakt: true) {
-                Task { await dienst.koppelnBeenden() }
-            }
-            .accessibilityIdentifier(Bedienkennung.geraete("fertig"))
         }
-        .padding(.horizontal, Abstand.seite)
-        .padding(.top, Abstand.mittel)
-        .padding(.bottom, Abstand.normal)
-        .frame(maxWidth: .infinity)
-        .background(Farbe.hintergrund.wert)
     }
 }
 
@@ -110,7 +106,7 @@ struct GeraeteKameraSeite: View {
     var body: some View {
         let ansicht = dienst.kameraAnsicht
         ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.normal) {
+            VStack(alignment: .leading, spacing: Abstand.box) {
                 Text(GeraeteSaetze.istKamera)
                     .font(Schrift.grosserTitel.font)
                     .foregroundStyle(Farbe.text.wert)
@@ -160,7 +156,7 @@ struct GeraeteKameraSeite: View {
                     .font(Schrift.text.font)
                     .foregroundStyle(Farbe.text.wert)
                     .fixedSize(horizontal: false, vertical: true)
-                FlowReihe(abstand: Abstand.normal) {
+                WerteSpalten {
                     SymbolWert(symbol: "battery.75percent", wert: ansicht.akkuText, vorlesen: "Akku " + ansicht.akkuText)
                     SymbolWert(symbol: "internaldrive", wert: ansicht.speicherText,
                                vorlesen: "Speicher " + ansicht.speicherText)
@@ -173,23 +169,20 @@ struct GeraeteKameraSeite: View {
 
     /// Unten: „Koppeln“, solange ein Code gebraucht wird; darunter der Wechsel zur Regie.
     private func fuss(_ ansicht: GeraeteKameraAnsicht) -> some View {
-        VStack(spacing: Abstand.klein) {
-            TextVerweis(GeraeteSaetze.istRegie, kennung: Bedienkennung.geraete("rolle_regie")) {
-                Task { await dienst.rolleWechseln(.regie) }
-            }
-            if ansicht.codeEingabe {
-                Knopf(GeraeteSaetze.koppeln) {
-                    let eingabe = code
-                    Task { await dienst.koppeln(code: eingabe) }
+        FussLeiste {
+            VStack(spacing: Abstand.klein) {
+                TextVerweis(GeraeteSaetze.istRegie, kennung: Bedienkennung.geraete("rolle_regie")) {
+                    Task { await dienst.rolleWechseln(.regie) }
                 }
-                .accessibilityIdentifier(Bedienkennung.geraete("koppeln_kamera"))
+                if ansicht.codeEingabe {
+                    Knopf(GeraeteSaetze.koppeln) {
+                        let eingabe = code
+                        Task { await dienst.koppeln(code: eingabe) }
+                    }
+                    .accessibilityIdentifier(Bedienkennung.geraete("koppeln_kamera"))
+                }
             }
         }
-        .padding(.horizontal, Abstand.seite)
-        .padding(.top, Abstand.mittel)
-        .padding(.bottom, Abstand.normal)
-        .frame(maxWidth: .infinity)
-        .background(Farbe.hintergrund.wert)
     }
 }
 
@@ -203,7 +196,7 @@ struct GeraeteZeileAnsicht: View {
         } unten: {
             VStack(alignment: .leading, spacing: Abstand.klein) {
                 Nebentext(zeile.geraetName)
-                FlowReihe(abstand: Abstand.normal) {
+                WerteSpalten {
                     SymbolWert(symbol: GeraeteZeileAnsicht.symbol(zeile.verbindung), wert: zeile.verbindungText,
                                vorlesen: zeile.verbindungText)
                     SymbolWert(symbol: "battery.75percent", wert: zeile.akkuText, vorlesen: "Akku " + zeile.akkuText)

@@ -11,7 +11,7 @@ struct VerlaufSeite: View {
     var body: some View {
         let verlauf = zustand.verlauf
         ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.rand) {
+            VStack(alignment: .leading, spacing: Abstand.box) {
                 filter
                 VerlaufWertWahl(gewaehlt: Binding(
                     get: { zustand.verlaufWert },

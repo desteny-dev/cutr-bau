@@ -20,6 +20,45 @@ extension View {
     }
 }
 
+/// D12 (Rückmeldung 20.12.: „Blätter: alles dahinter abgedunkelt/unscharf – überall durchsetzen“): Welche Blätter gerade offen
+/// sind. Das Gerüst legt diesen Stand in die Umgebung und dunkelt dann alles ab, auch Kopf und Tab-Leiste; bis D11 dunkelte
+/// ein Blatt nur die Seite ab, an der es hing.
+@MainActor @Observable
+final class OffeneBlaetter {
+    private var offen: Set<UUID> = []
+
+    /// Mindestens ein Blatt ist offen.
+    var irgendeins: Bool { !offen.isEmpty }
+
+    func setze(_ kennung: UUID, offen istOffen: Bool) {
+        if istOffen { offen.insert(kennung) } else { offen.remove(kennung) }
+    }
+}
+
+/// Meldet ein Blatt beim Gerüst an (`OffeneBlaetter`); ohne Gerüst darüber (z. B. Bilder einer einzelnen Seite) dunkelt es die
+/// Ansicht selbst ab, an der es hängt.
+private struct BlattSchleier: ViewModifier {
+    let offen: Bool
+    @Environment(OffeneBlaetter.self) private var blaetter: OffeneBlaetter?
+    @State private var kennung = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .hinterUeberlagerung(blaetter == nil && offen)
+            .onChange(of: offen, initial: true) { _, neu in
+                blaetter?.setze(kennung, offen: neu)
+            }
+            .onDisappear { blaetter?.setze(kennung, offen: false) }
+    }
+}
+
+extension View {
+    /// Für `blatt(...)`: dunkelt ab, solange das Blatt offen ist (über das Gerüst alles, sonst diese Ansicht).
+    func blattSchleier(_ offen: Bool) -> some View {
+        modifier(BlattSchleier(offen: offen))
+    }
+}
+
 extension Mass {
     /// Wie stark der Hintergrund unter einer Überlagerung abgedunkelt wird (Schwarz, 0–1).
     static let ueberlagerungSchleier: Double = 0.35

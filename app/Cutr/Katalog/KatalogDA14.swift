@@ -49,17 +49,10 @@ enum KatalogDA14 {
     /// Das Blatt der Vorschau, statisch gezeichnet: über der Bibliothek, unten, mit abgerundeten oberen Ecken.
     @MainActor
     private static func vorschau(_ lage: TakeLage, _ takeId: Kennung) -> some View {
-        ZStack(alignment: .bottom) {
+        BlattVorschau(titel: TakeSeitenText.vorschau, abstandOben: blattAbstandOben) {
             ansicht(lage)
-            BlattInhalt(titel: TakeSeitenText.vorschau, schliessen: {}) {
-                TakeVorschauBlatt(lage: lage, takeId: takeId, jetzt: { TakeBeispiel.jetzt }, still: true, tippen: { _ in })
-            }
-            .background(
-                Farbe.karte.wert,
-                in: UnevenRoundedRectangle(topLeadingRadius: Radius.karte, topTrailingRadius: Radius.karte, style: .continuous)
-            )
-            .padding(.top, blattAbstandOben)
-            .ignoresSafeArea(edges: .bottom)
+        } inhalt: {
+            TakeVorschauBlatt(lage: lage, takeId: takeId, jetzt: { TakeBeispiel.jetzt }, still: true, tippen: { _ in })
         }
     }
 

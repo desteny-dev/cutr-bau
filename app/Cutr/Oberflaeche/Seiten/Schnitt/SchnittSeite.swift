@@ -102,18 +102,21 @@ struct SchnittSeite: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            seite
-                .hinterUeberlagerung(vorgabe?.blatt != nil)
-            if let fest = vorgabe?.blatt {
-                festesBlatt(fest)
+        if let fest = vorgabe?.blatt {
+            // Das Blatt fest unten gezeichnet (der Bilder-Test zeichnet das System-Blatt nicht).
+            BlattVorschau(titel: fest.titel, abstandOben: Self.blattAbstandOben) {
+                seite
+            } inhalt: {
+                blattInhalt(fest)
             }
+        } else {
+            seite
         }
     }
 
     private var seite: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.normal) {
+            VStack(alignment: .leading, spacing: Abstand.box) {
                 if let modell {
                     if modell.stuecke.isEmpty {
                         leer
@@ -127,9 +130,8 @@ struct SchnittSeite: View {
             .padding(.top, Abstand.mittel)
             .padding(.bottom, Mass.platzUnten)
         }
-        .weicheKanten(.bottom)
         .rueckgaengigHinweis($hinweis) { _ in zurueck() }
-        .safeAreaInset(edge: .bottom) { unten }
+        .safeAreaInset(edge: .bottom, spacing: 0) { unten }
         .background(Farbe.hintergrund.wert)
         .navigationTitle(SchneidenEinstieg.titel)
         .navigationBarTitleDisplayMode(.inline)
@@ -336,10 +338,10 @@ struct SchnittSeite: View {
     @ViewBuilder
     private var unten: some View {
         if let modell, !modell.stuecke.isEmpty, spanne == nil {
-            Knopf(SchnittText.filmSichern, symbol: "square.and.arrow.down") { oeffne(.filmSichern(videoId)) }
-                .accessibilityIdentifier(Bedienkennung.schneiden("sichern"))
-                .padding(.horizontal, Abstand.seite)
-                .padding(.bottom, Abstand.mittel)
+            FussLeiste {
+                Knopf(SchnittText.filmSichern, symbol: "square.and.arrow.down") { oeffne(.filmSichern(videoId)) }
+                    .accessibilityIdentifier(Bedienkennung.schneiden("sichern"))
+            }
         }
     }
 
@@ -349,7 +351,7 @@ struct SchnittSeite: View {
     private func blattInhalt(_ art: SchnittBlatt) -> some View {
         if let m = modell {
             ScrollView {
-                VStack(alignment: .leading, spacing: Abstand.normal) {
+                VStack(alignment: .leading, spacing: Abstand.box) {
                     switch art {
                     case .take: takeBlatt(m)
                     case .kamera: kameraBlatt(m)
@@ -362,19 +364,6 @@ struct SchnittSeite: View {
             }
             .scrollIndicators(.hidden)
         }
-    }
-
-    /// Das Blatt fest unten gezeichnet (der Bilder-Test zeichnet das System-Blatt nicht), wie in `KatalogDA14`.
-    private func festesBlatt(_ art: SchnittBlatt) -> some View {
-        BlattInhalt(titel: art.titel, schliessen: {}) {
-            blattInhalt(art)
-        }
-        .background(
-            Farbe.karte.wert,
-            in: UnevenRoundedRectangle(topLeadingRadius: Radius.karte, topTrailingRadius: Radius.karte, style: .continuous)
-        )
-        .padding(.top, Self.blattAbstandOben)
-        .ignoresSafeArea(edges: .bottom)
     }
 
     /// „Take“: alle Takes dieses Stücks, der Kreis wählt; darunter die Bewertung des gewählten (◇ Empfehlung, ◆ deine).

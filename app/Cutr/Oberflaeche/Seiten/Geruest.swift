@@ -13,8 +13,10 @@ enum Ziel: Hashable {
     case format(Kennung?)
     /// Die Seite „Kanal hinzufügen“ (früher ein Blatt).
     case kanalAnlegen
-    /// Die Geräte (Kopplung): öffnet der Tab Dreh; die Aufnahme-Seite füllt den ganzen Bildschirm. Die Probe hat keinen Weg mehr aus der App (E09).
+    /// Die Geräte (Kopplung): öffnet der Tab Dreh; die Aufnahme-Seite füllt den ganzen Bildschirm.
     case geraete
+    /// Die Probe „Stimme messen“ (D12, Rückmeldung 20.12.: wieder ein Knopf im Tab Dreh, links von „Neues Video“).
+    case probe
     /// Die Plan-Seite eines Videos (D10): Kapitel → Szene → Abschnitt mit Text, Dauer, Kamera-Wunsch und Stand.
     case plan(Kennung)
     /// Die Seite „Plan erstellen“ eines Videos (D10): Claude plant lassen, Sprech-Art wählen.
@@ -40,7 +42,7 @@ enum Ziel: Hashable {
 /// D10: Die vier Tabs liegen als Seiten nebeneinander (`tabSeiten`). Wischen wechselt zum Nachbar-Tab; ein Tipp auf die Leiste
 /// gleitet mit derselben Bewegung hin. Wischreihen in einer Seite (Ring-Reihe) haben Vorrang, weil sie selbst Rollflächen sind;
 /// erst an ihrem Ende nimmt die Fläche der Tabs das Wischen. Ist eine Seite tiefer offen oder die Kanal-Pille auf, steht die
-/// Fläche still. Die Leiste ist durchscheinend: Der Inhalt läuft unter der Glas-Kapsel weiter (`WeicherRand` unten leicht).
+/// Fläche still. D12: Hinter der Leiste deckt der Hintergrund; der Inhalt blendet `Abstand.box` darüber aus (`WeicherRand`).
 struct Geruest: View {
     @Environment(AppZustand.self) private var zustand
     @State private var ort: TabOrt
@@ -56,6 +58,8 @@ struct Geruest: View {
     @State private var drehLauf: DrehLauf?
     /// G2 (A10): Die Tastatur ist offen (die Leiste steht dann nicht auf ihr; Kern: `TabLeiste.sichtbar`).
     @State private var tastaturOffen = false
+    /// D12: Ist irgendwo ein Blatt offen, ist alles dahinter abgedunkelt und unscharf, auch Kopf und Leiste (`OffeneBlaetter`).
+    @State private var offeneBlaetter = OffeneBlaetter()
     @Environment(\.scenePhase) private var szene
     private let dashboard: DashboardAnfang
     private let dreh: DrehAnfang
@@ -178,7 +182,7 @@ struct Geruest: View {
                 HervorhebungsLeiste(
                     name: name, farbe: zustand.hervorhebungFarbe,
                     beenden: { Bewegung.mit(.wechsel) { zustand.loeseHervorhebung() } })
-                    .padding(.bottom, leisteHoehe + Abstand.mittel)
+                    .padding(.bottom, leisteHoehe + Abstand.box)
                     .transition(Bewegung.vonUnten)
             }
         }
@@ -198,6 +202,7 @@ struct Geruest: View {
             }
             .animation(Bewegung.ueberlagerung.animation, value: leisteSichtbar)
         }
+        .hinterUeberlagerung(offeneBlaetter.irgendeins)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             tastaturOffen = true
         }
@@ -255,6 +260,7 @@ struct Geruest: View {
                 DrehLaufSeite(lauf: drehLauf)
             }
         }
+        .environment(offeneBlaetter)
         .tint(Farbe.akzent.wert)
     }
 
@@ -480,6 +486,8 @@ struct TabStapel: View {
             KanalAnlegenSeite()
         case .geraete:
             GeraeteSeite(dienst: zustand.geraete)
+        case .probe:
+            ProbeWurzel(seite: .hoeren)
         case .plan(let videoId):
             PlanSeiteAnsicht(videoId: videoId, oeffne: { pfad.append($0) })
         case .planErstellen(let videoId):

@@ -83,7 +83,7 @@ struct FilmSichernSeite: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.normal) {
+            VStack(alignment: .leading, spacing: Abstand.box) {
                 kopf
                 schritte
                 geraete
@@ -94,8 +94,7 @@ struct FilmSichernSeite: View {
             .padding(.top, Abstand.mittel)
             .padding(.bottom, Mass.platzUnten)
         }
-        .weicheKanten(.bottom)
-        .safeAreaInset(edge: .bottom) { knoepfe }
+        .safeAreaInset(edge: .bottom, spacing: 0) { knoepfe }
         .background(Farbe.hintergrund.wert)
         .navigationTitle(FilmSichernText.titel)
         .navigationBarTitleDisplayMode(.inline)
@@ -259,35 +258,35 @@ struct FilmSichernSeite: View {
     // MARK: Knöpfe unten
 
     private var knoepfe: some View {
-        HStack(spacing: Abstand.mittel) {
-            switch lage.stand {
-            case .bereit:
-                Knopf(FilmSichernText.starten, symbol: "square.and.arrow.down") { setze(.laeuft) }
-                    .accessibilityIdentifier(Bedienkennung.filmSichern("starten"))
-            case .laeuft:
-                Knopf(FilmSichernText.abbrechen, art: .neben) { setze(.unterbrochen) }
-                    .accessibilityIdentifier(Bedienkennung.filmSichern("abbrechen"))
-            case .unterbrochen:
-                Knopf(FilmSichernText.abbrechen, art: .neben, kompakt: true) { schliessen() }
-                    .accessibilityIdentifier(Bedienkennung.filmSichern("abbrechen"))
-                Knopf(FilmSichernText.weitermachen, kompakt: true) { setze(.laeuft) }
-                    .accessibilityIdentifier(Bedienkennung.filmSichern("weitermachen"))
-            case .nichtErreichbar, .zuWenigPlatz:
-                Knopf(FilmSichernText.abbrechen, art: .neben, kompakt: true) { schliessen() }
-                    .accessibilityIdentifier(Bedienkennung.filmSichern("abbrechen"))
-                Knopf(FilmSichernText.nochmal, kompakt: true) { setze(.laeuft) }
-                    .accessibilityIdentifier(Bedienkennung.filmSichern("nochmal"))
-            case .fertig:
-                Knopf(FilmSichernText.zurueck, art: .neben, kompakt: true) { schliessen() }
-                    .accessibilityIdentifier(Bedienkennung.filmSichern("zurueck"))
-                Knopf(FilmSichernText.inFotos, symbol: "photo.on.rectangle", kompakt: true) {
-                    if let adresse = URL(string: FilmSichernText.fotosAdresse) { oeffneAdresse(adresse) }
+        FussLeiste {
+            HStack(spacing: Abstand.mittel) {
+                switch lage.stand {
+                case .bereit:
+                    Knopf(FilmSichernText.starten, symbol: "square.and.arrow.down") { setze(.laeuft) }
+                        .accessibilityIdentifier(Bedienkennung.filmSichern("starten"))
+                case .laeuft:
+                    Knopf(FilmSichernText.abbrechen, art: .neben) { setze(.unterbrochen) }
+                        .accessibilityIdentifier(Bedienkennung.filmSichern("abbrechen"))
+                case .unterbrochen:
+                    Knopf(FilmSichernText.abbrechen, art: .neben, kompakt: true) { schliessen() }
+                        .accessibilityIdentifier(Bedienkennung.filmSichern("abbrechen"))
+                    Knopf(FilmSichernText.weitermachen, kompakt: true) { setze(.laeuft) }
+                        .accessibilityIdentifier(Bedienkennung.filmSichern("weitermachen"))
+                case .nichtErreichbar, .zuWenigPlatz:
+                    Knopf(FilmSichernText.abbrechen, art: .neben, kompakt: true) { schliessen() }
+                        .accessibilityIdentifier(Bedienkennung.filmSichern("abbrechen"))
+                    Knopf(FilmSichernText.nochmal, kompakt: true) { setze(.laeuft) }
+                        .accessibilityIdentifier(Bedienkennung.filmSichern("nochmal"))
+                case .fertig:
+                    Knopf(FilmSichernText.zurueck, art: .neben, kompakt: true) { schliessen() }
+                        .accessibilityIdentifier(Bedienkennung.filmSichern("zurueck"))
+                    Knopf(FilmSichernText.inFotos, symbol: "photo.on.rectangle", kompakt: true) {
+                        if let adresse = URL(string: FilmSichernText.fotosAdresse) { oeffneAdresse(adresse) }
+                    }
+                    .accessibilityIdentifier(Bedienkennung.filmSichern("fotos"))
                 }
-                .accessibilityIdentifier(Bedienkennung.filmSichern("fotos"))
             }
         }
-        .padding(.horizontal, Abstand.seite)
-        .padding(.bottom, Abstand.mittel)
     }
 
     private func setze(_ stand: FilmSichernStand) {

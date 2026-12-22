@@ -20,7 +20,7 @@ struct AnmeldeSeite: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.normal) {
+            VStack(alignment: .leading, spacing: Abstand.box) {
                 Text(titel)
                     .font(Schrift.grosserTitel.font)
                     .foregroundStyle(Farbe.text.wert)
@@ -135,29 +135,26 @@ struct AnmeldeSeite: View {
 
     /// Unten, über der Tastatur: im Schritt Code die beiden Verweise, darunter der Hauptknopf.
     private var fuss: some View {
-        VStack(spacing: Abstand.klein) {
-            if anmeldung.schritt == .code {
-                HStack {
-                    TextVerweis("Code neu senden", kennung: Bedienkennung.anmeldenCodeNeu) {
-                        Task { await anmeldung.codeSenden(neu: true) }
-                    }
-                    Spacer(minLength: Abstand.mittel)
-                    TextVerweis("Andere E-Mail", kennung: Bedienkennung.anmeldenAndereEmail) {
-                        anmeldung.zurueck(zu: .email)
+        FussLeiste(zusatzUnten: tastaturPlatz ?? 0) {
+            VStack(spacing: Abstand.klein) {
+                if anmeldung.schritt == .code {
+                    HStack {
+                        TextVerweis("Code neu senden", kennung: Bedienkennung.anmeldenCodeNeu) {
+                            Task { await anmeldung.codeSenden(neu: true) }
+                        }
+                        Spacer(minLength: Abstand.mittel)
+                        TextVerweis("Andere E-Mail", kennung: Bedienkennung.anmeldenAndereEmail) {
+                            anmeldung.zurueck(zu: .email)
+                        }
                     }
                 }
-            }
-            Knopf(knopfTitel) { weiter() }
-                .accessibilityIdentifier(Bedienkennung.anmeldenWeiter)
-            if let kameraWerden, anmeldung.schritt == .server {
-                TextVerweis(GeraeteSaetze.istKamera, kennung: Bedienkennung.geraete("kamera_werden"), aktion: kameraWerden)
+                Knopf(knopfTitel) { weiter() }
+                    .accessibilityIdentifier(Bedienkennung.anmeldenWeiter)
+                if let kameraWerden, anmeldung.schritt == .server {
+                    TextVerweis(GeraeteSaetze.istKamera, kennung: Bedienkennung.geraete("kamera_werden"), aktion: kameraWerden)
+                }
             }
         }
-        .padding(.horizontal, Abstand.seite)
-        .padding(.top, Abstand.mittel)
-        .padding(.bottom, Abstand.normal + (tastaturPlatz ?? 0))
-        .frame(maxWidth: .infinity)
-        .background(Farbe.hintergrund.wert)
     }
 
     private func weiter() {

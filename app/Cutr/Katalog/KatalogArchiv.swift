@@ -22,7 +22,7 @@ enum KatalogArchiv {
             eintrag("archiv_ordner_ohne_zeichen", seite: "Archiv", zustand: "Formate als Ordner-Kacheln ohne Zeichen Hochkant/Quer (das steht nur am einzelnen Video), hell", modus: .hell) {
                 Geruest(ort: .videos, videos: ArchivStart())
             },
-            eintrag("archiv_video_zeichen", seite: "Archiv", zustand: "Ein Format geöffnet, Kacheln: Hochkant/Quer steht an jedem einzelnen Video", modus: .dunkel) {
+            eintrag("archiv_video_zeichen", seite: "Archiv", zustand: "Ein Format geöffnet, Kacheln: Hochkant/Quer steht an jedem einzelnen Video; D12: Bild parallel zur Kachel gerundet", modus: .dunkel) {
                 Geruest(ort: .videos, videos: ArchivStart(pfad: ersterOrdner(.videos)))
             },
         ]

@@ -42,18 +42,13 @@ struct VideosSeite: View {
         let orte = Archiv.orte(art: art, eintraege: alle)
         let gewaehlterOrt = Archiv.gueltigerOrt(ort, art: art, eintraege: alle)
         ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.normal) {
+            VStack(alignment: .leading, spacing: Abstand.box) {
                 AbgelehntHinweis()
                 if zustand.gewaehlterKanal == nil {
                     Eingang("Kanal anlegen", kennung: Bedienkennung.kanalNeu) {
                         zustand.zeigeAnlegen(.kanal)
                     }
                 } else {
-                    HStack(spacing: Abstand.mittel) {
-                        Suchleiste(platzhalter: art.suchHinweis, text: $suche)
-                        darstellungKnopf
-                    }
-                    artWahl
                     // Wer die Art wechselt, startet ganz oben; der Suchtext bleibt und sucht im neuen Bereich.
                     ArchivInhalt(
                         art: art, suche: suche, darstellung: darstellung, ort: $ort, ortOffen: $ortOffen, raum: raum,
@@ -68,8 +63,14 @@ struct VideosSeite: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Abstand.seite)
-            .padding(.top, Abstand.mittel)
+            .padding(.top, Abstand.box)
             .padding(.bottom, Mass.platzUnten)
+        }
+        // D12: Suchleiste und Art bleiben oben fest, nur der Inhalt darunter rollt (und läuft unter ihnen weich aus).
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if zustand.gewaehlterKanal != nil {
+                festerKopf
+            }
         }
         .scrollDismissesKeyboard(.immediately)
         .onChange(of: art) {
@@ -103,10 +104,25 @@ struct VideosSeite: View {
         }
     }
 
-    /// Liste · Kacheln, rechts neben der Suche (44 × 44). Das Zeichen zeigt, wohin ein Tipp schaltet (wie Ton an/aus): Was gerade
+    /// Der feste Kopf (D12): Suchleiste mit Liste · Kacheln, darunter die Art. Dahinter deckt der Hintergrund, darunter läuft der
+    /// Inhalt auf `Abstand.box` aus; der Inhalt beginnt `Abstand.box` darunter und steht in Ruhe ganz im Klaren.
+    private var festerKopf: some View {
+        VStack(alignment: .leading, spacing: Abstand.box) {
+            HStack(spacing: Abstand.mittel) {
+                Suchleiste(platzhalter: art.suchHinweis, text: $suche)
+                darstellungKnopf
+            }
+            artWahl
+        }
+        .padding(.horizontal, Abstand.seite)
+        .padding(.top, Abstand.box)
+        .weicherRand(.oben)
+    }
+
+    /// Liste · Kacheln, rechts neben der Suche, so hoch wie sie (D12: sichtbar 44, wie die Suchleiste gefasst). Das Zeichen zeigt, wohin ein Tipp schaltet (wie Ton an/aus): Was gerade
     /// gilt, sieht man am Inhalt darunter; zeigte der Knopf dasselbe noch einmal, sagte er nichts Neues.
     private var darstellungKnopf: some View {
-        RundKnopf(
+        SucheNebenKnopf(
             symbol: darstellung.umgeschaltet.symbol, vorlesen: "Als " + darstellung.umgeschaltet.wort + " zeigen",
             kennung: Bedienkennung.archivDarstellung
         ) {
@@ -136,6 +152,11 @@ struct ArchivInhalt: View {
     let raum: Namespace.ID
     private let oeffne: (Ziel) -> Void
     @State private var pfad: [ArchivSchritt]
+    /// D12: Mitte jeder Ordner-Kachel (im Raum des Inhalts); daraus wächst der geöffnete Ordner.
+    @State private var kachelMitten: [String: CGPoint] = [:]
+    /// Die Mitte der Kachel, aus der der offene Ordner gewachsen ist (zurück schrumpft er wieder hinein).
+    @State private var ursprung: CGPoint = .zero
+    private static let raumName = "archivInhalt"
 
     init(
         art: ArchivArt, suche: String, darstellung: ArchivDarstellung, ort: Binding<String?>, ortOffen: Binding<Bool>,
@@ -166,6 +187,9 @@ struct ArchivInhalt: View {
                 ordnerAnsicht(alle, ort: gewaehlterOrt)
             }
         }
+        .coordinateSpace(.named(Self.raumName))
+        // D12: Treffer und Ordner wechseln weich, sobald die Suche beginnt oder endet (nicht bei jedem Buchstaben).
+        .animation(Bewegung.wechsel.animation, value: Archiv.sucht(suche))
         // Ein neuer Ort startet ganz oben: der Ordner von vorher hat dort vielleicht nichts.
         .onChange(of: ort) { pfad = [] }
     }
@@ -217,24 +241,37 @@ struct ArchivInhalt: View {
         let sichtbar = Archiv.nurArt(art, ort: gewaehlterOrt, eintraege: alle)
         let ebene = Archiv.ebene(art: art, sicht: .ordner, pfad: pfad, eintraege: sichtbar, formate: zustand.formate)
         if ebene.pfad.isEmpty {
-            kopf(ebene.anzahlText, ort: gewaehlterOrt)
-            ordnerListe(ebene.ordner)
-        } else {
-            ebenenKopf(ebene)
-            if let video = ebene.video {
-                Karte { ArchivZeileAnsicht(eintrag: video, symbol: video.art.symbol, oeffne: oeffnenAktion(video)) }
+            VStack(alignment: .leading, spacing: Abstand.normal) {
+                kopf(ebene.anzahlText, ort: gewaehlterOrt)
+                ordnerListe(ebene.ordner)
             }
-            kopf(ebene.anzahlText, ort: gewaehlterOrt)
-            eintraegeAnsicht(
-                ebene.eintraege,
-                oeffnen: { eintrag in
-                    // Ein Video mit Shorts öffnet erst seine Shorts; ein Video ohne Shorts öffnet seine Seite.
-                    guard ebene.video == nil, let videoId = eintrag.videoId,
-                        !Archiv.shorts(aus: videoId, in: sichtbar).isEmpty
-                    else { return oeffnenAktion(eintrag) }
-                    return { Bewegung.mit(.wechsel) { pfad = ebene.pfad + [.video(videoId)] } }
-                })
+            .transition(.opacity)
+        } else {
+            VStack(alignment: .leading, spacing: Abstand.normal) {
+                ebenenInhalt(ebene, sichtbar: sichtbar, ort: gewaehlterOrt)
+            }
+            // D12: Der Ordner wächst aus seiner Kachel und schrumpft beim Zurück wieder hinein.
+            .transition(Bewegung.ausKachel(ursprung))
         }
+    }
+
+    /// Eine Ebene im Ordner: Zurück und Name, bei den Shorts das Video, darunter die Einträge.
+    @ViewBuilder
+    private func ebenenInhalt(_ ebene: ArchivEbene, sichtbar: [ArchivEintrag], ort gewaehlterOrt: String?) -> some View {
+        ebenenKopf(ebene)
+        if let video = ebene.video {
+            Karte { ArchivZeileAnsicht(eintrag: video, symbol: video.art.symbol, oeffne: oeffnenAktion(video)) }
+        }
+        kopf(ebene.anzahlText, ort: gewaehlterOrt)
+        eintraegeAnsicht(
+            ebene.eintraege,
+            oeffnen: { eintrag in
+                // Ein Video mit Shorts öffnet erst seine Shorts; ein Video ohne Shorts öffnet seine Seite.
+                guard ebene.video == nil, let videoId = eintrag.videoId,
+                    !Archiv.shorts(aus: videoId, in: sichtbar).isEmpty
+                else { return oeffnenAktion(eintrag) }
+                return { Bewegung.mit(.wechsel) { pfad = ebene.pfad + [.video(videoId)] } }
+            })
     }
 
     /// Die Ordner ganz oben als Kacheln (2er-Raster) oder als Zeilen, je nach Darstellung.
@@ -243,12 +280,15 @@ struct ArchivInhalt: View {
         if darstellung == .kacheln {
             KachelRaster(
                 kacheln: ordner.map { kachel in
-                    AnyView(ArchivOrdnerAnsicht(kachel: kachel, farbe: ordnerFarbe(kachel), oeffne: oeffneOrdner(kachel)))
+                    AnyView(
+                        ArchivOrdnerAnsicht(kachel: kachel, farbe: ordnerFarbe(kachel), oeffne: oeffneOrdner(kachel))
+                            .modifier(KachelMitte(id: kachel.id, raum: Self.raumName, mitten: $kachelMitten)))
                 })
         } else {
             Karte {
                 ForEach(ordner, id: \.id) { kachel in
                     ArchivOrdnerZeile(kachel: kachel, farbe: ordnerFarbe(kachel), oeffne: oeffneOrdner(kachel))
+                        .modifier(KachelMitte(id: kachel.id, raum: Self.raumName, mitten: $kachelMitten))
                 }
             }
         }
@@ -260,7 +300,10 @@ struct ArchivInhalt: View {
     }
 
     private func oeffneOrdner(_ kachel: ArchivOrdnerKachel) -> () -> Void {
-        { Bewegung.mit(.wechsel) { pfad = [.ordner(kachel.id)] } }
+        {
+            ursprung = kachelMitten[kachel.id] ?? .zero
+            Bewegung.mit(.aufklappen) { pfad = [.ordner(kachel.id)] }
+        }
     }
 
     /// Zurück, der Name der Ebene („60 Days“, der Titel des Videos).
@@ -308,6 +351,19 @@ struct ArchivInhalt: View {
     }
 }
 
+/// D12: merkt sich die Mitte einer Ordner-Kachel (oder -Zeile) im Raum des Archiv-Inhalts; aus ihr wächst der geöffnete Ordner.
+private struct KachelMitte: ViewModifier {
+    let id: String
+    let raum: String
+    @Binding var mitten: [String: CGPoint]
+
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(raum)) }, action: { rahmen in
+            mitten[id] = CGPoint(x: rahmen.midX, y: rahmen.midY)
+        })
+    }
+}
+
 /// Seite eines Formats: Übersicht (Videos, Stände, Leistung), Plan (der Takt dieses Formats) und die Videos des Formats.
 /// Die Seite rechnet nichts: Kachel, Takt und Reihenfolge der Videos kommen aus dem Kern.
 struct FormatSeite: View {
@@ -326,7 +382,7 @@ struct FormatSeite: View {
         let kachel = zustand.kachel(formatId: formatId)
         let eintraege = Ordner.eintraege(formatId: formatId, videos: zustand.videos)
         ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.rand) {
+            VStack(alignment: .leading, spacing: Abstand.box) {
                 // E09: Hat jemand anderes das Format inzwischen geändert, steht der Satz dazu hier.
                 AbgelehntHinweis()
                 uebersicht(kachel)

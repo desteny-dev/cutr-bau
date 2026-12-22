@@ -212,17 +212,10 @@ enum KatalogE09 {
 
     @MainActor
     private static func blatt<Inhalt: View>(titel: String, @ViewBuilder inhalt: @escaping () -> Inhalt) -> some View {
-        ZStack(alignment: .bottom) {
+        BlattVorschau(titel: titel, hoehe: blattHoehe) {
             Geruest()
-            BlattInhalt(titel: titel, schliessen: {}) {
-                inhalt()
-            }
-            .frame(height: blattHoehe)
-            .background(
-                Farbe.karte.wert,
-                in: UnevenRoundedRectangle(topLeadingRadius: Radius.karte, topTrailingRadius: Radius.karte, style: .continuous)
-            )
-            .ignoresSafeArea(edges: .bottom)
+        } inhalt: {
+            inhalt()
         }
     }
 

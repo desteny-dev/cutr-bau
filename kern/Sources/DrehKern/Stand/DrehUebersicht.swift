@@ -291,6 +291,8 @@ public struct DrehEintrag: Hashable, Sendable {
     public var formatFarbe: FormatFarbe?
     /// Folge-Kürzel („D13“); nil ohne Folge.
     public var folge: Plakette?
+    /// Name des Formats, ausgeschrieben („60 Days“; D12, Kennzeichnung ohne Kürzel); nil bei „Einzeln“ oder unbekanntem Format.
+    public var formatName: String? = nil
     /// Der Tag, an dem das Video steht: bei einem Video online der Tag des ersten Posts, sonst sein Termin.
     public var tag: Kalendertag
     /// Der Tag, an dem es fertig sein sollte (`Video.termin`); nil ohne Termin.
@@ -315,6 +317,15 @@ extension DrehEintrag {
         if let verzugSatz { text = verzugSatz.prefix(1).uppercased() + verzugSatz.dropFirst() }
         if let von = verschobenVon { text += " · geplant für " + KalenderText.tagMonat(von) }
         return text
+    }
+
+    /// D12 (Rückmeldung 20.12.: „Zustand als Icon statt Text“): die Angabe unter dem Titel ohne das Wort des Zeichens – das
+    /// Zeichen vorn in der Zeile zeigt den Stand schon. Bleibt: der Verzug-Satz („Seit 10 Tagen im Verzug“) und bei einem
+    /// verschobenen Video „Geplant für 7.12.“. Sonst nil. `untertext` bleibt der ganze Satz (für VoiceOver).
+    public var angabe: String? {
+        if let verzugSatz { return verzugSatz.prefix(1).uppercased() + verzugSatz.dropFirst() }
+        if let von = verschobenVon { return "Geplant für " + KalenderText.tagMonat(von) }
+        return nil
     }
 }
 
@@ -377,10 +388,10 @@ public enum DrehUebersicht {
         }
         var verschoben: Kalendertag?
         if stand == .online, let termin = video.termin, termin != tag { verschoben = termin }
-        let farbe = video.formatId.flatMap { id in formate.first { $0.id == id }?.farbe }
+        let format = video.formatId.flatMap { id in formate.first { $0.id == id } }
         return DrehEintrag(
-            video: video, stand: stand, zeichen: art, formatFarbe: farbe,
-            folge: FolgeFarbe.plakette(von: video, formate: formate, videos: videos),
+            video: video, stand: stand, zeichen: art, formatFarbe: format?.farbe,
+            folge: FolgeFarbe.plakette(von: video, formate: formate, videos: videos), formatName: format?.name,
             tag: tag, sollTag: video.termin, verzugTage: verzugTage, verzugSatz: satz, verschobenVon: verschoben)
     }
 

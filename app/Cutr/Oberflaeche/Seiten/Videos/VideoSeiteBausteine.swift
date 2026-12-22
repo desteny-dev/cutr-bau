@@ -152,10 +152,11 @@ struct VideoFaktKachel: View {
 
 /// Der Plan (geplant und im Dreh) als Liste von oben nach unten (Auftrag D9: auf einen Blick, was nacheinander kommt, wie lang es
 /// ist, wo man steht). Je Kapitel ein Kopf (Farbpunkt, Name, Zeit), darunter seine Szenen mit Nummer: vorn der Stand (Haken =
-/// gedreht, orange Ring = als Nächstes dran, grauer Ring = offen, nichts = ohne Dreh), dann Name und Dauer, darunter „von–bis“
+/// gedreht, orange Ring = als Nächstes dran, grauer Ring = offen; D12: auch ohne Dreh ein Ring), dann Name und Dauer, darunter „von–bis“
 /// und ein Strich, so lang wie die Szene im Vergleich zur längsten. Die Szene, die dran ist, trägt einen orangen Rahmen und das
-/// Wort „Als Nächstes“. D10: Vom Plan zeigt die Video-Seite nur Gliederung und Thema (kein ausgeschriebener Text); der Pfeil im
-/// Kopf sagt, dass ein Tipp auf die Karte die Plan-Seite öffnet. Namen, Zeiten, Längen, Stand und Thema kommen aus dem Kern
+/// Wort „Als Nächstes“. D12 (Rückmeldung 20.12.): Vom Plan zeigt die Video-Seite nur die Gliederung – kein Thema, keine
+/// Abschnitte, kein Text; das steht auf der Plan-Seite. Der Pfeil im Kopf sagt, dass ein Tipp auf die Karte die Plan-Seite
+/// öffnet. Namen, Zeiten, Längen und Stand kommen aus dem Kern
 /// (`VideoSeiteTimeline`); der Baustein rechnet nichts.
 struct VideoTimelineBlock: View {
     let timeline: VideoSeiteTimeline
@@ -241,20 +242,6 @@ struct VideoTimelineBlock: View {
                     Spacer(minLength: Abstand.mittel)
                     PlanDauerStrich(anteil: szene.laengenAnteil, ton: szene.farbe)
                 }
-                if let thema = szene.thema {
-                    Text(thema)
-                        .font(Schrift.nebentext.font)
-                        .foregroundStyle(Farbe.nebentext.wert)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(2)
-                }
-                if let abschnitte = szene.abschnittText {
-                    Text(abschnitte)
-                        .font(Schrift.nebentext.font)
-                        .foregroundStyle(Farbe.nebentext.wert)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(2)
-                }
             }
         }
         .padding(Abstand.mittel)
@@ -272,15 +259,13 @@ struct VideoTimelineBlock: View {
     }
 
     private func vorlesen(_ szene: VideoSeiteSzene) -> String {
-        var teile = [String(szene.nummer), szene.name, szene.dauerText, szene.zeitText, szene.stand.wort]
-        if let thema = szene.thema { teile.append(thema) }
-        if let abschnitte = szene.abschnittText { teile.append(abschnitte) }
-        return teile.joined(separator: ", ")
+        [String(szene.nummer), szene.name, szene.dauerText, szene.zeitText, szene.stand.wort].joined(separator: ", ")
     }
 }
 
 /// Das Zeichen des Stands einer Szene (Video-Seite und Plan-Seite, eine Stelle): Haken = gedreht, oranger Ring = dran,
-/// grauer Ring = offen; ohne Dreh (B-Roll) bleibt der Platz leer.
+/// grauer Ring = offen. D12 (Rückmeldung 20.12.: „Punkt 3 hat keinen Ring“): Auch ohne Dreh (B-Roll) steht ein grauer Ring,
+/// jeder Punkt der Gliederung hat sein Zeichen.
 struct SzenenStandZeichen: View {
     let stand: VideoSeiteSzenenStand
 
@@ -288,8 +273,7 @@ struct SzenenStandZeichen: View {
         switch stand {
         case .gedreht: StandPunkt(.erledigt)
         case .dran: StandPunkt(.dran)
-        case .offen: StandPunkt(.offen)
-        case .ohneDreh: Color.clear
+        case .offen, .ohneDreh: StandPunkt(.offen)
         }
     }
 }

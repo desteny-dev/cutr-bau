@@ -35,6 +35,35 @@ struct BlattInhalt<Inhalt: View>: View {
     }
 }
 
+/// Ein Blatt, fest gezeichnet (Katalog, Bilder und feste Vorgaben einer Seite: der Bilder-Test zeichnet das System-Blatt nicht).
+/// Dahinter wie beim echten Blatt: abgedunkelt und unscharf (`hinterUeberlagerung`). D12: Jedes nachgezeichnete Blatt nutzt diesen
+/// Baustein (vor_push prüft das), der Bilder-Test misst den Schleier (`testBlattDunkeltAb`).
+struct BlattVorschau<Hinter: View, Inhalt: View>: View {
+    let titel: String
+    /// Feste Höhe des Blatts; nil = es reicht bis `abstandOben` unter den oberen Rand.
+    var hoehe: CGFloat? = nil
+    var abstandOben: CGFloat = 0
+    @ViewBuilder let hinter: Hinter
+    @ViewBuilder let inhalt: Inhalt
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            hinter
+                .hinterUeberlagerung(true)
+            BlattInhalt(titel: titel, schliessen: {}) {
+                inhalt
+            }
+            .frame(height: hoehe)
+            .background(
+                Farbe.karte.wert,
+                in: UnevenRoundedRectangle(topLeadingRadius: Radius.karte, topTrailingRadius: Radius.karte, style: .continuous)
+            )
+            .padding(.top, abstandOben)
+            .ignoresSafeArea(edges: .bottom)
+        }
+    }
+}
+
 extension View {
     /// Öffnet ein Blatt von unten (halbe oder ganze Höhe, mit Griff oben).
     func blatt<Inhalt: View>(
@@ -42,7 +71,7 @@ extension View {
         titel: String,
         @ViewBuilder inhalt: @escaping () -> Inhalt
     ) -> some View {
-        hinterUeberlagerung(istOffen.wrappedValue).sheet(isPresented: istOffen) {
+        blattSchleier(istOffen.wrappedValue).sheet(isPresented: istOffen) {
             BlattInhalt(titel: titel, schliessen: { istOffen.wrappedValue = false }, inhalt: inhalt)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
@@ -56,7 +85,7 @@ extension View {
         titel: @escaping (Wert) -> String,
         @ViewBuilder inhalt: @escaping (Wert) -> Inhalt
     ) -> some View {
-        hinterUeberlagerung(wert.wrappedValue != nil).sheet(item: wert) { eintrag in
+        blattSchleier(wert.wrappedValue != nil).sheet(item: wert) { eintrag in
             BlattInhalt(
                 titel: titel(eintrag), schliessen: { wert.wrappedValue = nil },
                 inhalt: { inhalt(eintrag) })

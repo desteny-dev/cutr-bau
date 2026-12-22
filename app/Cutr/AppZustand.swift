@@ -248,6 +248,11 @@ final class AppZustand {
         FolgeFarbe.plakette(von: video, formate: formate, videos: videos)
     }
 
+    /// Name eines Formats, ausgeschrieben (D12: Kennzeichnung ohne Kürzel); nil ohne Format (Einzeln) – dann steht keine Marke.
+    func formatName(_ formatId: Kennung?) -> String? {
+        formate.first(where: { $0.id == formatId })?.name
+    }
+
     /// Farbe eines Formats; ohne Format (Einzeln) grau.
     func formatFarbe(_ formatId: Kennung?) -> FormatFarbe {
         formate.first(where: { $0.id == formatId })?.farbe ?? .grau

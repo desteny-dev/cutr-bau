@@ -10,7 +10,7 @@ struct PapierkorbSeite: View {
     var body: some View {
         let videos = zustand.videosImPapierkorb
         ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.normal) {
+            VStack(alignment: .leading, spacing: Abstand.box) {
                 if videos.isEmpty {
                     Karte {
                         KartenBlock {

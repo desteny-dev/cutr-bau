@@ -4,8 +4,9 @@ import DrehKern
 /// Der Rhythmus als Karte auf dem Dashboard (Auftrag D5, Punkt 7; seit D10 nicht mehr im Tab Dreh). Oben rechts ein Schalter:
 /// „Heute“ zeigt, wie viel von jedem Ziel schon erreicht ist („2 von 3“), „Kalender“ zeigt die Videos in Woche, Monat oder Jahr.
 /// In „Heute“ schaltet ein zweiter Schalter zwischen Woche und Monat (D10): Die Ziele rechnet der Kern auf den Zeitraum um
-/// (`RhythmusZeitraum.zeilen`); ohne Wahl gilt sein Vorschlag, der klein neben dem Schalter steht. Gibt es noch kein Ziel,
-/// zeigt die Karte gleich den Kalender. Die Karte rechnet nichts: Zeilen, Zeiträume, Felder, Texte kommen aus dem Kern.
+/// (`RhythmusZeitraum.zeilen`); ohne Wahl gilt sein Vorschlag. D12: Der Schalter Woche · Monat steht oben in derselben Zeile
+/// wie Heute · Kalender (passt es nicht, eine Zeile darunter); kein „Vorschlag“ und keine Überschrift „Diese Woche“ mehr; die
+/// Kugeln aller Reihen beginnen links in derselben Spalte. Gibt es noch kein Ziel, zeigt die Karte gleich den Kalender. Die Karte rechnet nichts: Zeilen, Zeiträume, Felder, Texte kommen aus dem Kern.
 struct RhythmusKarte: View {
     @Environment(AppZustand.self) private var zustand
     /// Die Plattform des Filters; sie gilt für die Zahlen von heute.
@@ -24,11 +25,39 @@ struct RhythmusKarte: View {
     var body: some View {
         let zeilen = zustand.taktZeilen(plattform: plattform)
         let kalender = zustand.rhythmusKalender || zeilen.isEmpty
-        return Karte("Rhythmus", rechts: AnyView(ansichtWahl(kalender: kalender)), titelGross: true) {
+        return Group {
             if kalender {
-                kalenderInhalt
+                Karte(Self.titel, rechts: AnyView(ansichtWahl(kalender: true)), titelGross: true) {
+                    kalenderInhalt
+                }
             } else {
-                heuteInhalt(zeilen)
+                Karte {
+                    heuteInhalt(zeilen)
+                }
+            }
+        }
+    }
+
+    private static let titel = "Rhythmus"
+
+    /// D12: Kopf der Ansicht „Heute“: „Rhythmus“, rechts Woche · Monat und Heute · Kalender in einer Zeile; passt das nicht
+    /// (kleines iPhone, große Schrift), steht Woche · Monat in der Zeile darunter.
+    private func heuteKopf(zeitraum: Zeitraum) -> some View {
+        ViewThatFits(in: .horizontal) {
+            KartenKopf(
+                titel: Self.titel, verweis: nil, aktion: nil, plus: nil, rund: nil,
+                rechts: AnyView(HStack(spacing: Abstand.mittel) {
+                    zeitraumWahl(zeitraum: zeitraum)
+                    ansichtWahl(kalender: false)
+                }),
+                gross: true)
+            VStack(alignment: .leading, spacing: 0) {
+                KartenKopf(
+                    titel: Self.titel, verweis: nil, aktion: nil, plus: nil, rund: nil,
+                    rechts: AnyView(ansichtWahl(kalender: false)), gross: true)
+                zeitraumWahl(zeitraum: zeitraum)
+                    .padding(.horizontal, Abstand.rand)
+                    .padding(.top, Abstand.mittel)
             }
         }
     }
@@ -41,23 +70,22 @@ struct RhythmusKarte: View {
                 SchalterPlatz("Heute", wert: false, symbol: "chart.bar.fill", kennung: Bedienkennung.rhythmus("ansicht_heute")),
                 SchalterPlatz("Kalender", wert: true, symbol: "calendar", kennung: Bedienkennung.rhythmus("ansicht_kalender")),
             ],
-            gewaehlt: Binding(get: { kalender }, set: { zustand.waehle(rhythmusKalender: $0) })
+            gewaehlt: Binding(get: { kalender }, set: { neu in Bewegung.mit(.wechsel) { zustand.waehle(rhythmusKalender: neu) } })
         )
         .frame(width: Mass.ansichtWahlBreite)
     }
 
     // MARK: - Heute
 
-    /// Woche oder Monat (D10): Schalter, daneben klein der Vorschlag; darunter die Zeilen im Zeitraum und was noch fehlt.
+    /// Woche oder Monat (D10): oben der Kopf mit den Schaltern (D12), darunter die Zeilen im Zeitraum und was noch fehlt.
     @ViewBuilder
     private func heuteInhalt(_ zeilen: [TaktZeile]) -> some View {
-        let vorschlag = RhythmusZeitraum.vorschlag(zeilen: zeilen)
-        let zeitraum = zustand.rhythmusTaktWahl ?? vorschlag
+        let zeitraum = zustand.rhythmusTaktWahl ?? RhythmusZeitraum.vorschlag(zeilen: zeilen)
         let imZeitraum = zustand.rhythmusTaktZeilen(plattform: plattform, zeitraum: zeitraum)
-        // Ein Teil der Karte (ohne Trennlinien): Schalter, Zeilen und Rest gehören zusammen.
+        // Ein Teil der Karte (ohne Trennlinien): Kopf, Zeilen und Rest gehören zusammen.
         VStack(alignment: .leading, spacing: 0) {
-            zeitraumWahl(zeitraum: zeitraum, vorschlag: vorschlag)
-            RhythmusAbschnitt(titel: RhythmusZeitraum.titel(zeitraum, heute: zustand.heute), zeilen: imZeitraum)
+            heuteKopf(zeitraum: zeitraum)
+            RhythmusAbschnitt(zeilen: imZeitraum)
             if let rest = RhythmusZeitraum.rest(zeilen: imZeitraum, zeitraum: zeitraum, heute: zustand.heute) {
                 Nebentext(rest)
                     .padding(.horizontal, Abstand.rand)
@@ -66,26 +94,16 @@ struct RhythmusKarte: View {
         }
     }
 
-    /// Der Schalter Woche · Monat, daneben klein der Vorschlag des Kerns.
-    private func zeitraumWahl(zeitraum: Zeitraum, vorschlag: Zeitraum) -> some View {
-        HStack(spacing: Abstand.normal) {
-            Schalter(
-                plaetze: Zeitraum.allCases.map { art in
-                    SchalterPlatz(
-                        RhythmusZeitraum.wort(art), wert: art, kennung: Bedienkennung.rhythmusZeitraum(art.rawValue))
-                },
-                gewaehlt: Binding(get: { zeitraum }, set: { zustand.waehle(rhythmusTakt: $0) })
-            )
-            .frame(width: Mass.rhythmusTaktWahlBreite)
-            Text("Vorschlag: " + RhythmusZeitraum.wort(vorschlag))
-                .font(Schrift.beschriftung.font)
-                .foregroundStyle(Farbe.nebentext.wert)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, Abstand.rand)
-        .padding(.top, Abstand.mittel)
+    /// Der Schalter Woche · Monat.
+    private func zeitraumWahl(zeitraum: Zeitraum) -> some View {
+        Schalter(
+            plaetze: Zeitraum.allCases.map { art in
+                SchalterPlatz(
+                    RhythmusZeitraum.wort(art), wert: art, kennung: Bedienkennung.rhythmusZeitraum(art.rawValue))
+            },
+            gewaehlt: Binding(get: { zeitraum }, set: { neu in Bewegung.mit(.wechsel) { zustand.waehle(rhythmusTakt: neu) } })
+        )
+        .frame(width: Mass.rhythmusTaktWahlBreite)
     }
 
     // MARK: - Kalender
@@ -157,7 +175,7 @@ struct RhythmusKarte: View {
         case .monat:
             MonatsKalender(
                 monat: DrehUebersicht.monat(mit: anker, eintraege: zustand.drehEintraege, heute: zustand.heute),
-                gewaehlt: gewaehlt, waehle: { tag = $0 })
+                gewaehlt: gewaehlt, waehle: { neu in Bewegung.mit(.wechsel) { tag = neu } })
         case .jahr:
             EmptyView()
         }
@@ -172,8 +190,10 @@ struct RhythmusKarte: View {
 
     /// Ein Tipp auf einen Tag der Woche (auch der Sprung zum Soll-Tag eines Videos im Verzug) wählt ihn und zeigt seine Woche.
     private func springe(_ ziel: Kalendertag) {
-        tag = ziel
-        bezug = ziel
+        Bewegung.mit(.wechsel) {
+            tag = ziel
+            bezug = ziel
+        }
     }
 
     /// Ein Monat in der Jahres-Liste; Antippen öffnet ihn im Kalender.
@@ -194,27 +214,23 @@ struct RhythmusKarte: View {
     }
 }
 
-/// Ein Abschnitt der Ansicht „Heute“: kleine Überschrift („Diese Woche · KW 50“), darunter eine Reihe je Ziel.
+/// Die Reihen der Ansicht „Heute“: eine Reihe je Ziel. D12: ohne Überschrift; die Kugeln aller Reihen stehen in einer Spalte
+/// so breit wie die längste Reihe (`RhythmusZeitraum.kugelSpalten`) und beginnen links.
 struct RhythmusAbschnitt: View {
     @Environment(AppZustand.self) private var zustand
-    let titel: String
     let zeilen: [TaktZeile]
 
     var body: some View {
+        let spalten = RhythmusZeitraum.kugelSpalten(zeilen: zeilen)
         VStack(alignment: .leading, spacing: 0) {
-            Text(titel)
-                .font(Schrift.beschriftung.font)
-                .foregroundStyle(Farbe.nebentext.wert)
-                .padding(.horizontal, Abstand.rand)
-                .padding(.top, Abstand.normal)
             ForEach(zeilen, id: \.self) { zeile in
-                TaktReihe(zeile: zeile, farbe: zustand.formatFarbe(zeile.formatId), mitKugeln: true)
+                TaktReihe(zeile: zeile, farbe: zustand.formatFarbe(zeile.formatId), mitKugeln: true, kugelSpalten: spalten)
             }
         }
     }
 }
 
 extension Mass {
-    /// Breite des Schalters Woche · Monat im Rhythmus „Heute“ (D10).
-    static let rhythmusTaktWahlBreite: CGFloat = 168
+    /// Breite des Schalters Woche · Monat im Rhythmus „Heute“ (D10; D12 schmaler, damit er neben Heute · Kalender passt).
+    static let rhythmusTaktWahlBreite: CGFloat = 152
 }

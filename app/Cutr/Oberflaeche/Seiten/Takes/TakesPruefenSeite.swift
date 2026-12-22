@@ -42,7 +42,7 @@ struct PruefenAnsicht: View {
     var body: some View {
         TakeRueckgaengig(lage: lage, jetzt: jetzt, tippen: tippen) { tippe in
             ScrollView {
-                VStack(alignment: .leading, spacing: Abstand.normal) {
+                VStack(alignment: .leading, spacing: Abstand.box) {
                     if let liste = lage.pruefListe(knoten: knotenId) {
                         unklar(liste, tippe)
                         sonstGesagt(liste, tippe)
@@ -54,7 +54,6 @@ struct PruefenAnsicht: View {
                 .padding(.top, Abstand.mittel)
                 .padding(.bottom, Mass.platzUnten)
             }
-            .weicheKanten(.bottom)
             .background(Farbe.hintergrund.wert)
         }
     }

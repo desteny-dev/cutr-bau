@@ -20,6 +20,54 @@ struct SymbolWert: View {
     }
 }
 
+/// Werte nebeneinander in gleich breiten Spalten, jeder Wert links in seiner Spalte (D12, Rückmeldung 20.12.: „Geräte: Werte
+/// übersichtlicher ausrichten, nicht verstreut“). Weil jede Zeile dieselbe Breite hat, stehen Verbindung, Akku und Speicher
+/// aller Geräte genau untereinander. Passt ein Wert nicht in seine Spalte (kleines iPhone, große Schrift), stehen die Werte
+/// untereinander, links bündig.
+struct WerteSpalten: Layout {
+    var abstand: CGFloat = Abstand.normal
+    var zeilenAbstand: CGFloat = Abstand.klein
+
+    private func spaltenBreite(_ breite: CGFloat, anzahl: Int) -> CGFloat {
+        guard anzahl > 0 else { return 0 }
+        return (breite - abstand * CGFloat(anzahl - 1)) / CGFloat(anzahl)
+    }
+
+    private func nebeneinander(_ subviews: Subviews, breite: CGFloat) -> Bool {
+        let spalte = spaltenBreite(breite, anzahl: subviews.count)
+        return subviews.allSatisfy { $0.sizeThatFits(.unspecified).width <= spalte }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let groessen = subviews.map { $0.sizeThatFits(.unspecified) }
+        let breite = proposal.width ?? (groessen.map(\.width).max() ?? 0) * CGFloat(subviews.count)
+        if nebeneinander(subviews, breite: breite) {
+            return CGSize(width: breite, height: groessen.map(\.height).max() ?? 0)
+        }
+        let hoehe = groessen.reduce(CGFloat(0)) { $0 + $1.height } + zeilenAbstand * CGFloat(max(groessen.count - 1, 0))
+        return CGSize(width: breite, height: hoehe)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        if nebeneinander(subviews, breite: bounds.width) {
+            let spalte = spaltenBreite(bounds.width, anzahl: subviews.count)
+            for (stelle, kind) in subviews.enumerated() {
+                let links = bounds.minX + CGFloat(stelle) * (spalte + abstand)
+                kind.place(at: CGPoint(x: links, y: bounds.minY), anchor: .topLeading,
+                           proposal: ProposedViewSize(width: spalte, height: nil))
+            }
+            return
+        }
+        var oben = bounds.minY
+        for kind in subviews {
+            let groesse = kind.sizeThatFits(.unspecified)
+            kind.place(at: CGPoint(x: bounds.minX, y: oben), anchor: .topLeading,
+                       proposal: ProposedViewSize(width: bounds.width, height: nil))
+            oben += groesse.height + zeilenAbstand
+        }
+    }
+}
+
 /// Warn-Zeile: eine Zeile „was · warum · wie viel“. Das Zeichen ist orange, der Text bleibt in der Text-Farbe
 /// (Orange als Schrift erreicht auf Weiß nur 2,2 : 1).
 struct WarnZeile: View {
@@ -61,6 +109,26 @@ struct FolgePlakette: View {
     }
 }
 
+/// Das Format ausgeschrieben („60 Days“), in der Farbe des Formats auf seiner ruhigen Fläche – wie die Folge-Plakette, aber
+/// ohne Kürzel (D12, Rückmeldung 20.12.: „Kürzel-Salat“; VORGABE v12 §1). Steht in Zeilen unter dem Titel; das
+/// Kürzel („D13“) bleibt nur auf Vorschaubildern im Raster und in Dateinamen. Gleiche Farben wie `FolgePlakette`, darum gleicher
+/// Kontrast.
+struct FormatMarke: View {
+    let name: String
+    var farbe: FormatFarbe = .grau
+
+    var body: some View {
+        Text(name)
+            .font(Schrift.plakette.font)
+            .foregroundStyle(farbe.wert)
+            .lineLimit(1)
+            .padding(.horizontal, Mass.plaketteRandWaagrecht)
+            .padding(.vertical, Mass.plaketteRandSenkrecht)
+            .background(farbe.flaeche, in: RoundedRectangle(cornerRadius: Radius.plakette, style: .continuous))
+            .accessibilityLabel("Format \(name)")
+    }
+}
+
 /// Takt-Balken: ein Stück je Ziel, erledigte Stücke in der Format-Farbe, offene in der ruhigen Füllung.
 /// Zahlen kommen aus dem Kern (`TaktZeile`).
 struct TaktBalken: View {
@@ -97,6 +165,8 @@ struct TaktReihe: View {
     /// Mit Kugeln (D9, Rhythmus): statt „2 / 3“ und Balken eine Reihe Kugeln, erledigt gefüllt, offen leer (`TaktZeile.kugeln`).
     /// Hat der Kern keine Kugeln (Ziel 0 oder zu groß), bleibt es bei Zahl und Balken.
     var mitKugeln: Bool = false
+    /// D12: So viele Plätze hat die Spalte der Kugeln (alle Reihen einer Karte gleich, aus dem Kern); 0 = so breit wie die Reihe.
+    var kugelSpalten: Int = 0
 
     var body: some View {
         Group {
@@ -125,18 +195,28 @@ struct TaktReihe: View {
         }
     }
 
-    /// Name links, Kugeln rechts; passt es nicht in eine Zeile, stehen die Kugeln unter dem Namen.
+    /// Name links, Kugeln rechts in der Spalte (D12: links bündig, die gefüllten zuerst); passt es nicht in eine Zeile, stehen die
+    /// Kugeln unter dem Namen.
     private func kugelReihe(_ kugeln: [Bool]) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: Abstand.mittel) {
                 titel
                 Spacer(minLength: Abstand.mittel)
-                TaktKugeln(kugeln: kugeln, mehr: zeile.mehrAlsZiel, farbe: farbe)
+                kugelSpalte(kugeln)
             }
             VStack(alignment: .leading, spacing: Abstand.normal) {
                 HStack(alignment: .center, spacing: Abstand.mittel) { titel }
                 TaktKugeln(kugeln: kugeln, mehr: zeile.mehrAlsZiel, farbe: farbe)
             }
+        }
+    }
+
+    /// Die Kugeln links in einer Spalte so breit wie `kugelSpalten` Kugeln: Darunter liegen unsichtbar so viele Plätze.
+    private func kugelSpalte(_ kugeln: [Bool]) -> some View {
+        ZStack(alignment: .leading) {
+            TaktKugeln(kugeln: Array(repeating: false, count: kugelSpalten), mehr: 0, farbe: farbe)
+                .hidden()
+            TaktKugeln(kugeln: kugeln, mehr: zeile.mehrAlsZiel, farbe: farbe)
         }
     }
 

@@ -39,12 +39,13 @@ enum TabOrt: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Weicher Rand (Version 3, D10 ohne Material): Oben und unten blendet der Inhalt in den Hintergrund aus, nie heller (Material hellte
-/// im Dunkeln auf). Unten bleibt der Auslauf leicht: Der Inhalt läuft sichtbar unter der Tab-Leiste weiter, die Glas-Kapsel macht
-/// ihn dort unscharf (D10: durchscheinende Leiste). Oben deckt er stärker, damit neben Kanal-Pille und Konto keine halben Wörter
-/// stehen. Die Unschärfe beim Rollen gibt der weiche Rand des Systems dazu (`scrollEdgeEffectStyle(.soft)` in `TabStapel`).
-/// Reicht bis zum Rand des Bildschirms, nimmt keine Tipps an. Liegt hinter dem Kopf bzw. der Leiste und ragt `Mass.randAuslauf`
-/// über deren Fläche hinaus.
+/// Weicher Rand (Version 4, D12): Hinter dem Kopf und hinter der Tab-Leiste deckt der Hintergrund ganz; davor läuft der Inhalt
+/// auf genau `Mass.randAuslauf` (= `Abstand.box`, der Abstand zwischen Boxen) in den Hintergrund aus. So ist das Ausblenden auf der
+/// Höhe von Kopf und Leiste schon fertig (Rückmeldung 20.12.: bis D11 deckte er unten nur zu 70 %, und man sah Text halb unter der
+/// Leiste). Eine Box, die mit `Abstand.box` Luft über der Leiste steht, bleibt ganz klar; nur Inhalt, der darunter rollt, blendet aus.
+/// Nie heller (kein Material). Die Unschärfe beim Rollen gibt der weiche Rand des Systems dazu (`scrollEdgeEffectStyle(.soft)`).
+/// Reicht bis zum Rand des Bildschirms, nimmt keine Tipps an. Die eine Stelle für alle festen Leisten oben und unten
+/// (Kopf, Tab-Leiste, Knopf-Leisten der Seiten): sie rufen `.weicherRand(...)` auf.
 struct WeicherRand: View {
     enum Seite {
         case oben
@@ -53,46 +54,32 @@ struct WeicherRand: View {
 
     let seite: Seite
 
-    private var stufen: [Gradient.Stop] {
-        let grund = Farbe.hintergrund.wert
-        switch seite {
-        case .oben:
-            return [
-                Gradient.Stop(color: grund.opacity(0), location: 0),
-                Gradient.Stop(color: grund.opacity(0.75), location: 0.6),
-                Gradient.Stop(color: grund.opacity(0.95), location: 1),
-            ]
-        case .unten:
-            return [
-                Gradient.Stop(color: grund.opacity(0), location: 0),
-                Gradient.Stop(color: grund.opacity(Mass.randUntenMitte), location: 0.6),
-                Gradient.Stop(color: grund.opacity(Mass.randUntenRand), location: 1),
-            ]
-        }
-    }
-
     var body: some View {
-        LinearGradient(
-            stops: stufen,
-            startPoint: seite == .oben ? .bottom : .top,
-            endPoint: seite == .oben ? .top : .bottom
-        )
+        VStack(spacing: 0) {
+            if seite == .unten { auslauf }
+            Farbe.hintergrund.wert
+            if seite == .oben { auslauf }
+        }
         .padding(seite == .oben ? .bottom : .top, -Mass.randAuslauf)
         .ignoresSafeArea(edges: seite == .oben ? .top : .bottom)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
-}
 
-extension Mass {
-    /// Unterer Rand (D10): so stark deckt der Hintergrund in der Mitte des Auslaufs und ganz am Rand. Leicht, damit der Inhalt
-    /// unter der Tab-Leiste zu sehen bleibt.
-    static let randUntenMitte: Double = 0.3
-    static let randUntenRand: Double = 0.7
+    /// Der Übergang vor der Leiste: an der Leiste deckend, zum Inhalt hin durchsichtig.
+    private var auslauf: some View {
+        let grund = Farbe.hintergrund.wert
+        return LinearGradient(
+            colors: [grund.opacity(0), grund],
+            startPoint: seite == .oben ? .bottom : .top,
+            endPoint: seite == .oben ? .top : .bottom
+        )
+        .frame(height: Mass.randAuslauf)
+    }
 }
 
 extension View {
-    /// Für Glas-Leisten am unteren Rand (`LeisteUnten`, `AktionsLeiste`): legt den weichen Rand dahinter. Seiten rufen das nicht auf.
+    /// Für feste Leisten am Rand (Tab-Leiste, Knopf-Leisten unten, Kopf): legt den weichen Rand dahinter.
     func weicherRand(_ seite: WeicherRand.Seite) -> some View {
         background(alignment: seite == .oben ? .top : .bottom) {
             WeicherRand(seite: seite)

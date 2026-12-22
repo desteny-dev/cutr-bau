@@ -47,6 +47,12 @@ public enum RhythmusZeitraum {
         RhythmusAnsicht.passend(zeilen: zeilen) == .woche ? .woche : .monat
     }
 
+    /// D12: So viele Plätze hat die Spalte der Kugeln im Rhythmus „Heute“: so viele wie die längste Reihe. Alle Reihen beginnen
+    /// links in derselben Spalte, die gefüllten Kugeln zuerst. 0, wenn keine Zeile Kugeln hat.
+    public static func kugelSpalten(zeilen: [TaktZeile]) -> Int {
+        zeilen.compactMap { $0.kugeln?.count }.max() ?? 0
+    }
+
     /// Die Wörter auf dem Umschalter.
     public static func wort(_ zeitraum: Zeitraum) -> String {
         switch zeitraum {

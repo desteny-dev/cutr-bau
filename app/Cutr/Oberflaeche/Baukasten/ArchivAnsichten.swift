@@ -17,8 +17,11 @@ private struct ArchivBild: View {
     /// Die Fläche der Kachel (16 : 9); das Bild steht darin in seinem eigenen Seitenverhältnis.
     private static let flaeche: CGFloat = 16.0 / 9.0
 
+    /// D12: parallel zur Kachel (Einzug `Abstand.normal`), damit die Kachel oben und unten gleich rund wirkt.
+    static let radius = Radius.innen(einzug: Abstand.normal)
+
     private var form: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Radius.kachelBild, style: .continuous)
+        RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
     }
 
     var body: some View {
@@ -35,7 +38,7 @@ private struct ArchivBild: View {
                                     style: StrokeStyle(lineWidth: Mass.gestrichelt, dash: [Mass.strich, Mass.strichLuecke]))
                             }
                     } else {
-                        TitelBild(farbe: farbe, bildformat: eintrag.bildformat, radius: Radius.kachelBild)
+                        TitelBild(farbe: farbe, bildformat: eintrag.bildformat, radius: Self.radius)
                     }
                     if let stand = eintrag.bildStand {
                         StandZeichen(stand: stand)
@@ -55,7 +58,8 @@ private func archivBeschreibung(_ eintrag: ArchivEintrag) -> String {
     [eintrag.titel, eintrag.angabenText, eintrag.bildStand?.wort ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
 }
 
-/// Kachel eines Eintrags (Raster, zwei Spalten): oben das Bild, darunter Titel, Dauer · Datum und der Stand als Wort.
+/// Kachel eines Eintrags (Raster, zwei Spalten): oben das Bild, darunter Titel und Dauer · Datum. D12: kein Stand-Wort mehr –
+/// den Stand zeigt das Bild (gestrichelt, Schere, unscharf …), VoiceOver liest ihn vor (`archivBeschreibung`).
 struct ArchivKachelAnsicht: View {
     let eintrag: ArchivEintrag
     let symbol: String
@@ -92,9 +96,6 @@ struct ArchivKachelAnsicht: View {
                         if eintrag.zeigtBildformat { BildformatZeichen(bildformat: eintrag.bildformat) }
                         Nebentext(eintrag.angabenText)
                     }
-                }
-                if let stand = eintrag.bildStand {
-                    Nebentext(stand.wort)
                 }
             }
             .padding(.horizontal, Abstand.klein)
@@ -133,10 +134,10 @@ struct ArchivZeileAnsicht: View {
             eintrag.titel,
             vorne: { vorne },
             unten: {
-                let angaben = [eintrag.angabenText, eintrag.bildStand?.wort ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+                // D12: ohne Stand-Wort, den Stand zeigt die Füllung vorn.
                 HStack(spacing: Abstand.mittel) {
                     if eintrag.zeigtBildformat { BildformatZeichen(bildformat: eintrag.bildformat) }
-                    if !angaben.isEmpty { Nebentext(angaben) }
+                    if !eintrag.angabenText.isEmpty { Nebentext(eintrag.angabenText) }
                 }
             },
             hinten: {
@@ -260,7 +261,8 @@ struct Suchleiste: View {
                 .accessibilityLabel(platzhalter)
                 .accessibilityIdentifier(Bedienkennung.archivSuche)
             if !text.isEmpty {
-                Taste(haptik: .leicht, aktion: { text = "" }) {
+                // D12: Leeren blendet die Treffer weich aus und die Ordner ein (statt zu springen).
+                Taste(haptik: .leicht, aktion: { Bewegung.mit(.wechsel) { text = "" } }) {
                     Image(systemName: "xmark.circle.fill")
                         .font(Schrift.knopf.font)
                         .foregroundStyle(Farbe.nebentext.wert)
@@ -283,6 +285,33 @@ struct Suchleiste: View {
         // Die ganze Kapsel nimmt den Tipp an, nicht nur der Text.
         .contentShape(form)
         .onTapGesture { fokus = true }
+    }
+}
+
+/// Knopf neben der Suchleiste (D12, Rückmeldung 20.12.: „Raster-Knopf so hoch wie die Suchleiste“): ein Kreis so hoch wie die
+/// Suchleiste (44) und genauso gefasst (deckende Karte, Haarlinie), darin ein Symbol.
+struct SucheNebenKnopf: View {
+    let symbol: String
+    let vorlesen: String
+    let kennung: String
+    let aktion: () -> Void
+
+    var body: some View {
+        Taste(haptik: .leicht, aktion: aktion) {
+            Image(systemName: symbol)
+                .font(Schrift.knopf.font)
+                .foregroundStyle(Farbe.text.wert)
+                .frame(width: Mass.tippMin, height: Mass.tippMin)
+                .background(Farbe.karte.wert, in: Circle())
+                .overlay {
+                    Circle()
+                        .strokeBorder(Farbe.kartenKante.wert, lineWidth: Mass.haarlinie)
+                        .allowsHitTesting(false)
+                }
+                .contentShape(Circle())
+        }
+        .accessibilityLabel(vorlesen)
+        .accessibilityIdentifier(kennung)
     }
 }
 

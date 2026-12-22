@@ -207,7 +207,7 @@ enum SeitenKatalog {
     @MainActor
     private static var videos: [KatalogEintrag] {
         [
-            eintrag("geruest_videos", seite: "Archiv", zustand: "Videos: Suchleiste oben, Art-Wahl, Ordner-Raster der Formate (keine Sicht zum Umschalten)", modus: .dunkel) {
+            eintrag("geruest_videos", seite: "Archiv", zustand: "Videos (D12): Suchleiste mit Knopf Liste · Kacheln (beide 44 hoch) und Art-Wahl stehen oben fest, nur die Ordner darunter rollen; Ordner-Raster der Formate", modus: .dunkel) {
                 Geruest(ort: .videos, videos: ArchivStart())
             },
             eintrag("geruest_videos_hell", seite: "Archiv", zustand: "Archiv, Ordner, hell", modus: .hell) {
@@ -251,7 +251,7 @@ enum SeitenKatalog {
     @MainActor
     private static var dreh: [KatalogEintrag] {
         [
-            eintrag("dreh", seite: "Dreh", zustand: "normal (D10): feste Fläche ohne Rollen – oben ‹ KW › symmetrisch und die Ringe dieser Woche (groß „2“, klein „von 3“), Kalender mit ⓘ und Woche · Monat, darin der geöffnete Tag mit so vielen Zeilen, wie Platz haben; unten fest Neues Video · Geräte (kein Probe-Knopf mehr, E09); sieben Formate", modus: .dunkel) {
+            eintrag("dreh", seite: "Dreh", zustand: "normal (D12): feste Fläche ohne Rollen – oben ‹ KW › symmetrisch und die Ringe dieser Woche (groß „2“, klein „von 3“ im Ring, Name fett 17), Kalender mit ⓘ und Woche · Monat, darunter der geöffnete Tag als eigene Karte (ohne ＋) mit so vielen Zeilen, wie Platz haben; unten fest Probe (Symbol) · Neues Video · Geräte (Symbol); sieben Formate", modus: .dunkel) {
                 Geruest(ort: .dreh).environment(siebenFormate())
             },
             eintrag("dreh_hell", seite: "Dreh", zustand: "normal, hell", modus: .hell) {
@@ -338,7 +338,7 @@ enum SeitenKatalog {
             eintrag("baukasten_plattformen_hell", seite: "Baukasten", zustand: "Plattform-Zeichen, Filter, Vergleich, Format-Kacheln", modus: .hell) {
                 BaukastenPlattformen()
             },
-            eintrag("baukasten_plattform_zeichen", seite: "Baukasten", zustand: "D10: YT, IG, TT, PI groß nebeneinander und in normaler Größe; gleiche Strichstärke, gleich schwer, keine Logos", modus: .dunkel) {
+            eintrag("baukasten_plattform_zeichen", seite: "Baukasten", zustand: "D12: YT, IG, TT, PI groß, normal und klein nebeneinander; TT und PI als echte Glyphen (Simple Icons), gleich groß und kräftig", modus: .dunkel) {
                 BaukastenPlattformZeichen()
             },
         ]

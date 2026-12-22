@@ -355,17 +355,10 @@ private extension Schrift {
 /// Muster 5: ein Blatt über dem Gerüst. Ein echtes Blatt lässt sich nicht abbilden, darum hier nachgezeichnet.
 struct BaukastenBlatt: View {
     var body: some View {
-        ZStack(alignment: .bottom) {
+        BlattVorschau(titel: "Neues Video", hoehe: Mass.blattMuster) {
             Geruest()
-            BlattInhalt(titel: "Neues Video", schliessen: {}) {
-                Eingang("Neues Video", kennung: Bedienkennung.musterEingang) {}
-            }
-            .frame(height: Mass.blattMuster)
-            .background(
-                Farbe.karte.wert,
-                in: UnevenRoundedRectangle(topLeadingRadius: Radius.karte, topTrailingRadius: Radius.karte, style: .continuous)
-            )
-            .ignoresSafeArea(edges: .bottom)
+        } inhalt: {
+            Eingang("Neues Video", kennung: Bedienkennung.musterEingang) {}
         }
     }
 }
@@ -456,9 +449,9 @@ struct BaukastenPlattformen: View {
     }
 }
 
-/// Bild-Test der Plattform-Zeichen (Auftrag D10): YouTube, Instagram, TikTok und Pinterest groß nebeneinander, darunter dieselben
-/// in normaler Größe. Alle vier haben dieselbe Strichstärke (`Mass.plattformStrich`) und wirken gleich schwer; erkennbar, aber
-/// keine Logos.
+/// Bild-Test der Plattform-Zeichen (Auftrag D10, D12): YouTube, Instagram, TikTok und Pinterest groß nebeneinander, darunter
+/// dieselben in normaler und in kleiner Größe. TikTok und Pinterest sind seit D12 die echten Glyphen (Simple Icons) und müssen so
+/// groß und kräftig wirken wie YouTube und Instagram.
 struct BaukastenPlattformZeichen: View {
     private let arten: [PlattformArt] = [.youtube, .instagram, .tiktok, .pinterest]
 
@@ -478,6 +471,8 @@ struct BaukastenPlattformZeichen: View {
                         .accessibilityLabel(art.name)
                 }
             }
+            PlattformReihe(arten: arten)
+                .frame(maxWidth: .infinity)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Abstand.seite)

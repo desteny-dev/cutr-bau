@@ -46,6 +46,28 @@ struct Knopf: View {
     }
 }
 
+/// Symbol-Knopf (D12): ein Kreis so hoch wie ein Knopf (50) in der ruhigen Füllung, darin nur ein Symbol. Er steht neben
+/// einem Knopf (Tab Dreh: Probe und Geräte links und rechts von „Neues Video“); das Wort liest VoiceOver vor.
+struct SymbolKnopf: View {
+    let symbol: String
+    let vorlesen: String
+    let kennung: String
+    let aktion: () -> Void
+
+    var body: some View {
+        Taste(haptik: .leicht, aktion: aktion) {
+            Image(systemName: symbol)
+                .font(Schrift.knopf.font)
+                .foregroundStyle(Farbe.text.wert)
+                .frame(width: Mass.knopfHoehe, height: Mass.knopfHoehe)
+                .background(Farbe.fuellung.wert, in: Circle())
+                .contentShape(Circle())
+        }
+        .accessibilityLabel(vorlesen)
+        .accessibilityIdentifier(kennung)
+    }
+}
+
 /// Aktions-Leiste: schwebende Glas-Kapsel unten mit höchstens drei Knöpfen (z. B. im Dreh).
 /// Die Seite hängt sie mit `safeAreaInset(edge: .bottom)` an ihre Liste; der Inhalt läuft darunter weich aus wie unter der Leiste unten.
 struct AktionsLeiste<Inhalt: View>: View {
@@ -58,8 +80,25 @@ struct AktionsLeiste<Inhalt: View>: View {
         .padding(Abstand.mittel)
         .glassEffect(.regular, in: .capsule)
         .padding(.horizontal, Abstand.seite)
-        .padding(.bottom, Abstand.klein)
+        .padding(.bottom, Abstand.box)
         .weicherRand(.unten)
+    }
+}
+
+/// Fuß-Leiste (D12): feste Knöpfe unten auf einer Seite. Sie stehen `Abstand.box` über der Tab-Leiste (bzw. dem Rand),
+/// dahinter liegt der weiche Rand: Inhalt, der darunter rollt, blendet vor den Knöpfen aus. Die Seite hängt sie mit
+/// `safeAreaInset(edge: .bottom, spacing: 0)` an und lässt unter ihrem Inhalt `Mass.platzUnten` frei.
+struct FussLeiste<Inhalt: View>: View {
+    /// Zusätzlicher Platz darunter (z. B. für die Tastatur in den Bildern der Anmeldung).
+    var zusatzUnten: CGFloat = 0
+    @ViewBuilder let inhalt: Inhalt
+
+    var body: some View {
+        inhalt
+            .padding(.horizontal, Abstand.seite)
+            .padding(.bottom, Abstand.box + zusatzUnten)
+            .frame(maxWidth: .infinity)
+            .weicherRand(.unten)
     }
 }
 

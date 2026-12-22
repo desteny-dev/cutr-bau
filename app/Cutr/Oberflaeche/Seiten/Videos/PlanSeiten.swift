@@ -23,7 +23,7 @@ struct PlanSeiteAnsicht: View {
     var body: some View {
         let seite = zustand.video(kennung: videoId).flatMap { zustand.planSeite(von: $0) }
         ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.normal) {
+            VStack(alignment: .leading, spacing: Abstand.box) {
                 if let seite {
                     kopf(seite)
                     ForEach(seite.kapitel, id: \.id) { kapitel in
@@ -42,7 +42,6 @@ struct PlanSeiteAnsicht: View {
             .padding(.top, Abstand.mittel)
             .padding(.bottom, Mass.platzUnten)
         }
-        .weicheKanten(.bottom)
         .background(Farbe.hintergrund.wert)
         .navigationTitle("Plan")
         .navigationBarTitleDisplayMode(.inline)
@@ -281,7 +280,7 @@ struct PlanErstellenSeite: View {
         let auftrag = festerAuftrag ?? (festerStand == nil ? zustand.planAuftrag(videoId: videoId) : nil)
         let seite = PlanErstellen.bauen(stand: stand, modus: modus, auftrag: auftrag)
         ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.normal) {
+            VStack(alignment: .leading, spacing: Abstand.box) {
                 kopf(seite)
                 if let antwort = seite.antwort {
                     claudeAntwort(antwort)
@@ -322,7 +321,6 @@ struct PlanErstellenSeite: View {
             .padding(.top, Abstand.mittel)
             .padding(.bottom, Mass.platzUnten)
         }
-        .weicheKanten(.bottom)
         .background(Farbe.hintergrund.wert)
         .navigationTitle("Plan erstellen")
         .navigationBarTitleDisplayMode(.inline)
@@ -381,7 +379,7 @@ struct PlanErstellenSeite: View {
                         SchalterPlatz<DrehTextModus>(
                             PlanErstellen.modusWort(art), wert: art,
                             kennung: Bedienkennung.planErstellen("modus_" + art.rawValue))
-                    }, gewaehlt: Binding(get: { modus }, set: { modusWahl = $0 }))
+                    }, gewaehlt: Binding(get: { modus }, set: { neu in Bewegung.mit(.wechsel) { modusWahl = neu } }))
                 } else {
                     Text(PlanErstellen.modusWort(modus))
                         .font(Schrift.zeilenTitel.font)
