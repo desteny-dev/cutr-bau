@@ -15,15 +15,37 @@ public enum FormatFarbe: String, Codable, Hashable, Sendable, CaseIterable {
 public struct Vorlage: Codable, Hashable, Sendable {
     public var bildformat: Bildformat
     public var zielLaengeMs: Int
+    /// Format 3 (PF1): Linse und Auflösung, mit denen Videos dieses Formats gedreht werden; nil = Vorgabe des Geräts.
+    public var kamera: KameraAuswahl?
+    /// Felder, die dieser Kern nicht kennt (PF1): bleiben beim Speichern unverändert erhalten.
+    public var unbekannteFelder: [String: JSONWert] = [:]
 
-    public init(bildformat: Bildformat, zielLaengeMs: Int) {
+    public init(bildformat: Bildformat, zielLaengeMs: Int, kamera: KameraAuswahl? = nil) {
         self.bildformat = bildformat
         self.zielLaengeMs = zielLaengeMs
+        self.kamera = kamera
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case bildformat
         case zielLaengeMs = "ziel_laenge_ms"
+        case kamera
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: FeldSchluessel.self)
+        bildformat = try c.lesen(CodingKeys.bildformat)
+        zielLaengeMs = try c.lesen(CodingKeys.zielLaengeMs)
+        kamera = try c.lesenOptional(CodingKeys.kamera)
+        unbekannteFelder = try c.unbekannte(ausser: CodingKeys.namen)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: FeldSchluessel.self)
+        try c.schreiben(bildformat, CodingKeys.bildformat)
+        try c.schreiben(zielLaengeMs, CodingKeys.zielLaengeMs)
+        try c.schreibenOptional(kamera, CodingKeys.kamera)
+        try c.schreibenUnbekannte(unbekannteFelder, ausser: CodingKeys.namen)
     }
 }
 
@@ -41,6 +63,8 @@ public struct Format: Codable, Hashable, Sendable {
     public var kuerzel: String
     public var taktZiel: TaktZiel
     public var vorlage: Vorlage
+    /// Felder, die dieser Kern nicht kennt (PF1): bleiben beim Speichern unverändert erhalten.
+    public var unbekannteFelder: [String: JSONWert] = [:]
 
     public init(
         id: Kennung = Kennung(),
@@ -73,7 +97,7 @@ public struct Format: Codable, Hashable, Sendable {
             && zeichen.allSatisfy { $0 >= UInt8(ascii: "A") && $0 <= UInt8(ascii: "Z") }
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id
         case schemaVersion = "schema_version"
         case version
@@ -84,5 +108,35 @@ public struct Format: Codable, Hashable, Sendable {
         case kuerzel
         case taktZiel = "takt_ziel"
         case vorlage
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: FeldSchluessel.self)
+        id = try c.lesen(CodingKeys.id)
+        schemaVersion = try c.lesen(CodingKeys.schemaVersion)
+        version = try c.lesen(CodingKeys.version)
+        geloeschtAm = try c.lesenOptional(CodingKeys.geloeschtAm)
+        kanalId = try c.lesen(CodingKeys.kanalId)
+        name = try c.lesen(CodingKeys.name)
+        farbe = try c.lesen(CodingKeys.farbe)
+        kuerzel = try c.lesen(CodingKeys.kuerzel)
+        taktZiel = try c.lesen(CodingKeys.taktZiel)
+        vorlage = try c.lesen(CodingKeys.vorlage)
+        unbekannteFelder = try c.unbekannte(ausser: CodingKeys.namen)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: FeldSchluessel.self)
+        try c.schreiben(id, CodingKeys.id)
+        try c.schreiben(schemaVersion, CodingKeys.schemaVersion)
+        try c.schreiben(version, CodingKeys.version)
+        try c.schreibenOptional(geloeschtAm, CodingKeys.geloeschtAm)
+        try c.schreiben(kanalId, CodingKeys.kanalId)
+        try c.schreiben(name, CodingKeys.name)
+        try c.schreiben(farbe, CodingKeys.farbe)
+        try c.schreiben(kuerzel, CodingKeys.kuerzel)
+        try c.schreiben(taktZiel, CodingKeys.taktZiel)
+        try c.schreiben(vorlage, CodingKeys.vorlage)
+        try c.schreibenUnbekannte(unbekannteFelder, ausser: CodingKeys.namen)
     }
 }

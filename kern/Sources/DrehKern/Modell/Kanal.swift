@@ -18,6 +18,8 @@ public struct Verbindung: Codable, Hashable, Sendable {
     public var link: String?
     /// Startwerte für „Anpassen“ im Post-Blatt.
     public var voreinstellungen: PostEinstellungen?
+    /// Felder, die dieser Kern nicht kennt (PF1): bleiben beim Speichern unverändert erhalten.
+    public var unbekannteFelder: [String: JSONWert] = [:]
 
     public init(
         plattform: Plattform,
@@ -31,6 +33,34 @@ public struct Verbindung: Codable, Hashable, Sendable {
         self.name = name
         self.link = link
         self.voreinstellungen = voreinstellungen
+    }
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case plattform
+        case status
+        case name
+        case link
+        case voreinstellungen
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: FeldSchluessel.self)
+        plattform = try c.lesen(CodingKeys.plattform)
+        status = try c.lesen(CodingKeys.status)
+        name = try c.lesenOptional(CodingKeys.name)
+        link = try c.lesenOptional(CodingKeys.link)
+        voreinstellungen = try c.lesenOptional(CodingKeys.voreinstellungen)
+        unbekannteFelder = try c.unbekannte(ausser: CodingKeys.namen)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: FeldSchluessel.self)
+        try c.schreiben(plattform, CodingKeys.plattform)
+        try c.schreiben(status, CodingKeys.status)
+        try c.schreibenOptional(name, CodingKeys.name)
+        try c.schreibenOptional(link, CodingKeys.link)
+        try c.schreibenOptional(voreinstellungen, CodingKeys.voreinstellungen)
+        try c.schreibenUnbekannte(unbekannteFelder, ausser: CodingKeys.namen)
     }
 }
 
@@ -49,6 +79,8 @@ public struct Kanal: Codable, Hashable, Sendable {
     /// Sprech-Tempo in Wörtern je Minute (Start 150, später gemessen).
     public var tempoWoerterProMinute: Int
     public var verbindungen: [Verbindung]
+    /// Felder, die dieser Kern nicht kennt (PF1): bleiben beim Speichern unverändert erhalten.
+    public var unbekannteFelder: [String: JSONWert] = [:]
 
     public init(
         id: Kennung = Kennung(),
@@ -72,7 +104,7 @@ public struct Kanal: Codable, Hashable, Sendable {
         self.verbindungen = verbindungen
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id
         case schemaVersion = "schema_version"
         case version
@@ -82,5 +114,33 @@ public struct Kanal: Codable, Hashable, Sendable {
         case spracheVideos = "sprache_videos"
         case tempoWoerterProMinute = "tempo_woerter_pro_minute"
         case verbindungen
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: FeldSchluessel.self)
+        id = try c.lesen(CodingKeys.id)
+        schemaVersion = try c.lesen(CodingKeys.schemaVersion)
+        version = try c.lesen(CodingKeys.version)
+        geloeschtAm = try c.lesenOptional(CodingKeys.geloeschtAm)
+        name = try c.lesen(CodingKeys.name)
+        taktEinzeln = try c.lesenOptional(CodingKeys.taktEinzeln)
+        spracheVideos = try c.lesen(CodingKeys.spracheVideos)
+        tempoWoerterProMinute = try c.lesen(CodingKeys.tempoWoerterProMinute)
+        verbindungen = try c.lesen(CodingKeys.verbindungen)
+        unbekannteFelder = try c.unbekannte(ausser: CodingKeys.namen)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: FeldSchluessel.self)
+        try c.schreiben(id, CodingKeys.id)
+        try c.schreiben(schemaVersion, CodingKeys.schemaVersion)
+        try c.schreiben(version, CodingKeys.version)
+        try c.schreibenOptional(geloeschtAm, CodingKeys.geloeschtAm)
+        try c.schreiben(name, CodingKeys.name)
+        try c.schreibenOptional(taktEinzeln, CodingKeys.taktEinzeln)
+        try c.schreiben(spracheVideos, CodingKeys.spracheVideos)
+        try c.schreiben(tempoWoerterProMinute, CodingKeys.tempoWoerterProMinute)
+        try c.schreiben(verbindungen, CodingKeys.verbindungen)
+        try c.schreibenUnbekannte(unbekannteFelder, ausser: CodingKeys.namen)
     }
 }

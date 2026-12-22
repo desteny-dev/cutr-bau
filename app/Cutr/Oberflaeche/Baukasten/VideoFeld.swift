@@ -17,7 +17,7 @@ struct FeldBild: View {
     var hervorgehoben = false
 
     private var form: RoundedRectangle {
-        RoundedRectangle(cornerRadius: radius, style: .continuous)
+        Rundung.rund(radius)
     }
 
     var body: some View {

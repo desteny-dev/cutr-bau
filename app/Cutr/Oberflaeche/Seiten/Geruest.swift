@@ -172,6 +172,8 @@ struct Geruest: View {
         .overlay(alignment: .top) {
             if kopfSichtbar {
                 kopf
+                    // R13: Ist ein Pop-up der Seite offen, dunkelt auch der Kopf ab (der Fokus liegt auf dem Pop-up).
+                    .hinterUeberlagerung(offeneBlaetter.irgendeinPopup)
                     .transition(.opacity)
             }
         }
@@ -192,6 +194,9 @@ struct Geruest: View {
             ZStack {
                 if leisteSichtbar {
                     LeisteUnten(ort: wahl, tiefe: pfade[ort]?.count ?? 0, zurGrundansicht: zurGrundansicht)
+                        // R13: Die Leiste dunkelt ab, solange ein Pop-up oder die Kanal-Pille offen ist (bei einem Blatt tut das schon
+                        // der ganze Inhalt; bei der Kanal-Pille bleibt der Kopf scharf: dort liegt der Fokus).
+                        .hinterUeberlagerung(offeneBlaetter.irgendeinPopup || (kopfSichtbar && kanalOffen))
                         .onGeometryChange(for: CGFloat.self) { flaeche in
                             flaeche.size.height
                         } action: { hoehe in

@@ -229,7 +229,7 @@ struct FilmSichernSeite: View {
     private func balken(_ g: SichernGeraet) -> some View {
         HStack(spacing: Abstand.klein) {
             ForEach(0..<max(g.stuecke, 1), id: \.self) { stelle in
-                RoundedRectangle(cornerRadius: Radius.taktBalken, style: .continuous)
+                Rundung.rund(Radius.taktBalken)
                     .fill(stelle < g.geholt ? Farbe.akzent.wert : Farbe.fuellung.wert)
                     .frame(height: Mass.taktBalken)
             }

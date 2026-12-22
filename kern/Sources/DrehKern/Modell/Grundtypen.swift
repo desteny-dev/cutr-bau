@@ -199,10 +199,31 @@ public enum Zeitraum: String, Codable, Hashable, Sendable, CaseIterable {
 public struct TaktZiel: Codable, Hashable, Sendable {
     public var anzahl: Int
     public var zeitraum: Zeitraum
+    /// Felder, die dieser Kern nicht kennt (PF1): bleiben beim Speichern unverändert erhalten.
+    public var unbekannteFelder: [String: JSONWert] = [:]
 
     public init(anzahl: Int, zeitraum: Zeitraum) {
         self.anzahl = anzahl
         self.zeitraum = zeitraum
+    }
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case anzahl
+        case zeitraum
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: FeldSchluessel.self)
+        anzahl = try c.lesen(CodingKeys.anzahl)
+        zeitraum = try c.lesen(CodingKeys.zeitraum)
+        unbekannteFelder = try c.unbekannte(ausser: CodingKeys.namen)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: FeldSchluessel.self)
+        try c.schreiben(anzahl, CodingKeys.anzahl)
+        try c.schreiben(zeitraum, CodingKeys.zeitraum)
+        try c.schreibenUnbekannte(unbekannteFelder, ausser: CodingKeys.namen)
     }
 }
 

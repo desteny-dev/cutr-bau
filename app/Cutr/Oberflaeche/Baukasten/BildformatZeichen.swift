@@ -15,7 +15,7 @@ struct BildformatZeichen: View {
         // Das Zeichen füllt den Rahmen: das längere Maß ist `hoehe`.
         let breite = verhaeltnis >= 1 ? hoehe : hoehe * verhaeltnis
         let hoch = verhaeltnis >= 1 ? hoehe / verhaeltnis : hoehe
-        RoundedRectangle(cornerRadius: Radius.bildformatZeichen, style: .continuous)
+        Rundung.rund(Radius.bildformatZeichen)
             .strokeBorder(Farbe.nebentext.wert, lineWidth: Mass.bildformatZeichenRand)
             .frame(width: breite, height: hoch)
             .frame(width: hoehe, height: hoehe)

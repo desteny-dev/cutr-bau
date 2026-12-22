@@ -381,6 +381,22 @@ extension Ereignis {
         return an
     }
 
+    /// Format 3 (PF1): der Bereich, in dem die Aufnahme endet, wenn sie über mehrere Bereiche reicht (`aufnahme_start`, wahlweise).
+    /// nil = sie endet im Bereich, in dem sie beginnt.
+    public var aufnahmeBisBereichId: Kennung? {
+        art == .aufnahmeStart ? daten[DatenSchluessel.bisBereichId]?.kennung : nil
+    }
+
+    /// Format 3 (PF1): Nummer (ab 0) des ersten Satzes, mit dem die Aufnahme beginnt; nil = vom Anfang des Bereichs.
+    public var aufnahmeVonSatz: Int? {
+        art == .aufnahmeStart ? daten[DatenSchluessel.vonSatz]?.ganzzahl : nil
+    }
+
+    /// Format 3 (PF1): Nummer (ab 0) des letzten Satzes der Aufnahme; nil = bis zum Ende des Bereichs.
+    public var aufnahmeBisSatz: Int? {
+        art == .aufnahmeStart ? daten[DatenSchluessel.bisSatz]?.ganzzahl : nil
+    }
+
     /// Format 2: war „Ab hier“ gewählt (die Auswahl reicht bis zum Ende des Videos)? Ohne Angabe: nein.
     public var aufnahmeAbHier: Bool {
         guard art == .aufnahmeStart, case .wahrheit(let ja)? = daten[DatenSchluessel.abHier] else { return false }
@@ -392,13 +408,18 @@ extension Ereignis {
 
 extension Ereignis {
     /// `aufnahme_start` mit dem Bereich, in dem die Aufnahme beginnt (ohne Angabe: kein Bereich gewählt, DA10).
-    /// Mit `erkennung` (Schalter an/aus) und `abHier` (Format 2) nur, wenn sie angegeben sind; sonst bleibt das Ereignis wie vorher.
+    /// Mit `erkennung` (Schalter an/aus) und `abHier` (Format 2) und der Spanne (`bisBereichId`, `vonSatz`, `bisSatz`, Format 3)
+    /// nur, wenn sie angegeben sind; sonst bleibt das Ereignis wie vorher.
     public static func aufnahmeStart(id: Kennung = Kennung(), drehId: Kennung, regieId: Kennung, zeitMs: Int,
-                                     bereichId: Kennung?, erkennung: Bool? = nil, abHier: Bool? = nil) -> Ereignis {
+                                     bereichId: Kennung?, erkennung: Bool? = nil, abHier: Bool? = nil,
+                                     bisBereichId: Kennung? = nil, vonSatz: Int? = nil, bisSatz: Int? = nil) -> Ereignis {
         var daten: [String: JSONWert] = [:]
         if let bereichId { daten[DatenSchluessel.bereichId] = .text(bereichId.text) }
         if let erkennung { daten[DatenSchluessel.erkennung] = .wahrheit(erkennung) }
         if let abHier { daten[DatenSchluessel.abHier] = .wahrheit(abHier) }
+        if let bisBereichId { daten[DatenSchluessel.bisBereichId] = .text(bisBereichId.text) }
+        if let vonSatz { daten[DatenSchluessel.vonSatz] = .ganzzahl(vonSatz) }
+        if let bisSatz { daten[DatenSchluessel.bisSatz] = .ganzzahl(bisSatz) }
         return Ereignis(id: id, drehId: drehId, geraetId: regieId, zeitMs: zeitMs, art: .aufnahmeStart, daten: daten)
     }
 
@@ -519,6 +540,12 @@ extension MaengelListe {
             guard let wert = d[schluessel] else { continue }
             if case .wahrheit(_) = wert { continue }
             wenn(true, "daten/" + schluessel, was + " ist ja oder nein.")
+        }
+        // Format 3 (PF1): die Spanne über mehrere Bereiche; alles wahlweise.
+        if d[DatenSchluessel.bisBereichId] != nil { kennungFeld(d, DatenSchluessel.bisBereichId, "daten", "Der Bereich am Ende der Aufnahme") }
+        for (schluessel, was) in [(DatenSchluessel.vonSatz, "Der erste Satz"), (DatenSchluessel.bisSatz, "Der letzte Satz")] {
+            guard let wert = d[schluessel] else { continue }
+            wenn((wert.ganzzahl ?? -1) < 0, "daten/" + schluessel, was + " ist eine ganze Zahl ab 0.")
         }
     }
 

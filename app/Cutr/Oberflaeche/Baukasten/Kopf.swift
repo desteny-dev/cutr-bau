@@ -68,7 +68,7 @@ struct KanalPille: View {
         }
         .frame(minWidth: offen ? Mass.pilleOffenBreite : 0, alignment: .leading)
         .fixedSize()
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: Radius.pille))
+        .glassEffect(.regular.interactive(), in: Rundung.rund(Radius.pille))
         .accessibilityElement(children: .contain)
     }
 

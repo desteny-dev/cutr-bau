@@ -21,7 +21,7 @@ private struct ArchivBild: View {
     static let radius = Radius.innen(einzug: Abstand.normal)
 
     private var form: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+        Rundung.rund(Self.radius)
     }
 
     var body: some View {
@@ -108,8 +108,10 @@ struct ArchivKachelAnsicht: View {
     }
 }
 
-/// Zeile eines Eintrags (Liste): vorne das Bild mit festem Platz, Titel, Dauer · Datum · Stand, bei Videos der Pfeil.
+/// Zeile eines Eintrags (Liste): ein Video ist die eine Video-Zeile (R13, `VideoKennzeileAnsicht`: Bild im Seitenverhältnis mit der
+/// Folge-Nummer, Titel, Format, Dauer · Datum, hinten Ring und Pfeil); Clips und Sounds haben vorne ihr Zeichen.
 struct ArchivZeileAnsicht: View {
+    @Environment(AppZustand.self) private var zustand
     let eintrag: ArchivEintrag
     let symbol: String
     let oeffne: (() -> Void)?
@@ -129,34 +131,30 @@ struct ArchivZeileAnsicht: View {
         }
     }
 
+    @ViewBuilder
     private func zeile(mitPfeil: Bool) -> some View {
-        Zeile(
-            eintrag.titel,
-            vorne: { vorne },
-            unten: {
-                // D12: ohne Stand-Wort, den Stand zeigt die Füllung vorn.
-                HStack(spacing: Abstand.mittel) {
-                    if eintrag.zeigtBildformat { BildformatZeichen(bildformat: eintrag.bildformat) }
+        if let kennzeile = zustand.kennzeile(archiv: eintrag) {
+            VideoKennzeileAnsicht(kennzeile: kennzeile, angabe: eintrag.angabenText, mitPfeil: mitPfeil)
+        } else {
+            Zeile(
+                eintrag.titel,
+                vorne: { vorne },
+                unten: {
                     if !eintrag.angabenText.isEmpty { Nebentext(eintrag.angabenText) }
-                }
-            },
-            hinten: {
-                if mitPfeil { ZeilenPfeil() }
-            })
+                },
+                hinten: {
+                    if mitPfeil { ZeilenPfeil() }
+                })
+        }
     }
 
-    @ViewBuilder
     private var vorne: some View {
-        if let stand = eintrag.bildStand {
-            StandFuellung(stand: stand, bildformat: eintrag.bildformat)
-        } else {
-            Image(systemName: symbol)
-                .font(.system(size: Mass.sonderSymbol * 0.6, weight: .semibold))
-                .foregroundStyle(Farbe.nebentext.wert)
-                .frame(width: Mass.bildPlatz.width, height: Mass.bildPlatz.height)
-                .background(Farbe.fuellung.wert, in: RoundedRectangle(cornerRadius: Radius.vorschau, style: .continuous))
-                .accessibilityHidden(true)
-        }
+        Image(systemName: symbol)
+            .font(.system(size: Mass.sonderSymbol * 0.6, weight: .semibold))
+            .foregroundStyle(Farbe.nebentext.wert)
+            .frame(width: Mass.bildPlatz.width, height: Mass.bildPlatz.height)
+            .background(Farbe.fuellung.wert, in: Rundung.rund(Radius.vorschau))
+            .accessibilityHidden(true)
     }
 }
 

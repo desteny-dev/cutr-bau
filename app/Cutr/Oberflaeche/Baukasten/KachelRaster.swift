@@ -14,7 +14,7 @@ private struct KartenFlaeche: ViewModifier {
     let gestrichelt: Bool
 
     private var form: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Radius.karte, style: .continuous)
+        Rundung.rund(Radius.karte)
     }
 
     func body(content: Content) -> some View {

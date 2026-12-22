@@ -62,12 +62,13 @@ struct InfoFensterStil<Inhalt: View>: ViewModifier {
     private var waechst: Bool { raum != nil && wachsenAus != nil }
 
     private var form: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Radius.karte, style: .continuous)
+        Rundung.rund(Radius.karte)
     }
 
     func body(content: Content) -> some View {
         content
             .hinterUeberlagerung(offen)
+            .popupSchleier(offen)
             .overlay(alignment: .top) {
                 if offen {
                     ZStack(alignment: .top) {

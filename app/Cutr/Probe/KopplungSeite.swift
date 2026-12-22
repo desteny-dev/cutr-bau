@@ -185,7 +185,7 @@ struct KopplungSeite: View {
                     .padding(8)
                     .frame(minHeight: 44)
                     .background(Color(.secondarySystemBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .clipShape(Rundung.rund(Radius.vorschau))
                     .accessibilityIdentifier(Bedienkennung.kopplungEingabe)
                 Button {
                     Task { await ablauf.koppeln() }

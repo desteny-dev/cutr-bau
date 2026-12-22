@@ -75,7 +75,7 @@ struct BaukastenWeicheKante: View {
                             .font(Schrift.zeilenTitel.font)
                             .foregroundStyle(Farbe.text.wert)
                             .frame(width: Mass.formatWahlBild.width, height: Mass.formatWahlBild.width)
-                            .background(Farbe.fuellung.wert, in: RoundedRectangle(cornerRadius: Radius.kachelBild, style: .continuous))
+                            .background(Farbe.fuellung.wert, in: Rundung.rund(Radius.kachelBild))
                     }
                 }
                 .padding(.horizontal, Mass.weicheKante)

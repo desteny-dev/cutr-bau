@@ -26,12 +26,21 @@ extension View {
 @MainActor @Observable
 final class OffeneBlaetter {
     private var offen: Set<UUID> = []
+    private var popups: Set<UUID> = []
 
     /// Mindestens ein Blatt ist offen.
     var irgendeins: Bool { !offen.isEmpty }
 
+    /// Mindestens ein Pop-up (ⓘ-Fenster, Pille) ist offen. Es liegt in der Seite und dunkelt sie selbst ab; das Gerüst dunkelt
+    /// dazu nur Kopf und Tab-Leiste ab (R13: der Fokus liegt auf dem Pop-up, ausnahmslos).
+    var irgendeinPopup: Bool { !popups.isEmpty }
+
     func setze(_ kennung: UUID, offen istOffen: Bool) {
         if istOffen { offen.insert(kennung) } else { offen.remove(kennung) }
+    }
+
+    func setzePopup(_ kennung: UUID, offen istOffen: Bool) {
+        if istOffen { popups.insert(kennung) } else { popups.remove(kennung) }
     }
 }
 
@@ -52,7 +61,27 @@ private struct BlattSchleier: ViewModifier {
     }
 }
 
+/// Meldet ein Pop-up beim Gerüst an: Kopf und Tab-Leiste dunkeln dann mit ab (die Seite dunkelt das Pop-up selbst ab).
+private struct PopupSchleier: ViewModifier {
+    let offen: Bool
+    @Environment(OffeneBlaetter.self) private var blaetter: OffeneBlaetter?
+    @State private var kennung = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: offen, initial: true) { _, neu in
+                blaetter?.setzePopup(kennung, offen: neu)
+            }
+            .onDisappear { blaetter?.setzePopup(kennung, offen: false) }
+    }
+}
+
 extension View {
+    /// Für `infoFenster(...)`: Kopf und Tab-Leiste dunkeln mit ab, solange das Pop-up offen ist.
+    func popupSchleier(_ offen: Bool) -> some View {
+        modifier(PopupSchleier(offen: offen))
+    }
+
     /// Für `blatt(...)`: dunkelt ab, solange das Blatt offen ist (über das Gerüst alles, sonst diese Ansicht).
     func blattSchleier(_ offen: Bool) -> some View {
         modifier(BlattSchleier(offen: offen))

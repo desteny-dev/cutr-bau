@@ -281,7 +281,7 @@ struct PlattformSegment<Wert: Hashable>: View {
 
     /// Außen eine Kapsel (so hoch wie die Tippfläche).
     private var aussenForm: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Mass.tippMin / 2, style: .continuous)
+        Rundung.rund(Mass.tippMin / 2)
     }
 
     /// Die Auswahl füllt ihr Feld bis an den Rand; ihr Eckradius ist der äußere minus Innenabstand (D9), so laufen die Ecken gleich.
@@ -307,7 +307,7 @@ struct PlattformSegment<Wert: Hashable>: View {
             .frame(maxWidth: .infinity, minHeight: Mass.tippMin - 2 * Abstand.klein)
             .background {
                 if istGewaehlt {
-                    RoundedRectangle(cornerRadius: auswahlRadius, style: .continuous)
+                    Rundung.rund(auswahlRadius)
                         .fill(Farbe.akzent.wert)
                         .matchedGeometryEffect(id: "daumen", in: raum)
                 }
@@ -426,7 +426,7 @@ struct PlattformKachel: View {
                 .padding(.horizontal, Abstand.klein)
                 .background(
                     istGewaehlt ? Farbe.akzent.wert : Farbe.fuellung.wert,
-                    in: RoundedRectangle(cornerRadius: Radius.kachelBild, style: .continuous)
+                    in: Rundung.rund(Radius.kachelBild)
                 )
                 .contentShape(Rectangle())
         }

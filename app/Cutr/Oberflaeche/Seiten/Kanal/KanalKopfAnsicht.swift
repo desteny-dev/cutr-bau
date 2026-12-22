@@ -42,7 +42,7 @@ struct KanalKopfAnsicht: View {
     /// Das Kopfbild der Plattform, solange es keins gibt: eine Fläche mit dem Zeichen der Plattform.
     private var kopfbild: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: Radius.kachelBild, style: .continuous)
+            Rundung.rund(Radius.kachelBild)
                 .fill(Farbe.vorschau.wert)
             if let art {
                 PlattformZeichen(art: art, groesse: Mass.plattformGross, farbe: Farbe.vorschauFigur.wert)

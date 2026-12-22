@@ -303,6 +303,8 @@ public struct DrehEintrag: Hashable, Sendable {
     public var verzugSatz: String?
     /// Der ursprüngliche Tag (Termin), wenn das Video an einem anderen Tag gepostet wurde; sonst nil.
     public var verschobenVon: Kalendertag?
+    /// R13: die Kennzeichnung der Zeile (Format ausgeschrieben, Folge-Nummer, Bildformat, Ring); entsteht nur in `VideoKennzeile`.
+    public var kennzeile: VideoKennzeile
 }
 
 extension DrehEintrag {
@@ -392,7 +394,8 @@ public enum DrehUebersicht {
         return DrehEintrag(
             video: video, stand: stand, zeichen: art, formatFarbe: format?.farbe,
             folge: FolgeFarbe.plakette(von: video, formate: formate, videos: videos), formatName: format?.name,
-            tag: tag, sollTag: video.termin, verzugTage: verzugTage, verzugSatz: satz, verschobenVon: verschoben)
+            tag: tag, sollTag: video.termin, verzugTage: verzugTage, verzugSatz: satz, verschobenVon: verschoben,
+            kennzeile: VideoKennzeile.von(video: video, zeichen: art, formate: formate, videos: videos))
     }
 
     /// Alle Videos, die an einem Tag stehen, nach Tag, dann Titel, dann Kennung.

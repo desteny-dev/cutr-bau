@@ -8,10 +8,8 @@ import DrehKern
 /// Eine Video-Zeile im Muster, mit den Werten aus dem Kern.
 private struct VideoMuster: Identifiable {
     let id: Kennung
-    let titel: String
-    let stand: BildStand
-    let bildformat: Bildformat
-    let plakette: Plakette?
+    /// Die Kennzeichnung aus dem Kern (Format, Folge-Nummer, Bildformat, Ring).
+    let kennzeile: VideoKennzeile
 
     @MainActor
     static func aus(_ zustand: AppZustand) -> [VideoMuster] {
@@ -22,16 +20,13 @@ private struct VideoMuster: Identifiable {
             guard let video = daten.videos.first(where: { $0.titel == gesucht }) else { return nil }
             return VideoMuster(
                 id: video.id,
-                titel: video.titel,
-                stand: zustand.bildStand(von: video),
-                bildformat: video.art.bildformat,
-                plakette: FolgeFarbe.plakette(von: video, formate: daten.formate, videos: daten.videos)
+                kennzeile: zustand.kennzeile(von: video, bildStand: zustand.bildStand(von: video))
             )
         }
     }
 }
 
-/// Muster 1: Kopf (Kanal-Pille, Konto), Leiste unten, Karte mit Zeilen, Format-Punkt, Takt-Balken, Folge-Plakette, Stand-Füllung in der Zeile.
+/// Muster 1: Kopf (Kanal-Pille, Konto), Leiste unten, Karte mit Zeilen, Format-Punkt, Takt-Balken, Folge-Plakette, Video-Zeile (R13).
 struct BaukastenSeite: View {
     @Environment(AppZustand.self) private var zustand
     @State private var ort: TabOrt = .dashboard
@@ -48,18 +43,7 @@ struct BaukastenSeite: View {
                     }
                     Karte {
                         ForEach(VideoMuster.aus(zustand)) { muster in
-                            Zeile(
-                                muster.titel,
-                                vorne: { StandFuellung(stand: muster.stand, bildformat: muster.bildformat) },
-                                unten: {
-                                    HStack(spacing: Abstand.mittel) {
-                                        if let plakette = muster.plakette {
-                                            FolgePlakette(plakette: plakette)
-                                        }
-                                        Nebentext(muster.stand.kurzWort)
-                                    }
-                                }
-                            )
+                            VideoKennzeileAnsicht(kennzeile: muster.kennzeile)
                         }
                     }
                 }
@@ -292,11 +276,11 @@ private struct FarbMuster: View {
 
     var body: some View {
         HStack(spacing: Abstand.mittel) {
-            RoundedRectangle(cornerRadius: Radius.vorschau, style: .continuous)
+            Rundung.rund(Radius.vorschau)
                 .fill(farbe)
                 .frame(width: Mass.vorschau(.quadratisch).width, height: Mass.vorschau(.quadratisch).height)
                 .overlay {
-                    RoundedRectangle(cornerRadius: Radius.vorschau, style: .continuous)
+                    Rundung.rund(Radius.vorschau)
                         .strokeBorder(Farbe.trennlinie.wert, lineWidth: Mass.duennerRand)
                 }
             Text(name)

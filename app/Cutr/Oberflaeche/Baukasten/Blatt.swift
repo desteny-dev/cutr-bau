@@ -35,6 +35,33 @@ struct BlattInhalt<Inhalt: View>: View {
     }
 }
 
+/// Das, was in einer Bestätigung unter dem Titel steht (`bestaetigung(...)`): der Satz, der Knopf für die Handlung, „Abbrechen“.
+/// Fest gezeichnet liegt es in einer `BlattVorschau` (Bilder-Test).
+struct BestaetigungKoerper: View {
+    let text: String
+    let bestaetigenTitel: String
+    let kennung: String
+    let schliessen: () -> Void
+    let bestaetigen: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Abstand.box) {
+            Text(text)
+                .font(Schrift.text.font)
+                .foregroundStyle(Farbe.text.wert)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Knopf(bestaetigenTitel) {
+                schliessen()
+                bestaetigen()
+            }
+            .accessibilityIdentifier(kennung)
+            Knopf("Abbrechen", art: .neben, aktion: schliessen)
+                .accessibilityIdentifier(Bedienkennung.bestaetigungAbbrechen)
+        }
+    }
+}
+
 /// Ein Blatt, fest gezeichnet (Katalog, Bilder und feste Vorgaben einer Seite: der Bilder-Test zeichnet das System-Blatt nicht).
 /// Dahinter wie beim echten Blatt: abgedunkelt und unscharf (`hinterUeberlagerung`). D12: Jedes nachgezeichnete Blatt nutzt diesen
 /// Baustein (vor_push prüft das), der Bilder-Test misst den Schleier (`testBlattDunkeltAb`).
@@ -56,7 +83,7 @@ struct BlattVorschau<Hinter: View, Inhalt: View>: View {
             .frame(height: hoehe)
             .background(
                 Farbe.karte.wert,
-                in: UnevenRoundedRectangle(topLeadingRadius: Radius.karte, topTrailingRadius: Radius.karte, style: .continuous)
+                in: Rundung.ungleich(obenLinks: Radius.karte, obenRechts: Radius.karte)
             )
             .padding(.top, abstandOben)
             .ignoresSafeArea(edges: .bottom)
@@ -91,6 +118,28 @@ extension View {
                 inhalt: { inhalt(eintrag) })
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
+        }
+    }
+
+    /// Bestätigung (R13): die Nachfrage vor einer Handlung, die man nicht einfach zurücknimmt („Abmelden?“). Sie ist ein kleines Blatt
+    /// (statt der System-Meldung): Dahinter ist alles abgedunkelt und unscharf wie bei jedem Blatt. Oben der Titel als Frage, darunter der
+    /// Satz dazu, dann der Knopf für die Handlung und „Abbrechen“. `bestaetigen` läuft, nachdem das Blatt zu ist.
+    func bestaetigung(
+        istOffen: Binding<Bool>,
+        titel: String,
+        text: String,
+        bestaetigenTitel: String,
+        kennung: String,
+        bestaetigen: @escaping () -> Void
+    ) -> some View {
+        blattSchleier(istOffen.wrappedValue).sheet(isPresented: istOffen) {
+            BlattInhalt(titel: titel, schliessen: { istOffen.wrappedValue = false }) {
+                BestaetigungKoerper(
+                    text: text, bestaetigenTitel: bestaetigenTitel, kennung: kennung,
+                    schliessen: { istOffen.wrappedValue = false }, bestaetigen: bestaetigen)
+            }
+            .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
         }
     }
 

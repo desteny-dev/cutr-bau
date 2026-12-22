@@ -53,7 +53,7 @@ struct Karte<Inhalt: View>: View {
     }
 
     private var form: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Radius.karte, style: .continuous)
+        Rundung.rund(Radius.karte)
     }
 
     var body: some View {
@@ -373,7 +373,7 @@ struct Eingang: View {
     }
 
     private var form: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Radius.karte, style: .continuous)
+        Rundung.rund(Radius.karte)
     }
 
     var body: some View {

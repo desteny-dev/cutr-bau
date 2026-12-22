@@ -20,11 +20,35 @@ public struct Post: Codable, Hashable, Sendable {
     public var plattform: Plattform
     public var zeit: Zeitpunkt
     public var link: String?
+    /// Felder, die dieser Kern nicht kennt (PF1): bleiben beim Speichern unverändert erhalten.
+    public var unbekannteFelder: [String: JSONWert] = [:]
 
     public init(plattform: Plattform, zeit: Zeitpunkt, link: String? = nil) {
         self.plattform = plattform
         self.zeit = zeit
         self.link = link
+    }
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case plattform
+        case zeit
+        case link
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: FeldSchluessel.self)
+        plattform = try c.lesen(CodingKeys.plattform)
+        zeit = try c.lesen(CodingKeys.zeit)
+        link = try c.lesenOptional(CodingKeys.link)
+        unbekannteFelder = try c.unbekannte(ausser: CodingKeys.namen)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: FeldSchluessel.self)
+        try c.schreiben(plattform, CodingKeys.plattform)
+        try c.schreiben(zeit, CodingKeys.zeit)
+        try c.schreibenOptional(link, CodingKeys.link)
+        try c.schreibenUnbekannte(unbekannteFelder, ausser: CodingKeys.namen)
     }
 }
 
@@ -58,6 +82,10 @@ public struct Video: Codable, Hashable, Sendable {
     /// Gesetzt, wenn „Fertig – zum Schnitt“ gedrückt wurde.
     public var zumSchnittUebergebenAm: Zeitpunkt?
     public var angelegtAm: Zeitpunkt
+    /// Format 3 (PF1): Linse und Auflösung für dieses Video; nil = es gilt die des Formats (`Vorlage.kamera`).
+    public var kamera: KameraAuswahl?
+    /// Felder, die dieser Kern nicht kennt (PF1): bleiben beim Speichern unverändert erhalten.
+    public var unbekannteFelder: [String: JSONWert] = [:]
 
     public init(
         id: Kennung = Kennung(),
@@ -77,7 +105,8 @@ public struct Video: Codable, Hashable, Sendable {
         posts: [Post] = [],
         zumSchnittUebergebenAm: Zeitpunkt? = nil,
         angelegtAm: Zeitpunkt,
-        geloeschtAm: Zeitpunkt? = nil
+        geloeschtAm: Zeitpunkt? = nil,
+        kamera: KameraAuswahl? = nil
     ) {
         self.id = id
         self.schemaVersion = schemaVersion
@@ -97,6 +126,7 @@ public struct Video: Codable, Hashable, Sendable {
         self.posts = posts
         self.zumSchnittUebergebenAm = zumSchnittUebergebenAm
         self.angelegtAm = angelegtAm
+        self.kamera = kamera
     }
 
     /// Zeitpunkt des ersten Posts, falls es einen gibt.
@@ -110,7 +140,7 @@ public struct Video: Codable, Hashable, Sendable {
         return posts.filter { $0.plattform == plattform }.map(\.zeit).min()
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id
         case schemaVersion = "schema_version"
         case version
@@ -129,5 +159,54 @@ public struct Video: Codable, Hashable, Sendable {
         case posts
         case zumSchnittUebergebenAm = "zum_schnitt_uebergeben_am"
         case angelegtAm = "angelegt_am"
+        case kamera
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: FeldSchluessel.self)
+        id = try c.lesen(CodingKeys.id)
+        schemaVersion = try c.lesen(CodingKeys.schemaVersion)
+        version = try c.lesen(CodingKeys.version)
+        geloeschtAm = try c.lesenOptional(CodingKeys.geloeschtAm)
+        kanalId = try c.lesen(CodingKeys.kanalId)
+        formatId = try c.lesenOptional(CodingKeys.formatId)
+        titel = try c.lesen(CodingKeys.titel)
+        kurztitel = try c.lesenOptional(CodingKeys.kurztitel)
+        art = try c.lesen(CodingKeys.art)
+        zielLaengeMs = try c.lesenOptional(CodingKeys.zielLaengeMs)
+        drehText = try c.lesenOptional(CodingKeys.drehText)
+        stilleAuslassen = try c.lesenOptional(CodingKeys.stilleAuslassen)
+        folgeNummer = try c.lesenOptional(CodingKeys.folgeNummer)
+        originalId = try c.lesenOptional(CodingKeys.originalId)
+        termin = try c.lesenOptional(CodingKeys.termin)
+        posts = try c.lesen(CodingKeys.posts)
+        zumSchnittUebergebenAm = try c.lesenOptional(CodingKeys.zumSchnittUebergebenAm)
+        angelegtAm = try c.lesen(CodingKeys.angelegtAm)
+        kamera = try c.lesenOptional(CodingKeys.kamera)
+        unbekannteFelder = try c.unbekannte(ausser: CodingKeys.namen)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: FeldSchluessel.self)
+        try c.schreiben(id, CodingKeys.id)
+        try c.schreiben(schemaVersion, CodingKeys.schemaVersion)
+        try c.schreiben(version, CodingKeys.version)
+        try c.schreibenOptional(geloeschtAm, CodingKeys.geloeschtAm)
+        try c.schreiben(kanalId, CodingKeys.kanalId)
+        try c.schreibenOptional(formatId, CodingKeys.formatId)
+        try c.schreiben(titel, CodingKeys.titel)
+        try c.schreibenOptional(kurztitel, CodingKeys.kurztitel)
+        try c.schreiben(art, CodingKeys.art)
+        try c.schreibenOptional(zielLaengeMs, CodingKeys.zielLaengeMs)
+        try c.schreibenOptional(drehText, CodingKeys.drehText)
+        try c.schreibenOptional(stilleAuslassen, CodingKeys.stilleAuslassen)
+        try c.schreibenOptional(folgeNummer, CodingKeys.folgeNummer)
+        try c.schreibenOptional(originalId, CodingKeys.originalId)
+        try c.schreibenOptional(termin, CodingKeys.termin)
+        try c.schreiben(posts, CodingKeys.posts)
+        try c.schreibenOptional(zumSchnittUebergebenAm, CodingKeys.zumSchnittUebergebenAm)
+        try c.schreiben(angelegtAm, CodingKeys.angelegtAm)
+        try c.schreibenOptional(kamera, CodingKeys.kamera)
+        try c.schreibenUnbekannte(unbekannteFelder, ausser: CodingKeys.namen)
     }
 }

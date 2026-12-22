@@ -172,6 +172,10 @@ public struct Material: Codable, Hashable, Sendable {
     /// Nur bei Sounds: genau 60 Werte 0–100.
     public var wellenform: [Int]?
     public var angelegtAm: Zeitpunkt
+    /// Format 3 (PF1): der Ort, an dem es aufgenommen wurde; nil = ohne Ort.
+    public var ortId: Kennung?
+    /// Felder, die dieser Kern nicht kennt (PF1): bleiben beim Speichern unverändert erhalten.
+    public var unbekannteFelder: [String: JSONWert] = [:]
 
     public init(
         id: Kennung = Kennung(),
@@ -195,7 +199,8 @@ public struct Material: Codable, Hashable, Sendable {
         liegtAuf: [MaterialOrt] = [],
         vorschauBild: String? = nil,
         wellenform: [Int]? = nil,
-        angelegtAm: Zeitpunkt
+        angelegtAm: Zeitpunkt,
+        ortId: Kennung? = nil
     ) {
         self.id = id
         self.schemaVersion = schemaVersion
@@ -219,6 +224,7 @@ public struct Material: Codable, Hashable, Sendable {
         self.vorschauBild = vorschauBild
         self.wellenform = wellenform
         self.angelegtAm = angelegtAm
+        self.ortId = ortId
     }
 
     /// Hochkant: höher als breit. Quadratisch ist weder hochkant noch quer.
@@ -239,7 +245,7 @@ public struct Material: Codable, Hashable, Sendable {
         return (tags + tagsKi).filter { gesehen.insert($0).inserted }
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id
         case schemaVersion = "schema_version"
         case version
@@ -262,5 +268,62 @@ public struct Material: Codable, Hashable, Sendable {
         case vorschauBild = "vorschau_bild"
         case wellenform
         case angelegtAm = "angelegt_am"
+        case ortId = "ort_id"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: FeldSchluessel.self)
+        id = try c.lesen(CodingKeys.id)
+        schemaVersion = try c.lesen(CodingKeys.schemaVersion)
+        version = try c.lesen(CodingKeys.version)
+        geloeschtAm = try c.lesenOptional(CodingKeys.geloeschtAm)
+        kanalId = try c.lesen(CodingKeys.kanalId)
+        bereich = try c.lesen(CodingKeys.bereich)
+        ordnerId = try c.lesenOptional(CodingKeys.ordnerId)
+        name = try c.lesen(CodingKeys.name)
+        dateiname = try c.lesen(CodingKeys.dateiname)
+        soundArt = try c.lesenOptional(CodingKeys.soundArt)
+        dauerMs = try c.lesenOptional(CodingKeys.dauerMs)
+        breite = try c.lesenOptional(CodingKeys.breite)
+        hoehe = try c.lesenOptional(CodingKeys.hoehe)
+        groesseBytes = try c.lesen(CodingKeys.groesseBytes)
+        tags = try c.lesen(CodingKeys.tags)
+        tagsKi = try c.lesen(CodingKeys.tagsKi)
+        herkunft = try c.lesen(CodingKeys.herkunft)
+        clipId = try c.lesenOptional(CodingKeys.clipId)
+        liegtAuf = try c.lesen(CodingKeys.liegtAuf)
+        vorschauBild = try c.lesenOptional(CodingKeys.vorschauBild)
+        wellenform = try c.lesenOptional(CodingKeys.wellenform)
+        angelegtAm = try c.lesen(CodingKeys.angelegtAm)
+        ortId = try c.lesenOptional(CodingKeys.ortId)
+        unbekannteFelder = try c.unbekannte(ausser: CodingKeys.namen)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: FeldSchluessel.self)
+        try c.schreiben(id, CodingKeys.id)
+        try c.schreiben(schemaVersion, CodingKeys.schemaVersion)
+        try c.schreiben(version, CodingKeys.version)
+        try c.schreibenOptional(geloeschtAm, CodingKeys.geloeschtAm)
+        try c.schreiben(kanalId, CodingKeys.kanalId)
+        try c.schreiben(bereich, CodingKeys.bereich)
+        try c.schreibenOptional(ordnerId, CodingKeys.ordnerId)
+        try c.schreiben(name, CodingKeys.name)
+        try c.schreiben(dateiname, CodingKeys.dateiname)
+        try c.schreibenOptional(soundArt, CodingKeys.soundArt)
+        try c.schreibenOptional(dauerMs, CodingKeys.dauerMs)
+        try c.schreibenOptional(breite, CodingKeys.breite)
+        try c.schreibenOptional(hoehe, CodingKeys.hoehe)
+        try c.schreiben(groesseBytes, CodingKeys.groesseBytes)
+        try c.schreiben(tags, CodingKeys.tags)
+        try c.schreiben(tagsKi, CodingKeys.tagsKi)
+        try c.schreiben(herkunft, CodingKeys.herkunft)
+        try c.schreibenOptional(clipId, CodingKeys.clipId)
+        try c.schreiben(liegtAuf, CodingKeys.liegtAuf)
+        try c.schreibenOptional(vorschauBild, CodingKeys.vorschauBild)
+        try c.schreibenOptional(wellenform, CodingKeys.wellenform)
+        try c.schreiben(angelegtAm, CodingKeys.angelegtAm)
+        try c.schreibenOptional(ortId, CodingKeys.ortId)
+        try c.schreibenUnbekannte(unbekannteFelder, ausser: CodingKeys.namen)
     }
 }

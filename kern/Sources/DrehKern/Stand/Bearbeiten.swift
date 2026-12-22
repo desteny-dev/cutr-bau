@@ -193,7 +193,10 @@ public enum Bearbeiten {
         let laengeAendert = eingabe.laengeMinuten != minuten(ms: alt.vorlage.zielLaengeMs)
         if laengeAendert || eingabe.bildformat != alt.vorlage.bildformat {
             let laenge = laengeAendert ? ms(minuten: eingabe.laengeMinuten) : alt.vorlage.zielLaengeMs
-            let vorlage = Vorlage(bildformat: eingabe.bildformat, zielLaengeMs: laenge)
+            // Von der alten Vorlage ausgehen, damit Kamera-Vorgabe und unbekannte Felder (PF1) erhalten bleiben.
+            var vorlage = alt.vorlage
+            vorlage.bildformat = eingabe.bildformat
+            vorlage.zielLaengeMs = laenge
             liste.append(Schritt(.formatAendern(format: alt.id, feld: .vorlage(vorlage))))
         }
         return liste

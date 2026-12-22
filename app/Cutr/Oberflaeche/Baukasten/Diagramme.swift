@@ -240,12 +240,8 @@ struct VerlaufBalken: View {
         .accessibilityLabel("Aufrufe, \(verlauf.vonText) bis \(verlauf.bisText), zusammen \(verlauf.aufrufeSummeText), \(verlauf.aufrufeSchnittText)")
     }
 
-    private static let form = UnevenRoundedRectangle(
-        topLeadingRadius: Radius.saeule,
-        bottomLeadingRadius: Radius.saeuleFuss,
-        bottomTrailingRadius: Radius.saeuleFuss,
-        topTrailingRadius: Radius.saeule,
-        style: .continuous)
+    private static let form = Rundung.ungleich(
+        obenLinks: Radius.saeule, untenLinks: Radius.saeuleFuss, untenRechts: Radius.saeuleFuss, obenRechts: Radius.saeule)
 
     /// Höhe eines Balkens in Punkten aus seinem Anteil (0…1000) am höchsten; eine Hilfslinie liegt auf der Höhe des Balkens mit ihrem Wert.
     private static func hoehe(promille: Int, gesamt: CGFloat) -> CGFloat {

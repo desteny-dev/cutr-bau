@@ -10,7 +10,7 @@ extension View {
     func formatRahmen(_ an: Bool, farbe: FormatFarbe, radius: CGFloat, einzug: CGFloat = 0) -> some View {
         overlay {
             if an {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                Rundung.rund(radius)
                     .strokeBorder(farbe.wert, lineWidth: Mass.hervorhebungRand)
                     .padding(einzug)
                     .allowsHitTesting(false)

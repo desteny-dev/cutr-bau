@@ -25,6 +25,8 @@ public struct Dreh: Codable, Hashable, Sendable {
     public var teilIds: [Kennung]
     public var start: Zeitpunkt
     public var ende: Zeitpunkt?
+    /// Felder, die dieser Kern nicht kennt (PF1): bleiben beim Speichern unverändert erhalten.
+    public var unbekannteFelder: [String: JSONWert] = [:]
 
     public init(
         id: Kennung = Kennung(),
@@ -46,7 +48,7 @@ public struct Dreh: Codable, Hashable, Sendable {
         self.ende = ende
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id
         case schemaVersion = "schema_version"
         case videoId = "video_id"
@@ -55,5 +57,31 @@ public struct Dreh: Codable, Hashable, Sendable {
         case teilIds = "teil_ids"
         case start
         case ende
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: FeldSchluessel.self)
+        id = try c.lesen(CodingKeys.id)
+        schemaVersion = try c.lesen(CodingKeys.schemaVersion)
+        videoId = try c.lesenOptional(CodingKeys.videoId)
+        nummer = try c.lesen(CodingKeys.nummer)
+        art = try c.lesen(CodingKeys.art)
+        teilIds = try c.lesen(CodingKeys.teilIds)
+        start = try c.lesen(CodingKeys.start)
+        ende = try c.lesenOptional(CodingKeys.ende)
+        unbekannteFelder = try c.unbekannte(ausser: CodingKeys.namen)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: FeldSchluessel.self)
+        try c.schreiben(id, CodingKeys.id)
+        try c.schreiben(schemaVersion, CodingKeys.schemaVersion)
+        try c.schreibenOptional(videoId, CodingKeys.videoId)
+        try c.schreiben(nummer, CodingKeys.nummer)
+        try c.schreiben(art, CodingKeys.art)
+        try c.schreiben(teilIds, CodingKeys.teilIds)
+        try c.schreiben(start, CodingKeys.start)
+        try c.schreibenOptional(ende, CodingKeys.ende)
+        try c.schreibenUnbekannte(unbekannteFelder, ausser: CodingKeys.namen)
     }
 }

@@ -11,6 +11,12 @@ extension DatenSchluessel {
     public static let erkennung = "erkennung"
     /// „Ab hier“ war gewählt (aufnahme_start): die Auswahl reicht bis zum Ende des Videos.
     public static let abHier = "ab_hier"
+    /// Format 3 (PF1), aufnahme_start: der Bereich, in dem die Aufnahme endet (bei einer Aufnahme über mehrere Bereiche).
+    public static let bisBereichId = "bis_bereich_id"
+    /// Format 3 (PF1), aufnahme_start: Nummer (ab 0) des ersten Satzes im Bereich `bereich_id`, mit dem die Aufnahme beginnt.
+    public static let vonSatz = "von_satz"
+    /// Format 3 (PF1), aufnahme_start: Nummer (ab 0) des letzten Satzes im Bereich `bis_bereich_id` (ohne den: in `bereich_id`).
+    public static let bisSatz = "bis_satz"
     /// Welcher Tipp (grenze): `GrenzeTipp`.
     public static let tipp = "tipp"
     /// Bei Weiter und Pille: der Bereich, zu dem es geht (grenze).

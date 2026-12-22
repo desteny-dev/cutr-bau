@@ -248,6 +248,21 @@ final class AppZustand {
         FolgeFarbe.plakette(von: video, formate: formate, videos: videos)
     }
 
+    /// R13: die Kennzeichnung einer Video-Zeile (Format, Folge-Nummer, Bildformat, Ring) aus dem Kern; der Ring folgt dem Stand des
+    /// Bilds (`VideoKennzeile.zeichen(bildStand:)`).
+    func kennzeile(von video: Video, bildStand: BildStand) -> VideoKennzeile {
+        VideoKennzeile.von(
+            video: video, zeichen: VideoKennzeile.zeichen(bildStand: bildStand), formate: formate, videos: videos)
+    }
+
+    /// R13: die Kennzeichnung für einen Eintrag des Archivs; nil bei Clips und Sounds (und wenn das Video fehlt).
+    func kennzeile(archiv eintrag: ArchivEintrag) -> VideoKennzeile? {
+        guard let videoId = eintrag.videoId, let bildStand = eintrag.bildStand,
+              let video = videos.first(where: { $0.id == videoId })
+        else { return nil }
+        return kennzeile(von: video, bildStand: bildStand)
+    }
+
     /// Name eines Formats, ausgeschrieben (D12: Kennzeichnung ohne Kürzel); nil ohne Format (Einzeln) – dann steht keine Marke.
     func formatName(_ formatId: Kennung?) -> String? {
         formate.first(where: { $0.id == formatId })?.name

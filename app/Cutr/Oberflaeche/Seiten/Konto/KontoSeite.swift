@@ -58,31 +58,27 @@ struct KontoSeite: View {
         .background(Farbe.hintergrund.wert)
         .navigationTitle("Konto")
         .navigationBarTitleDisplayMode(.inline)
-        .alert(
-            "Abmelden?",
-            isPresented: Binding(
+        .bestaetigung(
+            istOffen: Binding(
                 get: { anmeldung?.abmeldenNachfrage ?? false },
-                set: { anmeldung?.abmeldenNachfrage = $0 })
+                set: { anmeldung?.abmeldenNachfrage = $0 }),
+            titel: "Abmelden?",
+            text: AnmeldeSaetze.abmeldenSatz(wartend: anmeldung?.wartend ?? 0),
+            bestaetigenTitel: "Abmelden",
+            kennung: Bedienkennung.kontoAbmeldenBestaetigen
         ) {
-            Button("Abmelden", role: .destructive) {
-                if let anmeldung { Task { await anmeldung.abmelden() } }
-            }
-            Button("Abbrechen", role: .cancel) {}
-        } message: {
-            Text(AnmeldeSaetze.abmeldenSatz(wartend: anmeldung?.wartend ?? 0))
+            if let anmeldung { Task { await anmeldung.abmelden() } }
         }
-        .alert(
-            "Server ändern?",
-            isPresented: Binding(
+        .bestaetigung(
+            istOffen: Binding(
                 get: { anmeldung?.serverAendernNachfrage ?? false },
-                set: { anmeldung?.serverAendernNachfrage = $0 })
+                set: { anmeldung?.serverAendernNachfrage = $0 }),
+            titel: "Server ändern?",
+            text: "Du wirst abgemeldet und gibst danach die neue Adresse ein. " + AnmeldeSaetze.abmeldenSatz(wartend: anmeldung?.wartend ?? 0),
+            bestaetigenTitel: "Server ändern",
+            kennung: Bedienkennung.kontoServerAendernBestaetigen
         ) {
-            Button("Server ändern", role: .destructive) {
-                if let anmeldung { Task { await anmeldung.serverAendern() } }
-            }
-            Button("Abbrechen", role: .cancel) {}
-        } message: {
-            Text("Du wirst abgemeldet und gibst danach die neue Adresse ein. " + AnmeldeSaetze.abmeldenSatz(wartend: anmeldung?.wartend ?? 0))
+            if let anmeldung { Task { await anmeldung.serverAendern() } }
         }
     }
 

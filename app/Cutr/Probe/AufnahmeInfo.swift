@@ -90,7 +90,7 @@ struct AufnahmeOptionenMenue: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .padding(Abstand.rand)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Radius.karte, style: .continuous))
+        .glassEffect(.regular, in: Rundung.rund(Radius.karte))
         .accessibilityAddTraits(.isModal)
     }
 
@@ -155,7 +155,7 @@ struct AufnahmeOptionenMenue: View {
     /// Kreis. Warnt die Kamera, sitzt das „!“ auf der Ecke der Pille.
     private func vorschau(_ kamera: AufnahmeKamera) -> some View {
         let imBild = sichtbar.contains(kamera.buchstabe)
-        let form = RoundedRectangle(cornerRadius: Radius.kachelBild, style: .continuous)
+        let form = Rundung.rund(Radius.kachelBild)
         return Taste(haptik: .auswahl, aktion: { kameraTipp(kamera.buchstabe) }) {
             ZStack(alignment: .bottomLeading) {
                 if kamera.buchstabe == bildBei {
@@ -349,7 +349,7 @@ struct AufnahmeInfoBlock: View {
         }
         .padding(Abstand.normal)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Farbe.fuellung.wert, in: RoundedRectangle(cornerRadius: Radius.plakette, style: .continuous))
+        .background(Farbe.fuellung.wert, in: Rundung.rund(Radius.plakette))
         .accessibilityElement(children: .combine)
     }
 

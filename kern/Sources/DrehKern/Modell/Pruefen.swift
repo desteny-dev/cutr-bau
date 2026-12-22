@@ -141,6 +141,21 @@ extension Format {
     }
 }
 
+extension Ort {
+    /// Was dem Ort fehlt, damit das Daten-Format es annimmt (leer = in Ordnung). Dazu zwei Regeln des Kerns, die das Schema
+    /// nicht ausdrückt: Breite und Länge nur zusammen; ein Ort steht nicht unter sich selbst.
+    public var maengel: [Mangel] {
+        var m = MaengelListe()
+        m.kopf(schemaVersion: schemaVersion, version: version)
+        m.wenn(name.isEmpty, "name", "Der Name des Ortes fehlt.")
+        m.wenn(ueberId == id, "ueber_id", "Ein Ort kann nicht unter sich selbst stehen.")
+        m.wenn((breite == nil) != (laenge == nil), "lat", "Breite und Länge gehören zusammen.")
+        if let breite { m.wenn(!(-90.0...90.0).contains(breite), "lat", "Die Breite liegt zwischen -90 und 90.") }
+        if let laenge { m.wenn(!(-180.0...180.0).contains(laenge), "lon", "Die Länge liegt zwischen -180 und 180.") }
+        return m.alle
+    }
+}
+
 extension Video {
     /// Was dem Video fehlt, damit das Daten-Format es annimmt (leer = in Ordnung).
     public var maengel: [Mangel] {

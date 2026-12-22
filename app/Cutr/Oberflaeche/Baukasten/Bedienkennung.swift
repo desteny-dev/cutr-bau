@@ -67,6 +67,11 @@ enum Bedienkennung {
 
     static let rueckgaengig = "rueckgaengig"
     static let blattSchliessen = "blatt_schliessen"
+    /// „Abbrechen“ in der Bestätigung (`bestaetigung(...)`); den Knopf für die Handlung benennt die Seite.
+    static let bestaetigungAbbrechen = "bestaetigung_abbrechen"
+    /// Die Bestätigungen auf der Konto-Seite: der Knopf, der wirklich abmeldet bzw. den Server ändert.
+    static let kontoAbmeldenBestaetigen = "konto_abmelden_bestaetigen"
+    static let kontoServerAendernBestaetigen = "konto_server_aendern_bestaetigen"
 
     /// Die Aufklapp-Zeile „weitere“ auf der Seite Dreh und die beiden Muster im Baukasten (kein Knopf der App).
     static let aufklapper = "aufklapper"

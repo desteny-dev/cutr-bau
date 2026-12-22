@@ -113,7 +113,7 @@ struct WiedergabeAnsicht: View {
             }
             .frame(maxWidth: .infinity, maxHeight: seitenverhaeltnis == nil ? .infinity : Mass.wiedergabeHoehe)
             .modifier(SeitenverhaeltnisWahl(wert: seitenverhaeltnis))
-            .clipShape(RoundedRectangle(cornerRadius: Radius.kachelBild, style: .continuous))
+            .clipShape(Rundung.rund(Radius.kachelBild))
             .contentShape(Rectangle())
         }
         .accessibilityLabel(spieler.laeuft ? "Anhalten" : "Abspielen")
@@ -208,7 +208,7 @@ struct WiedergabeStreifen: View {
             let breite = geo.size.width
             ZStack(alignment: .leading) {
                 ForEach(Array(spieler.film.streifen.enumerated()), id: \.offset) { _, teil in
-                    RoundedRectangle(cornerRadius: Radius.saeule, style: .continuous)
+                    Rundung.rund(Radius.saeule)
                         .fill(teil.fehlt ? Farbe.trennlinie.wert : Farbe.fuellung.wert)
                         .frame(width: max(1, breite * CGFloat(teil.bisPromille - teil.vonPromille) / 1000 - Abstand.winzig))
                         .offset(x: breite * CGFloat(teil.vonPromille) / 1000)

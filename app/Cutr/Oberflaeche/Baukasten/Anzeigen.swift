@@ -104,7 +104,7 @@ struct FolgePlakette: View {
             .lineLimit(1)
             .padding(.horizontal, Mass.plaketteRandWaagrecht)
             .padding(.vertical, Mass.plaketteRandSenkrecht)
-            .background(farbe.flaeche, in: RoundedRectangle(cornerRadius: Radius.plakette, style: .continuous))
+            .background(farbe.flaeche, in: Rundung.rund(Radius.plakette))
             .accessibilityLabel("Folge \(plakette.text)")
     }
 }
@@ -124,7 +124,7 @@ struct FormatMarke: View {
             .lineLimit(1)
             .padding(.horizontal, Mass.plaketteRandWaagrecht)
             .padding(.vertical, Mass.plaketteRandSenkrecht)
-            .background(farbe.flaeche, in: RoundedRectangle(cornerRadius: Radius.plakette, style: .continuous))
+            .background(farbe.flaeche, in: Rundung.rund(Radius.plakette))
             .accessibilityLabel("Format \(name)")
     }
 }
@@ -145,7 +145,7 @@ struct TaktBalken: View {
     var body: some View {
         HStack(spacing: Abstand.klein) {
             ForEach(0..<max(ziel, 1), id: \.self) { stelle in
-                RoundedRectangle(cornerRadius: Radius.taktBalken, style: .continuous)
+                Rundung.rund(Radius.taktBalken)
                     .fill(stelle < erledigt ? farbe.wert : Farbe.fuellung.wert)
                     .frame(height: Mass.taktBalken)
             }
@@ -325,13 +325,7 @@ struct Saeulen: View {
     }
 
     private var form: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(
-            topLeadingRadius: Radius.saeule,
-            bottomLeadingRadius: Radius.saeuleFuss,
-            bottomTrailingRadius: Radius.saeuleFuss,
-            topTrailingRadius: Radius.saeule,
-            style: .continuous
-        )
+        Rundung.ungleich(obenLinks: Radius.saeule, untenLinks: Radius.saeuleFuss, untenRechts: Radius.saeuleFuss, obenRechts: Radius.saeule)
     }
 
     /// Höhe einer Säule in Punkten aus ihrem Anteil (0…1000) an der höchsten.
@@ -356,7 +350,7 @@ struct StandFuellung: View {
     var vorschau: Image? = nil
 
     private var form: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Radius.vorschau, style: .continuous)
+        Rundung.rund(Radius.vorschau)
     }
 
     var body: some View {
@@ -483,7 +477,7 @@ struct TitelBild: View {
                 .padding(.bottom, -Abstand.normal)
         }
         .aspectRatio(seitenverhaeltnis ?? bildformat.seitenverhaeltnis, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .clipShape(Rundung.rund(radius))
         .accessibilityHidden(true)
     }
 
@@ -528,7 +522,7 @@ struct RueckgaengigHinweis: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Abstand.rand)
             .padding(.vertical, Abstand.mittel)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Radius.karte, style: .continuous))
+            .glassEffect(.regular, in: Rundung.rund(Radius.karte))
         }
     }
 

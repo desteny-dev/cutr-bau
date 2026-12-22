@@ -248,7 +248,7 @@ struct VideoTimelineBlock: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay {
             if dran {
-                RoundedRectangle(cornerRadius: Radius.kachelBild, style: .continuous)
+                Rundung.rund(Radius.kachelBild)
                     .strokeBorder(StandFarbe.dran.wert, lineWidth: Mass.auswahlRahmen)
                     .allowsHitTesting(false)
             }

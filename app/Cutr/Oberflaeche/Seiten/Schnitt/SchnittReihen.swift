@@ -148,7 +148,7 @@ struct SchnittReihen: View {
                     .frame(width: max(x(lage.bisMs) - x(lage.vonMs) - Abstand.winzig, 0), height: Mass.schnittKapitel, alignment: .leading)
                     .background(
                         KapitelFarbe.fuellung(lage.kapitel.ton, ebene: .kapitel),
-                        in: RoundedRectangle(cornerRadius: Radius.saeule, style: .continuous))
+                        in: Rundung.rund(Radius.saeule))
                     .clipped()
                     .padding(.trailing, Abstand.winzig)
             }
@@ -184,7 +184,7 @@ struct SchnittReihen: View {
     private func stueckFeld(_ s: SchnittStueck, _ lage: StueckLage) -> some View {
         let gewaehlt = s.id == modell.gewaehlt
         let ton = modell.kapitel.indices.contains(s.kapitel) ? modell.kapitel[s.kapitel].ton : 1
-        let form = RoundedRectangle(cornerRadius: Radius.saeule, style: .continuous)
+        let form = Rundung.rund(Radius.saeule)
         return Taste(haptik: .auswahl, stil: .zeile, aktion: { waehle(s.id) }) {
             VStack(alignment: .leading, spacing: Abstand.winzig) {
                 Text(s.name)
@@ -364,7 +364,7 @@ struct SchnittReihen: View {
 
     private func kameraFeld(_ lage: SchnittKameraLage) -> some View {
         let gewaehlt = lage.stueckId == modell.gewaehlt
-        let form = RoundedRectangle(cornerRadius: Radius.saeule, style: .continuous)
+        let form = Rundung.rund(Radius.saeule)
         return Taste(haptik: .leicht, stil: .zeile, aktion: { kamera(lage.stueckId, lage.vonMs) }) {
             Text(lage.kamera.rawValue)
                 .font(Schrift.beschriftung.font)

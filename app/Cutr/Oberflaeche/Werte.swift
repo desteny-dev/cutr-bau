@@ -384,6 +384,24 @@ enum Radius {
     }
 }
 
+/// Apple-Rundung (R13): überall die kontinuierliche Kurve („Squircle“) – die einzige Stelle, an der ein abgerundetes Rechteck entsteht.
+/// Kreise und Kapseln bleiben, was sie sind. `vor_push` meldet jedes `RoundedRectangle`, `UnevenRoundedRectangle`, `.cornerRadius` und
+/// `.rect(cornerRadius:)` außerhalb dieser Datei.
+enum Rundung {
+    static func rund(_ radius: CGFloat) -> RoundedRectangle {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+    }
+
+    static func ungleich(
+        obenLinks: CGFloat = 0, untenLinks: CGFloat = 0, untenRechts: CGFloat = 0, obenRechts: CGFloat = 0
+    ) -> UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: obenLinks, bottomLeadingRadius: untenLinks,
+            bottomTrailingRadius: untenRechts, topTrailingRadius: obenRechts,
+            style: .continuous)
+    }
+}
+
 enum Mass {
     /// Kleinste Tippfläche (44 × 44 pt).
     static let tippMin: CGFloat = 44

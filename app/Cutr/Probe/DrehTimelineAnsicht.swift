@@ -67,7 +67,7 @@ struct DrehTimelineAnsicht: View {
         }
         .padding(Abstand.normal)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Radius.karte, style: .continuous))
+        .glassEffect(.regular, in: Rundung.rund(Radius.karte))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Bedienkennung.aufnahme(gross ? "timeline_gross" : "timeline"))
         .onChange(of: daten.aufnahmeLaeuft) { _, laeuft in
@@ -136,7 +136,7 @@ struct DrehTimelineAnsicht: View {
         let breitePt = max(Double(Mass.zeigerBreite) * 2, sicht.breite(vonMs: pille.vonMs, bisMs: pille.bisMs) - abstand)
         let x = sicht.x(ms: Double(pille.vonMs))
         let vorlaeufig = daten.stand.anzeige.vorlaeufigePillen.contains(pille.id)
-        let form = RoundedRectangle(cornerRadius: gross ? Radius.plakette : zeilenHoehe / 2, style: .continuous)
+        let form = Rundung.rund(gross ? Radius.plakette : zeilenHoehe / 2)
         let rand = aktiv ? Farbe.text.wert : pille.stand.randFarbe
         let strich = StrokeStyle(lineWidth: gross ? Mass.auswahlRahmen : 1, dash: vorlaeufig ? [5, 4] : [])
         return ZStack(alignment: .leading) {

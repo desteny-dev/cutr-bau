@@ -257,7 +257,7 @@ struct WochenStreifen: View {
             .frame(height: hoehe)
             .background(
                 istGewaehlt ? Farbe.fuellung.wert : Color.clear,
-                in: RoundedRectangle(cornerRadius: Radius.kachelBild, style: .continuous))
+                in: Rundung.rund(Radius.kachelBild))
             .contentShape(Rectangle())
         }
         .accessibilityElement(children: .ignore)
@@ -432,7 +432,7 @@ struct MonatsKalender: View {
             .frame(height: tagHoehe)
             .background(
                 istGewaehlt ? Farbe.fuellung.wert : Color.clear,
-                in: RoundedRectangle(cornerRadius: Radius.kachelBild, style: .continuous))
+                in: Rundung.rund(Radius.kachelBild))
             .opacity(tag.gehoertZuAnderemMonat ? Mass.blass : 1)
             .contentShape(Rectangle())
         }
@@ -487,10 +487,10 @@ struct MonatsKalender: View {
 
 // MARK: - Video am Tag
 
-/// Zeile eines Videos in der Liste des geöffneten Tags: Zeichen des Stands (Verzug = roter Punkt), Titel, darunter das Format
-/// ausgeschrieben in seiner Farbe (`FormatMarke`), das Zeichen für das Bildformat und – nur wenn nötig – der Satz „Seit 10 Tagen
-/// im Verzug“ bzw. „Geplant für 7.12.“ (`DrehEintrag.angabe`). D12: kein Kürzel und kein Stand-Wort; den Stand zeigt das
-/// Zeichen vorn, VoiceOver liest ihn vor (`untertext`). Antippen öffnet das Video.
+/// Zeile eines Videos in der Liste des geöffneten Tags (R13, Variante B): dieselbe Zeile wie überall (`VideoKennzeileAnsicht`, die
+/// Werte kommen aus `DrehEintrag.kennzeile`): Bild mit Folge-Nummer, Titel, darunter das Format ausgeschrieben, das Zeichen für das
+/// Bildformat und – nur wenn nötig – der Satz „Seit 10 Tagen im Verzug“ bzw. „Geplant für 7.12.“ (`DrehEintrag.angabe`); hinten der
+/// Stand als Ring (Verzug = roter Punkt). Kein Kürzel und kein Stand-Wort; VoiceOver liest den Stand vor. Antippen öffnet das Video.
 /// `knapp` (D10, Tab Dreh als feste Fläche): genau `DrehFlaeche.zeilenHoehe` hoch, Titel und Unterzeile je einzeilig.
 struct DrehVideoZeile: View {
     let eintrag: DrehEintrag
@@ -499,62 +499,9 @@ struct DrehVideoZeile: View {
 
     var body: some View {
         Taste(haptik: .leicht, stil: .zeile, aktion: oeffne) {
-            if knapp {
-                knappeZeile
-            } else {
-                Zeile(
-                    eintrag.video.titel,
-                    vorne: { StandPunkt(zeichen: eintrag.zeichen) },
-                    unten: { unterzeile },
-                    hinten: { ZeilenPfeil() })
-            }
+            VideoKennzeileAnsicht(kennzeile: eintrag.kennzeile, angabe: eintrag.angabe ?? "", knapp: knapp)
         }
-        .accessibilityValue(eintrag.untertext)
         .accessibilityIdentifier(Bedienkennung.video(kennung: eintrag.video.id.text))
-    }
-
-    private var unterzeile: some View {
-        HStack(spacing: Abstand.mittel) {
-            if let name = eintrag.formatName {
-                FormatMarke(name: name, farbe: eintrag.formatFarbe ?? .grau)
-            }
-            BildformatZeichen(bildformat: eintrag.video.art.bildformat)
-            if let angabe = eintrag.angabe {
-                Nebentext(angabe)
-            }
-        }
-    }
-
-    /// Die knappe Zeile: gleiche Teile wie `Zeile`, aber feste Höhe, damit die Fläche weiß, wie viele passen.
-    private var knappeZeile: some View {
-        HStack(spacing: Abstand.normal) {
-            StandPunkt(zeichen: eintrag.zeichen)
-            VStack(alignment: .leading, spacing: Abstand.winzig) {
-                Text(eintrag.video.titel)
-                    .font(Schrift.zeilenTitel.font)
-                    .foregroundStyle(Farbe.text.wert)
-                    .lineLimit(1)
-                HStack(spacing: Abstand.mittel) {
-                    if let name = eintrag.formatName {
-                        FormatMarke(name: name, farbe: eintrag.formatFarbe ?? .grau)
-                    }
-                    BildformatZeichen(bildformat: eintrag.video.art.bildformat)
-                    if let angabe = eintrag.angabe {
-                        Text(angabe)
-                            .font(Schrift.nebentext.font)
-                            .foregroundStyle(Farbe.nebentext.wert)
-                            .lineLimit(1)
-                    }
-                }
-            }
-            Spacer(minLength: Abstand.mittel)
-            ZeilenPfeil()
-        }
-        .padding(.horizontal, Abstand.rand)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: CGFloat(DrehFlaeche.zeilenHoehe))
-        .dynamicTypeSize(...Werte.groessteSchriftLeiste)
-        .contentShape(Rectangle())
     }
 }
 
@@ -569,7 +516,7 @@ struct NeuesVideoFeldAnsicht: View {
     let aktion: () -> Void
 
     private var form: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Radius.vorschau, style: .continuous)
+        Rundung.rund(Radius.vorschau)
     }
 
     private var seitenverhaeltnis: CGFloat {

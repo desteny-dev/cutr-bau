@@ -209,8 +209,9 @@ struct KanalSeite: View {
     }
 }
 
-/// Eine Zeile wie in der YouTube-App (D8): links das kleine Bild im echten Seitenverhältnis (16:9 ist die Fläche), rechts der Titel,
-/// darunter „3,2k Aufrufe · vor 3 Tagen“ und das Zeichen fürs Bildformat. Antippen öffnet die Seite des Videos.
+/// Eine Zeile im Kanal (R13, Variante B): dieselbe Zeile wie überall (`VideoKennzeileAnsicht`) – Bild im Seitenverhältnis des Videos mit
+/// der Folge-Nummer, Titel, Format ausgeschrieben, Zeichen fürs Bildformat und „3,2k Aufrufe · vor 3 Tagen“, hinten der Ring
+/// (online) und der Pfeil. Antippen öffnet die Seite des Videos.
 struct KanalVideoZeile: View {
     @Environment(AppZustand.self) private var zustand
     let video: Video
@@ -220,38 +221,9 @@ struct KanalVideoZeile: View {
 
     var body: some View {
         Taste(haptik: .leicht, stil: .zeile, aktion: oeffne) {
-            HStack(alignment: .top, spacing: Abstand.normal) {
-                Color.clear
-                    .aspectRatio(Mass.rasterQuer, contentMode: .fit)
-                    .frame(width: Mass.kanalZeilenBild)
-                    .overlay {
-                        TitelBild(
-                            farbe: zustand.formatFarbe(video.formatId), bildformat: video.art.bildformat, radius: Radius.kachelBild)
-                    }
-                VStack(alignment: .leading, spacing: Abstand.winzig) {
-                    Text(video.titel)
-                        .font(Schrift.zeilenTitel.font)
-                        .foregroundStyle(Farbe.text.wert)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    Nebentext(aufrufe + " · " + alter)
-                    BildformatZeichen(bildformat: video.art.bildformat)
-                }
-                Spacer(minLength: 0)
-            }
-            // D9, Grundregel 3: Bild und Text halten Abstand zum Rand und zum Eckradius der Karte (früher klebte das Bild links).
-            .padding(Abstand.normal)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+            VideoKennzeileAnsicht(
+                kennzeile: zustand.kennzeile(von: video, bildStand: .online), angabe: aufrufe + " · " + alter)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(video.titel + ", " + aufrufe + ", " + alter)
-        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(Bedienkennung.video(kennung: video.id.text))
     }
-}
-
-extension Mass {
-    /// Breite des kleinen Bilds in der Video-Zeile des Kanals (YouTube-Liste).
-    static let kanalZeilenBild: CGFloat = 132
 }

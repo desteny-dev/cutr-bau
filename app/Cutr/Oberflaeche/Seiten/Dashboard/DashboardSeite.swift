@@ -125,7 +125,7 @@ struct LeereFlaeche: View {
     let hoehe: CGFloat
 
     var body: some View {
-        RoundedRectangle(cornerRadius: Radius.kachelBild, style: .continuous)
+        Rundung.rund(Radius.kachelBild)
             .strokeBorder(
                 Farbe.vorschauFigur.wert,
                 style: StrokeStyle(lineWidth: Mass.gestrichelt, dash: [Mass.strich, Mass.strichLuecke]))

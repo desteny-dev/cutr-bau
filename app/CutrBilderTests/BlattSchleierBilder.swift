@@ -36,6 +36,36 @@ final class BlattSchleierBilder: XCTestCase {
         try BildHilfe.pruefenUndSchreiben(mit, geraet: geraet, datei: probenOrdner.appendingPathComponent("blatt_schleier__\(geraet.name).png"))
     }
 
+    /// R13: Auch eine Bestätigung („Abmelden?“) ist ein Blatt: Dahinter ist alles abgedunkelt und unscharf.
+    func testBestaetigungDunkeltAb() throws {
+        let geraet = BildHilfe.geraete[2]
+        let ohne = try bild(AnyView(Geruest(ort: .dreh)), geraet: geraet, name: "bestaetigung_ohne")
+        let mit = try bild(AnyView(
+            BlattVorschau(titel: "Abmelden?", hoehe: Self.blattHoehe) {
+                Geruest(ort: .dreh)
+            } inhalt: {
+                BestaetigungKoerper(
+                    text: "Du wirst abgemeldet.", bestaetigenTitel: "Abmelden", kennung: Bedienkennung.kontoAbmeldenBestaetigen,
+                    schliessen: {}, bestaetigen: {})
+            }
+        ), geraet: geraet, name: "bestaetigung_mit")
+        let ohneWerte = try XCTUnwrap(Self.werte(ohne), "Bild ohne Bestätigung ohne Pixel")
+        let mitWerte = try XCTUnwrap(Self.werte(mit), "Bild mit Bestätigung ohne Pixel")
+        XCTAssertLessThan(mitWerte.helligkeit, ohneWerte.helligkeit, "Hinter der Bestätigung ist nicht abgedunkelt")
+        XCTAssertLessThan(mitWerte.kanten, ohneWerte.kanten, "Hinter der Bestätigung ist nicht unscharf")
+    }
+
+    /// R13: Ist die Kanal-Pille aufgeklappt, dunkelt auch die Tab-Leiste unten ab (der untere Streifen des Bildes).
+    func testLeisteDunkeltBeiKanalPilleAb() throws {
+        let geraet = BildHilfe.geraete[2]
+        let zu = try bild(AnyView(Geruest(ort: .dreh)), geraet: geraet, name: "leiste_zu")
+        let offen = try bild(AnyView(Geruest(ort: .dreh, kanalOffen: true)), geraet: geraet, name: "leiste_offen")
+        let zuWerte = try XCTUnwrap(Self.werte(zu, unten: true), "Bild ohne Pille ohne Pixel")
+        let offenWerte = try XCTUnwrap(Self.werte(offen, unten: true), "Bild mit Pille ohne Pixel")
+        XCTAssertLessThan(offenWerte.helligkeit, zuWerte.helligkeit, "Die Tab-Leiste ist bei offener Kanal-Pille nicht abgedunkelt")
+        XCTAssertLessThan(offenWerte.kanten, zuWerte.kanten, "Die Tab-Leiste ist bei offener Kanal-Pille nicht unscharf")
+    }
+
     private func bild(_ ansicht: AnyView, geraet: BildHilfe.Geraet, name: String) throws -> UIImage {
         let fertig = AnyView(ansicht.environment(AppZustand.beispiel()).environment(\.ohneBewegung, true))
         return try BildHilfe.bild(von: fertig, modus: .hell, geraet: geraet, name: name)
@@ -48,8 +78,11 @@ final class BlattSchleierBilder: XCTestCase {
         let kanten: Double
     }
 
-    /// Helligkeit und Kantenstärke des oberen Teils, auf ein Drittel verkleinert.
-    static func werte(_ bild: UIImage) -> Werte? {
+    /// So viel des Bildes (von unten) ist die Tab-Leiste (R13).
+    private static let untererAnteil = 0.12
+
+    /// Helligkeit und Kantenstärke des oberen Teils (mit `unten` des unteren Streifens mit der Tab-Leiste), auf ein Drittel verkleinert.
+    static func werte(_ bild: UIImage, unten: Bool = false) -> Werte? {
         guard let cg = bild.cgImage else { return nil }
         let breite = max(2, cg.width / 3)
         let hoehe = max(2, cg.height / 3)
@@ -63,12 +96,13 @@ final class BlattSchleierBilder: XCTestCase {
         }
         guard gezeichnet else { return nil }
         // Zeile 0 im Speicher ist die oberste Zeile des Bildes.
-        let zeilen = max(1, Int(Double(hoehe) * obererAnteil))
+        let zeilen = max(1, Int(Double(hoehe) * (unten ? untererAnteil : obererAnteil)))
+        let erste = unten ? hoehe - zeilen : 0
         var summe = 0.0
         var kanten = 0.0
         var anzahl = 0
         var paare = 0
-        for y in 0..<zeilen {
+        for y in erste..<(erste + zeilen) {
             var vorher: Double?
             for x in 0..<breite {
                 let i = (y * breite + x) * 4

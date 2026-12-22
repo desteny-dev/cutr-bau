@@ -2,7 +2,7 @@ import SwiftUI
 import DrehKern
 
 // Die vier Fassungen der Video-Zeile, die mehrere Seiten brauchen. Welche Angaben unter dem Titel stehen,
-// steht nur hier; die Werte selbst kommen aus dem Kern.
+// steht nur hier; die Werte selbst kommen aus dem Kern (Format, Folge-Nummer, Ring: `VideoKennzeile`).
 
 extension VideoZeile {
     /// Die Plattformen, auf denen ein Video online ist, in der festen Reihenfolge YouTube, Instagram, TikTok, Pinterest.
@@ -16,7 +16,6 @@ extension VideoZeile {
         self.init(
             video: eintrag.video,
             stand: .online,
-            formatName: zustand.formatName(eintrag.video.formatId),
             angaben: [Zahlen.zeitText(eintrag.zeit, jetzt: zustand.jetzt)],
             plattformen: VideoZeile.plattformen(von: eintrag.video),
             oeffne: oeffne
@@ -30,7 +29,6 @@ extension VideoZeile {
         self.init(
             video: eintrag.video,
             stand: stand,
-            formatName: zustand.formatName(eintrag.video.formatId),
             angaben: [],
             plattformen: VideoZeile.plattformen(von: eintrag.video),
             oeffne: oeffne
@@ -47,7 +45,6 @@ extension VideoZeile {
         self.init(
             video: eintrag.video,
             stand: zustand.bildStand(von: eintrag.video),
-            formatName: zustand.formatName(eintrag.video.formatId),
             angaben: angaben,
             oeffne: oeffne
         )
@@ -68,7 +65,6 @@ extension VideoZeile {
         self.init(
             video: eintrag.video,
             stand: stand,
-            formatName: zustand.formatName(eintrag.video.formatId),
             angaben: angaben,
             plattformen: eintrag.kommt ? [] : VideoZeile.plattformen(von: eintrag.video),
             oeffne: oeffne

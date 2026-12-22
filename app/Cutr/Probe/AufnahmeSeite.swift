@@ -298,7 +298,7 @@ struct AufnahmeSeite: View {
         return inhalt()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .frame(height: max(0, hoehe), alignment: .top)
-            .clipShape(RoundedRectangle(cornerRadius: Radius.karte, style: .continuous))
+            .clipShape(Rundung.rund(Radius.karte))
             .contentShape(Rectangle())
             .onTapGesture {
                 if !istGross { macheGross(art) }
@@ -423,7 +423,7 @@ struct AufnahmeSeite: View {
                 .padding(Abstand.mittel)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: Radius.kachelBild, style: .continuous))
+        .clipShape(Rundung.rund(Radius.kachelBild))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Bedienkennung.aufnahme("bild_" + buchstabe.rawValue))
     }

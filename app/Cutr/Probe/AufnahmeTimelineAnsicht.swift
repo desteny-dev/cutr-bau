@@ -70,7 +70,7 @@ struct AufnahmeStellenKlein: View {
         .padding(Abstand.normal)
         // D10: Das Glas füllt den ganzen Bereich bis zum Griff – kein leerer Streifen zwischen Timeline und Text.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Radius.karte, style: .continuous))
+        .glassEffect(.regular, in: Rundung.rund(Radius.karte))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Bedienkennung.aufnahme("timeline"))
     }
@@ -219,7 +219,7 @@ struct AufnahmeStellenGross: View {
         }
         .padding(Abstand.normal)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Radius.karte, style: .continuous))
+        .glassEffect(.regular, in: Rundung.rund(Radius.karte))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Bedienkennung.aufnahme("timeline_gross"))
     }
@@ -267,7 +267,7 @@ struct AufnahmeStellenGross: View {
     /// Eine Pille: Füllung = Farbe des Kapitels in der Stufe der Ebene (D10, Farbfamilie), Rand = Stand, weißer Rand = aktiv. Ein festgehaltener Take trägt ein Schloss
     /// (Szene und Abschnitte); eine Szene mit mehr Zeit trägt „+0:05“.
     private func pille(_ stelle: AufnahmeStelle) -> some View {
-        let form = RoundedRectangle(cornerRadius: Radius.plakette, style: .continuous)
+        let form = Rundung.rund(Radius.plakette)
         return Taste(haptik: .auswahl, aktion: { stelleTipp(stelle) }) {
             HStack(spacing: Abstand.klein) {
                 Text(stelle.name)
@@ -384,10 +384,10 @@ struct AufnahmeZelle: View {
         .padding(.horizontal, Abstand.mittel)
         .frame(maxWidth: .infinity)
         .frame(height: Mass.tippMin)
-        .background(gewaehlt ? Farbe.auswahl.wert : Farbe.fuellung.wert, in: RoundedRectangle(cornerRadius: Radius.plakette, style: .continuous))
+        .background(gewaehlt ? Farbe.auswahl.wert : Farbe.fuellung.wert, in: Rundung.rund(Radius.plakette))
         .overlay {
             if gewaehlt {
-                RoundedRectangle(cornerRadius: Radius.plakette, style: .continuous)
+                Rundung.rund(Radius.plakette)
                     .strokeBorder(Farbe.akzent.wert, lineWidth: Mass.auswahlRahmen)
             }
         }
@@ -422,7 +422,7 @@ struct AufnahmeDetail: View {
         }
         .padding(Abstand.normal)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Radius.karte, style: .continuous))
+        .glassEffect(.regular, in: Rundung.rund(Radius.karte))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Bedienkennung.aufnahme("detail"))
     }
@@ -485,10 +485,10 @@ struct AufnahmeDetail: View {
             .frame(height: Mass.tippMin)
             .background(
                 take.gewaehlt ? Farbe.auswahl.wert : Farbe.fuellung.wert,
-                in: RoundedRectangle(cornerRadius: Radius.plakette, style: .continuous))
+                in: Rundung.rund(Radius.plakette))
             .overlay {
                 if take.gewaehlt {
-                    RoundedRectangle(cornerRadius: Radius.plakette, style: .continuous)
+                    Rundung.rund(Radius.plakette)
                         .strokeBorder(Farbe.akzent.wert, lineWidth: Mass.auswahlRahmen)
                 }
             }
@@ -598,7 +598,7 @@ struct AufnahmeTakesPopup: View {
             }
         }
         .padding(Abstand.rand)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Radius.karte, style: .continuous))
+        .glassEffect(.regular, in: Rundung.rund(Radius.karte))
         .accessibilityAddTraits(.isModal)
     }
 

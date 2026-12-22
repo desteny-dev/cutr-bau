@@ -31,6 +31,8 @@ public struct Dazu: Codable, Hashable, Sendable {
     /// Feste Kennung der Zugabe (FK3A): bleibt gleich, wenn davor eine Zugabe eingefügt oder entfernt wird. Korrekturen
     /// (`dazu_id`) zeigen auf sie. Fehlt sie (alte Pläne, Zugaben von Claude): `Dazu.kennung(teil:stelle:)`, siehe `Dazu.festeKennung`.
     public var id: Kennung?
+    /// Felder, die dieser Kern nicht kennt (PF1): bleiben beim Speichern unverändert erhalten.
+    public var unbekannteFelder: [String: JSONWert] = [:]
 
     public init(art: DazuArt, text: String, materialId: Kennung? = nil, id: Kennung? = nil) {
         self.art = art
@@ -39,11 +41,29 @@ public struct Dazu: Codable, Hashable, Sendable {
         self.id = id
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case art
         case text
         case materialId = "material_id"
         case id
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: FeldSchluessel.self)
+        art = try c.lesen(CodingKeys.art)
+        text = try c.lesen(CodingKeys.text)
+        materialId = try c.lesenOptional(CodingKeys.materialId)
+        id = try c.lesenOptional(CodingKeys.id)
+        unbekannteFelder = try c.unbekannte(ausser: CodingKeys.namen)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: FeldSchluessel.self)
+        try c.schreiben(art, CodingKeys.art)
+        try c.schreiben(text, CodingKeys.text)
+        try c.schreibenOptional(materialId, CodingKeys.materialId)
+        try c.schreibenOptional(id, CodingKeys.id)
+        try c.schreibenUnbekannte(unbekannteFelder, ausser: CodingKeys.namen)
     }
 }
 
@@ -51,15 +71,31 @@ public struct Dazu: Codable, Hashable, Sendable {
 public struct Marker: Codable, Hashable, Sendable {
     public var text: String
     public var stelleMs: Int?
+    /// Felder, die dieser Kern nicht kennt (PF1): bleiben beim Speichern unverändert erhalten.
+    public var unbekannteFelder: [String: JSONWert] = [:]
 
     public init(text: String, stelleMs: Int? = nil) {
         self.text = text
         self.stelleMs = stelleMs
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case text
         case stelleMs = "stelle_ms"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: FeldSchluessel.self)
+        text = try c.lesen(CodingKeys.text)
+        stelleMs = try c.lesenOptional(CodingKeys.stelleMs)
+        unbekannteFelder = try c.unbekannte(ausser: CodingKeys.namen)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: FeldSchluessel.self)
+        try c.schreiben(text, CodingKeys.text)
+        try c.schreibenOptional(stelleMs, CodingKeys.stelleMs)
+        try c.schreibenUnbekannte(unbekannteFelder, ausser: CodingKeys.namen)
     }
 }
 
@@ -74,19 +110,46 @@ public struct TeilAbschnitt: Codable, Hashable, Sendable {
     public var abSatz: Int
     /// Gewünschte Kamera für diesen Abschnitt (DA01); nil = es gilt der Wunsch der Szene (`Teil.kameraWunsch`).
     public var kameraWunsch: KameraBuchstabe?
+    /// Format 3 (PF1): der Ort dieses Abschnitts; nil = er erbt (`PlanErbe.ort`).
+    public var ortId: Kennung?
+    /// Felder, die dieser Kern nicht kennt (PF1): bleiben beim Speichern unverändert erhalten.
+    public var unbekannteFelder: [String: JSONWert] = [:]
 
-    public init(id: Kennung = Kennung(), titel: String? = nil, abSatz: Int, kameraWunsch: KameraBuchstabe? = nil) {
+    public init(id: Kennung = Kennung(), titel: String? = nil, abSatz: Int, kameraWunsch: KameraBuchstabe? = nil,
+                ortId: Kennung? = nil) {
         self.id = id
         self.titel = titel
         self.abSatz = abSatz
         self.kameraWunsch = kameraWunsch
+        self.ortId = ortId
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id
         case titel
         case abSatz = "ab_satz"
         case kameraWunsch = "kamera_wunsch"
+        case ortId = "ort_id"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: FeldSchluessel.self)
+        id = try c.lesen(CodingKeys.id)
+        titel = try c.lesenOptional(CodingKeys.titel)
+        abSatz = try c.lesen(CodingKeys.abSatz)
+        kameraWunsch = try c.lesenOptional(CodingKeys.kameraWunsch)
+        ortId = try c.lesenOptional(CodingKeys.ortId)
+        unbekannteFelder = try c.unbekannte(ausser: CodingKeys.namen)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: FeldSchluessel.self)
+        try c.schreiben(id, CodingKeys.id)
+        try c.schreibenOptional(titel, CodingKeys.titel)
+        try c.schreiben(abSatz, CodingKeys.abSatz)
+        try c.schreibenOptional(kameraWunsch, CodingKeys.kameraWunsch)
+        try c.schreibenOptional(ortId, CodingKeys.ortId)
+        try c.schreibenUnbekannte(unbekannteFelder, ausser: CodingKeys.namen)
     }
 }
 
@@ -107,6 +170,12 @@ public struct Teil: Codable, Hashable, Sendable {
     public var festeDauerMs: Int?
     /// Die dritte Ebene (Auftrag D8); nil = die Szene hat keine Abschnitte.
     public var abschnitte: [TeilAbschnitt]?
+    /// Format 3 (PF1): der Ort dieser Szene; nil = sie erbt vom Kapitel (`PlanErbe.ort`).
+    public var ortId: Kennung?
+    /// Format 3 (PF1): wie in dieser Szene gesprochen wird; nil = sie erbt vom Kapitel.
+    public var sprechArt: DrehTextModus?
+    /// Felder, die dieser Kern nicht kennt (PF1): bleiben beim Speichern unverändert erhalten.
+    public var unbekannteFelder: [String: JSONWert] = [:]
 
     public init(
         id: Kennung = Kennung(),
@@ -119,7 +188,9 @@ public struct Teil: Codable, Hashable, Sendable {
         marker: [Marker] = [],
         imDrehZeigen: DrehAnzeige = .text,
         festeDauerMs: Int? = nil,
-        abschnitte: [TeilAbschnitt]? = nil
+        abschnitte: [TeilAbschnitt]? = nil,
+        ortId: Kennung? = nil,
+        sprechArt: DrehTextModus? = nil
     ) {
         self.id = id
         self.titel = titel
@@ -132,9 +203,11 @@ public struct Teil: Codable, Hashable, Sendable {
         self.imDrehZeigen = imDrehZeigen
         self.festeDauerMs = festeDauerMs
         self.abschnitte = abschnitte
+        self.ortId = ortId
+        self.sprechArt = sprechArt
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id
         case titel
         case art
@@ -146,6 +219,44 @@ public struct Teil: Codable, Hashable, Sendable {
         case imDrehZeigen = "im_dreh_zeigen"
         case festeDauerMs = "feste_dauer_ms"
         case abschnitte
+        case ortId = "ort_id"
+        case sprechArt = "sprech_art"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: FeldSchluessel.self)
+        id = try c.lesen(CodingKeys.id)
+        titel = try c.lesen(CodingKeys.titel)
+        art = try c.lesen(CodingKeys.art)
+        text = try c.lesen(CodingKeys.text)
+        stichworte = try c.lesen(CodingKeys.stichworte)
+        kameraWunsch = try c.lesenOptional(CodingKeys.kameraWunsch)
+        dazu = try c.lesen(CodingKeys.dazu)
+        marker = try c.lesen(CodingKeys.marker)
+        imDrehZeigen = try c.lesen(CodingKeys.imDrehZeigen)
+        festeDauerMs = try c.lesenOptional(CodingKeys.festeDauerMs)
+        abschnitte = try c.lesenOptional(CodingKeys.abschnitte)
+        ortId = try c.lesenOptional(CodingKeys.ortId)
+        sprechArt = try c.lesenOptional(CodingKeys.sprechArt)
+        unbekannteFelder = try c.unbekannte(ausser: CodingKeys.namen)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: FeldSchluessel.self)
+        try c.schreiben(id, CodingKeys.id)
+        try c.schreiben(titel, CodingKeys.titel)
+        try c.schreiben(art, CodingKeys.art)
+        try c.schreiben(text, CodingKeys.text)
+        try c.schreiben(stichworte, CodingKeys.stichworte)
+        try c.schreibenOptional(kameraWunsch, CodingKeys.kameraWunsch)
+        try c.schreiben(dazu, CodingKeys.dazu)
+        try c.schreiben(marker, CodingKeys.marker)
+        try c.schreiben(imDrehZeigen, CodingKeys.imDrehZeigen)
+        try c.schreibenOptional(festeDauerMs, CodingKeys.festeDauerMs)
+        try c.schreibenOptional(abschnitte, CodingKeys.abschnitte)
+        try c.schreibenOptional(ortId, CodingKeys.ortId)
+        try c.schreibenOptional(sprechArt, CodingKeys.sprechArt)
+        try c.schreibenUnbekannte(unbekannteFelder, ausser: CodingKeys.namen)
     }
 }
 
@@ -157,21 +268,63 @@ public struct Abschnitt: Codable, Hashable, Sendable {
     public var farbe: Int
     public var zielDauerMs: Int
     public var teile: [Teil]
+    /// Format 3 (PF1): der Ort dieses Kapitels; er gilt für alle Szenen darunter, bis eine Szene einen eigenen nennt
+    /// (`PlanErbe.ort`). nil = das Kapitel erbt vom Video.
+    public var ortId: Kennung?
+    /// Format 3 (PF1): gewünschte Kamera für das ganze Kapitel; nil = das Kapitel erbt vom Video.
+    public var kameraWunsch: KameraBuchstabe?
+    /// Format 3 (PF1): wie in diesem Kapitel gesprochen wird; nil = es erbt vom Video bzw. vom Konto.
+    public var sprechArt: DrehTextModus?
+    /// Felder, die dieser Kern nicht kennt (PF1): bleiben beim Speichern unverändert erhalten.
+    public var unbekannteFelder: [String: JSONWert] = [:]
 
-    public init(id: Kennung = Kennung(), titel: String, farbe: Int, zielDauerMs: Int, teile: [Teil] = []) {
+    public init(id: Kennung = Kennung(), titel: String, farbe: Int, zielDauerMs: Int, teile: [Teil] = [],
+                ortId: Kennung? = nil, kameraWunsch: KameraBuchstabe? = nil, sprechArt: DrehTextModus? = nil) {
         self.id = id
         self.titel = titel
         self.farbe = farbe
         self.zielDauerMs = zielDauerMs
         self.teile = teile
+        self.ortId = ortId
+        self.kameraWunsch = kameraWunsch
+        self.sprechArt = sprechArt
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id
         case titel
         case farbe
         case zielDauerMs = "ziel_dauer_ms"
         case teile
+        case ortId = "ort_id"
+        case kameraWunsch = "kamera_wunsch"
+        case sprechArt = "sprech_art"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: FeldSchluessel.self)
+        id = try c.lesen(CodingKeys.id)
+        titel = try c.lesen(CodingKeys.titel)
+        farbe = try c.lesen(CodingKeys.farbe)
+        zielDauerMs = try c.lesen(CodingKeys.zielDauerMs)
+        teile = try c.lesen(CodingKeys.teile)
+        ortId = try c.lesenOptional(CodingKeys.ortId)
+        kameraWunsch = try c.lesenOptional(CodingKeys.kameraWunsch)
+        sprechArt = try c.lesenOptional(CodingKeys.sprechArt)
+        unbekannteFelder = try c.unbekannte(ausser: CodingKeys.namen)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: FeldSchluessel.self)
+        try c.schreiben(id, CodingKeys.id)
+        try c.schreiben(titel, CodingKeys.titel)
+        try c.schreiben(farbe, CodingKeys.farbe)
+        try c.schreiben(zielDauerMs, CodingKeys.zielDauerMs)
+        try c.schreiben(teile, CodingKeys.teile)
+        try c.schreibenOptional(ortId, CodingKeys.ortId)
+        try c.schreibenOptional(kameraWunsch, CodingKeys.kameraWunsch)
+        try c.schreibenOptional(sprechArt, CodingKeys.sprechArt)
+        try c.schreibenUnbekannte(unbekannteFelder, ausser: CodingKeys.namen)
     }
 }
 
@@ -184,6 +337,13 @@ public struct Plan: Codable, Hashable, Sendable {
     public var geloeschtAm: Zeitpunkt?
     public var videoId: Kennung
     public var abschnitte: [Abschnitt]
+    /// Format 3 (PF1): der Ort des ganzen Videos; er gilt überall, bis ein Kapitel, eine Szene oder ein Abschnitt einen
+    /// eigenen nennt (`PlanErbe.ort`). nil = ohne Ort.
+    public var ortId: Kennung?
+    /// Format 3 (PF1): gewünschte Kamera für das ganze Video; nil = ohne Wunsch.
+    public var kameraWunsch: KameraBuchstabe?
+    /// Felder, die dieser Kern nicht kennt (PF1): bleiben beim Speichern unverändert erhalten.
+    public var unbekannteFelder: [String: JSONWert] = [:]
 
     public init(
         id: Kennung = Kennung(),
@@ -191,7 +351,9 @@ public struct Plan: Codable, Hashable, Sendable {
         version: Int = 1,
         videoId: Kennung,
         abschnitte: [Abschnitt] = [],
-        geloeschtAm: Zeitpunkt? = nil
+        geloeschtAm: Zeitpunkt? = nil,
+        ortId: Kennung? = nil,
+        kameraWunsch: KameraBuchstabe? = nil
     ) {
         self.id = id
         self.schemaVersion = schemaVersion
@@ -199,6 +361,8 @@ public struct Plan: Codable, Hashable, Sendable {
         self.geloeschtAm = geloeschtAm
         self.videoId = videoId
         self.abschnitte = abschnitte
+        self.ortId = ortId
+        self.kameraWunsch = kameraWunsch
     }
 
     /// Alle Teile in Reihenfolge.
@@ -206,12 +370,40 @@ public struct Plan: Codable, Hashable, Sendable {
         abschnitte.flatMap(\.teile)
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id
         case schemaVersion = "schema_version"
         case version
         case geloeschtAm = "geloescht_am"
         case videoId = "video_id"
         case abschnitte
+        case ortId = "ort_id"
+        case kameraWunsch = "kamera_wunsch"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: FeldSchluessel.self)
+        id = try c.lesen(CodingKeys.id)
+        schemaVersion = try c.lesen(CodingKeys.schemaVersion)
+        version = try c.lesen(CodingKeys.version)
+        geloeschtAm = try c.lesenOptional(CodingKeys.geloeschtAm)
+        videoId = try c.lesen(CodingKeys.videoId)
+        abschnitte = try c.lesen(CodingKeys.abschnitte)
+        ortId = try c.lesenOptional(CodingKeys.ortId)
+        kameraWunsch = try c.lesenOptional(CodingKeys.kameraWunsch)
+        unbekannteFelder = try c.unbekannte(ausser: CodingKeys.namen)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: FeldSchluessel.self)
+        try c.schreiben(id, CodingKeys.id)
+        try c.schreiben(schemaVersion, CodingKeys.schemaVersion)
+        try c.schreiben(version, CodingKeys.version)
+        try c.schreibenOptional(geloeschtAm, CodingKeys.geloeschtAm)
+        try c.schreiben(videoId, CodingKeys.videoId)
+        try c.schreiben(abschnitte, CodingKeys.abschnitte)
+        try c.schreibenOptional(ortId, CodingKeys.ortId)
+        try c.schreibenOptional(kameraWunsch, CodingKeys.kameraWunsch)
+        try c.schreibenUnbekannte(unbekannteFelder, ausser: CodingKeys.namen)
     }
 }
