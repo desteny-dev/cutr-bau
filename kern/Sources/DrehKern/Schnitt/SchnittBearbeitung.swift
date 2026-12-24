@@ -83,16 +83,35 @@ extension SchnittAnsicht {
 
     /// Take tauschen. Dynamischer Dreh: „bester Take“ (wie auf der Takes-Seite); sonst oder wenn schon eine Take-Korrektur gilt:
     /// Korrektur `take`. nil, wenn es den Take nicht gibt oder er schon gilt.
+    /// Auftrag SN: Waren die Kanten des alten Takes gezogen (gegen das Erkannte) und die des neuen nicht, zieht der neue Take um
+    /// dasselbe Stück mit (Ende 1,2 s kürzer, dann Take 2: Take 2 ist 1,2 s kürzer).
     public func tausche(teil: Kennung, drehId: Kennung, nummer: Int, jetzt: Zeitpunkt) -> SchnittWirkung? {
         guard let s = stueck(teil: teil), !(s.drehId == drehId && s.takeNummer == nummer),
               let ziel = teilErgebnisse[teil]?.takes.first(where: { $0.drehId == drehId && $0.nummer == nummer }) else { return nil }
         let text = SchnittTexte.takeGewaehlt(nummer)
         if korrektur(.take, teil: teil) == nil, let id = ziel.takeId,
            let e = lage.besterTakeWaehlen(takeId: id, bereichId: teil, jetzt: jetzt) {
-            return SchnittWirkung(ereignisse: [e], text: text)
+            var ereignisse = [e]
+            if let mit = kantenMitnehmen(von: s, auf: id, jetzt: jetzt) { ereignisse.append(mit) }
+            return SchnittWirkung(ereignisse: ereignisse, text: text)
         }
         return SchnittWirkung(neueKorrekturen: [Korrektur.neuerTake(dreh: drehId, nummer: nummer, teil: teil, am: angelegt(jetzt))],
                               text: text)
+    }
+
+    /// Die gezogenen Kanten des Stücks `s` (gegen die erkannten Grenzen seines Takes) auf den Take `neu` übertragen.
+    /// nil, wenn nichts gezogen ist oder der neue Take schon eigene Grenzen hat.
+    func kantenMitnehmen(von s: SchnittAnsichtStueck, auf neu: Kennung, jetzt: Zeitpunkt) -> Ereignis? {
+        guard s.dynamisch, let altId = s.takeId, altId != neu,
+              let alt = lage.take(altId), let altErkannt = lage.erkanntJe[altId],
+              let ziel = lage.take(neu), let zielErkannt = lage.erkanntJe[neu],
+              ziel.vonMs == zielErkannt.vonMs, ziel.bisMs == zielErkannt.bisMs else { return nil }
+        let vorne = alt.vonMs - altErkannt.vonMs
+        let hinten = alt.bisMs - altErkannt.bisMs
+        guard vorne != 0 || hinten != 0 else { return nil }
+        let bis = max(zielErkannt.bisMs + hinten, zielErkannt.vonMs + Self.kuerzesterTeilMs)
+        let von = min(max(zielErkannt.vonMs + vorne, 0), bis - Self.kuerzesterTeilMs)
+        return lage.ziehen(takeId: neu, vonMs: von, bisMs: bis, jetzt: jetzt)
     }
 
     /// Deine Bewertung eines Takes (nur dynamische Drehs; die Empfehlung bleibt daneben stehen).
@@ -137,8 +156,23 @@ extension SchnittAnsicht {
     /// `Belegung` klemmt sie an die Nachbarn); sonst Korrektur `schnitt` (Schritte 0,5 s, höchstens ±2 s). Ein Teil bleibt
     /// mindestens `kuerzesterTeilMs` lang. nil, wenn sich nichts ändert.
     public func kante(teil: Kennung, seite: RandSeite, umMs: Int, jetzt: Zeitpunkt) -> SchnittWirkung? {
-        guard let s = stueck(teil: teil), umMs != 0 else { return nil }
+        guard let z = kantenZiel(teil: teil, seite: seite, umMs: umMs), z.umMs != 0 else { return nil }
         let text = SchnittTexte.kanteGezogen
+        switch z.art {
+        case .take(let takeId, let von, let bis):
+            guard let e = lage.ziehen(takeId: takeId, vonMs: von, bisMs: bis, jetzt: jetzt) else { return nil }
+            return SchnittWirkung(ereignisse: [e], text: text)
+        case .korrektur(let anfang, let ende):
+            return SchnittWirkung(
+                neueKorrekturen: [Korrektur.neuerSchnitt(anfangMs: anfang, endeMs: ende, teil: teil, am: angelegt(jetzt))], text: text)
+        }
+    }
+
+    /// Wohin eine Kante wirklich geht, wenn man sie um `umMs` zieht (positiv = länger): die Regel von `kante` (dynamisch neue
+    /// Grenzen des Takes, mindestens `kuerzesterTeilMs`; sonst Korrektur `schnitt` in Schritten von 0,5 s, höchstens ±2 s) und die
+    /// Verschiebung, die davon wirkt. nil ohne Stück.
+    public func kantenZiel(teil: Kennung, seite: RandSeite, umMs: Int) -> KantenZiel? {
+        guard let s = stueck(teil: teil) else { return nil }
         if s.dynamisch, let takeId = s.takeId, let t = lage.take(takeId) {
             var von = t.vonMs
             var bis = t.bisMs
@@ -146,23 +180,23 @@ extension SchnittAnsicht {
             case .anfang: von = min(max(t.vonMs - umMs, 0), t.bisMs - Self.kuerzesterTeilMs)
             case .ende: bis = max(t.bisMs + umMs, t.vonMs + Self.kuerzesterTeilMs)
             }
-            guard von != t.vonMs || bis != t.bisMs,
-                  let e = lage.ziehen(takeId: takeId, vonMs: von, bisMs: bis, jetzt: jetzt) else { return nil }
-            return SchnittWirkung(ereignisse: [e], text: text)
+            let wirkt = seite == .anfang ? t.vonMs - von : bis - t.bisMs
+            return KantenZiel(umMs: wirkt, art: .take(takeId: takeId, vonMs: von, bisMs: bis))
         }
         let schritt = SchnittDokument.schrittMs
         let grenze = SchnittDokument.verschiebungMaxMs
         let gerundet = (umMs >= 0 ? (umMs + schritt / 2) / schritt : -((-umMs + schritt / 2) / schritt)) * schritt
         let alt = korrektur(.schnitt, teil: teil)
-        var anfang = alt?.anfangMs ?? 0
-        var ende = alt?.endeMs ?? 0
+        let altAnfang = alt?.anfangMs ?? 0
+        let altEnde = alt?.endeMs ?? 0
+        var anfang = altAnfang
+        var ende = altEnde
         switch seite {
         case .anfang: anfang = min(max(anfang - gerundet, -grenze), grenze)
         case .ende: ende = min(max(ende + gerundet, -grenze), grenze)
         }
-        guard anfang != (alt?.anfangMs ?? 0) || ende != (alt?.endeMs ?? 0) else { return nil }
-        return SchnittWirkung(neueKorrekturen: [Korrektur.neuerSchnitt(anfangMs: anfang, endeMs: ende, teil: teil, am: angelegt(jetzt))],
-                              text: text)
+        let wirkt = seite == .anfang ? altAnfang - anfang : ende - altEnde
+        return KantenZiel(umMs: wirkt, art: .korrektur(anfangMs: anfang, endeMs: ende))
     }
 
     /// Übergang am Anfang eines Stücks. nil, wenn er schon gilt.

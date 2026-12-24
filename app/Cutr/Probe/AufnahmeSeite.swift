@@ -27,6 +27,9 @@ struct AufnahmeSeite: View {
     @State private var kameraMenueOffen: Bool
     @State private var takesOffen: Bool
     @State private var bildHilfen: Set<AufnahmeBildHilfe>
+    /// Auftrag KE: das Kamera-Blatt und seine Gruppe.
+    @State private var kameraBlattOffen: Bool
+    @State private var kameraGruppe: KameraGruppe
     @State private var zurueckgescrollt: Bool
     /// E06: woher die Wiedergabe den Film eines Takes holt (die Dreh-Seite setzt es; ohne bleibt die ruhige Fläche).
     @Environment(\.wiedergabeQuelle) private var wiedergabeQuelle
@@ -62,6 +65,8 @@ struct AufnahmeSeite: View {
         self._kameraMenueOffen = State(initialValue: start.kameraMenueOffen)
         self._takesOffen = State(initialValue: start.takesOffen)
         self._bildHilfen = State(initialValue: start.bildHilfen)
+        self._kameraBlattOffen = State(initialValue: start.kameraBlattOffen && daten.kameraBlatt != nil)
+        self._kameraGruppe = State(initialValue: start.kameraGruppe)
         self._zurueckgescrollt = State(initialValue: start.zurueckgescrollt)
         self._startZug = State(initialValue: start.gezogen)
     }
@@ -163,9 +168,27 @@ struct AufnahmeSeite: View {
                     fixieren: { fixieren(szene: szene) },
                     schliessen: { Bewegung.mit(.ueberlagerung) { takesOffen = false } })
             }
+            if kameraBlattOffen, let blatt = daten.kameraBlatt {
+                // Auftrag KE: Das Blatt liegt unten über Timeline und Text, ohne die Seite abzudunkeln (Ausnahme von Regel 8),
+                // weil der Auftrag verlangt: „die Kamera bleibt darüber sichtbar, jede Änderung ist sofort im Bild“.
+                KameraBlatt(
+                    daten: blatt, gruppe: $kameraGruppe, bildHilfen: $bildHilfen,
+                    schliessen: { Bewegung.mit(.ueberlagerung) { kameraBlattOffen = false } })
+                    .padding(.horizontal, Abstand.rand)
+                    .padding(.bottom, Abstand.mittel)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .transition(Bewegung.vonUnten)
+            }
         }
         .background(Farbe.hintergrund.wert)
         .preferredColorScheme(Werte.drehModus)
+        // Auftrag KE: Menü „Optionen“ und Kamera-Blatt sind nie zugleich offen.
+        .onChange(of: kameraMenueOffen) { _, offen in
+            if offen { kameraBlattOffen = false }
+        }
+        .onChange(of: kameraBlattOffen) { _, offen in
+            if offen { kameraMenueOffen = false }
+        }
         // E04: Takes und Zeiger kommen während des Drehs neu aus der Steuerung.
         .onChange(of: daten.plan?.takes) { _, neu in
             takes = neu ?? [:]
@@ -353,6 +376,9 @@ struct AufnahmeSeite: View {
                     liveKnopf
                 } else {
                     AufnahmeBildHilfenMarke(hilfen: bildHilfen)
+                }
+                if let blatt = daten.kameraBlatt {
+                    KameraBlattKnopf(stand: blatt.stand, offen: $kameraBlattOffen)
                 }
                 AufnahmeOptionenKnopf(hatWarnung: daten.ansicht.hatWarnung, offen: $kameraMenueOffen)
             }

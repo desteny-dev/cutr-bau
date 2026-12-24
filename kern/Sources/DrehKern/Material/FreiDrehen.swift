@@ -87,7 +87,7 @@ public enum FreiDrehen {
         geraet: Geraet,
         start: Zeitpunkt,
         dauerMs: Int,
-        bildrate: Int = 25,
+        bildrate: Int = KameraFormat.zielBildrate,
         vorhandene: [String],
         zeitzone: TimeZone = Takt.standardZeitzone
     ) -> Clip? {

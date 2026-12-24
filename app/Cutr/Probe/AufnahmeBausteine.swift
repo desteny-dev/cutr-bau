@@ -67,6 +67,9 @@ struct AufnahmeStart {
     var ebenenFassung: EbenenFassung = EbenenFarbe.gewaehlt
     /// Nur für die Bilder (D10): die Griffe sind schon gezogen (pt, positiv = nach unten), bis ein Bereich groß gemacht wird.
     var gezogen: [AufnahmeGriff: Double] = [:]
+    /// Auftrag KE: Das Kamera-Blatt ist offen, mit dieser Gruppe.
+    var kameraBlattOffen = false
+    var kameraGruppe: KameraGruppe = .bild
 }
 
 /// Alles, was die Aufnahme-Seite braucht: die Werte aus dem Kern, das Bild, die Wirkung der Knöpfe.
@@ -109,6 +112,8 @@ struct AufnahmeSeiteDaten {
     var drehTimeline: DrehTimelineDaten?
     /// G1 (A6/A7): Zebra, Schärfe, Lage des Bildes und Satz zur Haltung von der Kamera; nil = keine echte Kamera.
     var bildHilfen: BildHilfenQuelle? = nil
+    /// Auftrag KE: das Kamera-Blatt (Kamera-Zeichen oben rechts im Bild); nil = keine einstellbare Kamera.
+    var kameraBlatt: KameraBlattDaten? = nil
 
     init(
         ansicht: AufnahmeAnsicht,

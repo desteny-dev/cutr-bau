@@ -37,8 +37,10 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
     private let filmAusgabe = AVCaptureMovieFileOutput()
     private let tonAusgabe = AVCaptureAudioDataOutput()
     private let uhrMs: @Sendable () -> Int
-    /// Welche Kamera und wie das Bild in der Datei steht (E03); gilt ab `bereitmachen()`.
-    let vorgabe: AufnahmeVorgabe
+    /// Welche Kamera und wie das Bild in der Datei steht (E03); gilt ab `bereitmachen()`. Die Seite ändert `seiteWechseln`.
+    var vorgabe: AufnahmeVorgabe {
+        sperre.withLock { vorgabeWert }
+    }
     /// G1 (A6/A7): Zebra, Schärfe, Winkel der Vorschau und Satz zur Haltung für die Seite.
     let bildHilfen: BildHilfenQuelle
     /// G1 (A7): Bilder für Zebra und Schärfe (neben der Film-Ausgabe; ohne Platz dafür bleiben die Hilfen leer).
@@ -47,6 +49,11 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
     private let sperre = NSLock()
 
     // Alles unter `sperre`:
+    private var vorgabeWert: AufnahmeVorgabe
+    /// Nachtrag KE: Der Bild-Eingang wird gerade getauscht (Seite oder Linse); die Vorschau zeichnet das letzte Bild weich.
+    private var wechseltWert = false
+    /// Die Bild-Ausgabe (Zebra, Schärfe) steckt in der Sitzung; nur dann lässt sich das erste Bild nach einem Wechsel messen.
+    private var bildAusgabeDa = false
     private var lauf: Lauf?
     private var gewaehlt: KameraFormat?
     private var moeglichkeitenText = ""
@@ -72,13 +79,22 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
     private var ausschnittGeprueft = false
     /// Wer die Uhr des ersten Bildes wissen will (die Erkennung legt ihre Wörter danach).
     private var beginnMelder: (@Sendable (Int) -> Void)?
+    /// Auftrag KE: was die Kamera dieser Seite kann, was gerade gilt (zurückgelesen).
+    private var faehigkeitenWert: KameraFaehigkeiten?
+    private var anpassungWert: KameraAnpassung?
+    /// Codecs, die die Film-Ausgabe schon angeboten hat (ProRes nur mit passendem Format).
+    private var codecsGesehen: [KameraCodec] = []
+    /// Das Video hat schon Clips mit dieser Bildrate (`KameraRegel.festeBildrate`); nil = frei.
+    private var festeBildrateWert: Int?
+    /// Bekommt jede neue Einstellung (auch aus den Gesten im Bild).
+    private var einstellungMelder: (@Sendable (KameraAnpassung) -> Void)?
 
     /// - Parameters:
     ///   - ordner: wohin die Aufnahme geschrieben wird (muss es geben).
     ///   - vorgabe: Seite und Lage (E03, `AufnahmeVorgabe.aus(format:)`); Standard vorn und hoch wie bisher.
     init(ordner: URL, vorgabe: AufnahmeVorgabe = AufnahmeVorgabe(), uhrMs: @escaping @Sendable () -> Int = GeraetWerte.uhrMs) {
         self.ordnerWert = ordner
-        self.vorgabe = vorgabe
+        self.vorgabeWert = vorgabe
         self.uhrMs = uhrMs
         let quelle = BildHilfenQuelle(vorgabe: vorgabe)
         self.bildHilfen = quelle
@@ -134,7 +150,7 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
     /// Kameras mit quadratischem Sensor schneiden hoch oder quer selbst aus. So entsteht ein Quer-Video, während das iPhone
     /// aufrecht steht (und der Text lesbar bleibt). Andere Kameras: tut nichts. Nie während einer Aufnahme (sie würde enden).
     func ausschnittAnpassen() {
-        guard let geraet = sperre.withLock({ geraetWert }), Self.kannAusschnitt(geraet.activeFormat) else { return }
+        guard let geraet = sperre.withLock({ geraetWert }), KameraGeraete.kannAusschnitt(geraet.activeFormat) else { return }
         let winkel = KameraAusrichtung.einrasten(sperre.withLock { geraetWinkelWert } ?? 0)
         let ziel = KameraAusrichtung.ausschnittLage(ziel: vorgabe.lage, winkel: winkel)
         // Messen statt annehmen: Steht nach dem ersten Setzen das Bild falsch, versteht der Sensor die Lagen andersherum.
@@ -178,15 +194,11 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         }
     }
 
-    private static func kannAusschnitt(_ format: AVCaptureDevice.Format) -> Bool {
-        let kann = format.supportedDynamicAspectRatios
-        return kann.contains(.ratio16x9) && kann.contains(.ratio9x16)
-    }
-
     // MARK: Bereitmachen
 
     /// Fragt die Erlaubnis, wählt das Format und startet die Sitzung (damit die Vorschau läuft). Wirft, wenn etwas fehlt.
     func bereitmachen() async throws {
+        let auf = uhrMs()
         let kameraErlaubt = await AVCaptureDevice.requestAccess(for: .video)
         guard kameraErlaubt else { throw KameraFehlerMeldung.keineKamera }
         let mikroErlaubt = await AVAudioApplication.requestRecordPermission()
@@ -197,13 +209,19 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
             throw KameraFehlerMeldung.sonstiges("Der Ton ließ sich nicht vorbereiten: \(error.localizedDescription)")
         }
         let beginn = uhrMs()
+        let vorbereitet = beginn - auf
+        // Auftrag KE: die zuletzt gewählte Einstellung dieser Seite (ohne Zoom und Festgehaltenes); nichts gemerkt = Standard.
+        let gemerkt = KameraRegel.lesen(UserDefaults.standard.data(forKey: KameraRegel.speicherSchluessel(vorgabe.seite)))
+        let wunsch = gemerkt.map { KameraRegel.gemerkt($0) }
         do {
-            let wahl = try await aufWarteschlange { [self] in try konfigurieren() }
+            let wahl = try await aufWarteschlange { [self] in try konfigurieren(wunsch: wunsch, geaendert: nil) }
             sperre.withLock {
                 gewaehlt = wahl.format
                 moeglichkeitenText = wahl.moeglichkeiten
             }
-            Protokoll.schreib("kamera", "bereit in \(uhrMs() - beginn) ms · \(wahl.format.breite)×\(wahl.format.hoehe) · \(wahl.format.bildrate) B/s")
+            einstellungMelden(wahl.anpassung)
+            // Nachtrag KE: wo die Zeit beim Öffnen bleibt (Erlaubnis und Ton, dann Sitzung bis „läuft“).
+            Protokoll.schreib("kamera", "bereit in \(uhrMs() - beginn) ms (Erlaubnis und Ton vorher \(vorbereitet) ms) · \(wahl.format.breite)×\(wahl.format.hoehe) · \(wahl.format.bildrate) B/s")
         } catch {
             Protokoll.schreib("kamera", "nicht bereit: \(ProbeAblauf.text(error))")
             throw error
@@ -219,8 +237,8 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         }
     }
 
-    /// Hält die Sitzung an (E04: vor dem Wechsel vorn/hinten und wenn die Dreh-Seite zugeht). Danach braucht es ein neues
-    /// `bereitmachen()`; eine laufende Aufnahme stoppt vorher die Dreh-Steuerung.
+    /// Hält die Sitzung an (wenn die Dreh-Seite zugeht; vorn/hinten wechselt `seiteWechseln` ohne Anhalten). Danach braucht es
+    /// ein neues `bereitmachen()`; eine laufende Aufnahme stoppt vorher die Dreh-Steuerung.
     func beenden() async {
         sperre.withLock { sollLaufen = false }
         _ = try? await aufWarteschlange { [self] in
@@ -228,9 +246,83 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         }
     }
 
+    // MARK: Wechsel (Nachtrag KE)
+
+    /// Meldet sich, wenn ein Wechsel beginnt oder endet (auf dem Haupt-Faden; `object` ist die Kamera).
+    static let wechselNachricht = Notification.Name("cutr.kamera.wechsel")
+
+    /// Der Bild-Eingang wird gerade getauscht: Die Vorschau zeichnet das letzte Bild weich, bis das neue da ist.
+    var wechselt: Bool {
+        sperre.withLock { wechseltWert }
+    }
+
+    private func wechselSetzen(_ an: Bool) {
+        sperre.withLock { wechseltWert = an }
+        DispatchQueue.main.async { [self] in
+            NotificationCenter.default.post(name: Self.wechselNachricht, object: self)
+        }
+    }
+
+    /// So lange wartet ein Wechsel höchstens auf das erste Bild der neuen Kamera (ms).
+    private static let wechselBildFristMs = 1500
+
+    /// Nachtrag KE: vorn oder hinten in derselben Sitzung. Nur der Bild-Eingang wird getauscht (Format und Bildrate nach der
+    /// gemerkten Wahl dieser Seite); Mikrofon, Ausgaben, Zuhörer und Vorschau bleiben stehen. Nie während einer Aufnahme
+    /// (dann geschieht nichts). Die Zeit bis zum ersten Bild der neuen Kamera steht im Protokoll.
+    func seiteWechseln(_ seite: KameraSeite) async throws {
+        let beginn = uhrMs()
+        guard sperre.withLock({ lauf == nil && vorgabeWert.seite != seite }) else { return }
+        wechselSetzen(true)
+        defer { wechselSetzen(false) }
+        let gemerkt = KameraRegel.lesen(UserDefaults.standard.data(forKey: KameraRegel.speicherSchluessel(seite)))
+        let wunsch = gemerkt.map { KameraRegel.gemerkt($0) }
+        // Prüfen und Tauschen in einem Schritt auf der Warteschlange: Ein Start dazwischen kann nicht durchrutschen.
+        let ergebnis: (wahl: Gewaehlt, alt: KameraSeite)? = try await aufWarteschlange { [self] in
+            let alt: KameraSeite? = sperre.withLock {
+                guard lauf == nil, vorgabeWert.seite != seite else { return nil }
+                let vorher = vorgabeWert.seite
+                vorgabeWert.seite = seite
+                return vorher
+            }
+            guard let alt else { return nil }
+            bildHilfen.seiteSetzen(seite)
+            do {
+                return (try konfigurieren(wunsch: wunsch, geaendert: nil), alt)
+            } catch {
+                sperre.withLock { vorgabeWert.seite = alt }
+                bildHilfen.seiteSetzen(alt)
+                Protokoll.schreib("kamera", "Fehler: Wechsel nach \(seite.rawValue) ging nicht: \(ProbeAblauf.text(error))")
+                throw error
+            }
+        }
+        guard let ergebnis else { return }
+        sperre.withLock {
+            gewaehlt = ergebnis.wahl.format
+            moeglichkeitenText = ergebnis.wahl.moeglichkeiten
+        }
+        let eingerichtet = uhrMs() - beginn
+        let bildDa = await bildAbwarten()
+        Protokoll.schreib("kamera", "Wechsel in \(uhrMs() - beginn) ms · \(ergebnis.alt.rawValue) → \(seite.rawValue) · Sitzung \(eingerichtet) ms"
+            + (bildDa ? "" : " · erstes Bild nicht gemessen"))
+        einstellungMelden(ergebnis.wahl.anpassung)
+    }
+
+    /// Wartet (mit Frist), bis die neue Kamera ihr erstes Bild geliefert hat (gemessen an der Bild-Ausgabe der Bildhilfen).
+    private func bildAbwarten() async -> Bool {
+        guard sperre.withLock({ bildAusgabeDa }) else { return false }
+        let ende = uhrMs() + Self.wechselBildFristMs
+        while uhrMs() < ende {
+            if bildHilfen.masse() != nil { return true }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return false
+    }
+
     private struct Gewaehlt: Sendable {
         var format: KameraFormat
         var moeglichkeiten: String
+        /// Auftrag KE: was jetzt gilt (vom Gerät zurückgelesen) und was sich dabei angepasst hat.
+        var anpassung: KameraAnpassung
     }
 
     private func aufWarteschlange<T: Sendable>(_ arbeit: @escaping @Sendable () throws -> T) async throws -> T {
@@ -245,111 +337,341 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         }
     }
 
-    /// Läuft auf der Warteschlange der Sitzung.
-    private func konfigurieren() throws -> Gewaehlt {
-        guard let geraet = Self.kamera(vorgabe.seite) else {
-            throw KameraFehlerMeldung.keineKamera
+    /// Läuft auf der Warteschlange der Sitzung. Baut die Sitzung für die Linse der Einstellung auf (Auftrag KE: nach der
+    /// Regel des Kerns angepasst an das, was diese Kamera kann) und liest zurück, was das Gerät wirklich nimmt.
+    /// - Parameter wunsch: nil = Standard (4K · 25 · HEVC, alles automatisch).
+    private func konfigurieren(wunsch: KameraEinstellung?, geaendert: KameraFeld?) throws -> Gewaehlt {
+        let linsen = KameraGeraete.linsen(vorgabe.seite)
+        guard !linsen.isEmpty else { throw KameraFehlerMeldung.keineKamera }
+        let (gesehen, feste) = sperre.withLock { (codecsGesehen, festeBildrateWert) }
+        var faehig = KameraFaehigkeiten(
+            seite: vorgabe.seite, linsen: linsen.map { KameraGeraete.faehigkeit($0.linse, $0.geraet) },
+            codecs: gesehen.isEmpty ? [.hevc, .h264] : gesehen)
+        let start = wunsch ?? KameraRegel.standard(faehig).einstellung
+        let wahl = KameraRegel.anpassen(start, an: faehig, geaendert: geaendert, festeBildrate: feste)
+        guard let li = wahl.linsenIndex, let fi = wahl.formatIndex, li < linsen.count,
+              fi < linsen[li].geraet.formats.count else {
+            throw KameraFehlerMeldung.sonstiges("Die Kamera meldet keine Formate.")
         }
-        guard let mikrofon = AVCaptureDevice.default(for: .audio) else {
-            throw KameraFehlerMeldung.sonstiges("Es gibt kein Mikrofon.")
-        }
+        let geraet = linsen[li].geraet
+        // Ein neues Gerät hat die Szene noch nicht gesehen: Festgehaltenes regelt dort erst neu (wie beim Öffnen).
+        let ziel = KameraRegel.gemerkt(wahl.einstellung)
         let bildEingang: AVCaptureDeviceInput
-        let tonEingang: AVCaptureDeviceInput
         do {
             bildEingang = try AVCaptureDeviceInput(device: geraet)
-            tonEingang = try AVCaptureDeviceInput(device: mikrofon)
         } catch {
             throw KameraFehlerMeldung.sonstiges("Die Kamera ließ sich nicht öffnen: \(error.localizedDescription)")
         }
+        // Nachtrag KE: eine Sitzung für den ganzen Besuch der Dreh-Seite. Beim Wechsel (Seite, Linse) wird nur der Bild-Eingang
+        // getauscht; Mikrofon, Ausgaben und Vorschau bleiben stehen. Alles in einer Konfiguration, damit das Gerät nur einmal
+        // umschaltet (Format, Bildrate und Farbe werden vor dem Abschluss gesetzt).
+        let tonDa = sitzung.inputs.contains { ($0 as? AVCaptureDeviceInput)?.device.hasMediaType(.audio) == true }
+        var tonEingang: AVCaptureDeviceInput?
+        if !tonDa {
+            guard let mikrofon = AVCaptureDevice.default(for: .audio) else {
+                throw KameraFehlerMeldung.sonstiges("Es gibt kein Mikrofon.")
+            }
+            do {
+                tonEingang = try AVCaptureDeviceInput(device: mikrofon)
+            } catch {
+                throw KameraFehlerMeldung.sonstiges("Das Mikrofon ließ sich nicht öffnen: \(error.localizedDescription)")
+            }
+        }
+        let format = geraet.formats[fi]
 
         sitzung.beginConfiguration()
         sitzung.automaticallyConfiguresApplicationAudioSession = false
-        // Ein zweites `bereitmachen()` baut neu auf (vorher scheiterte es, weil die alten Eingänge noch steckten).
-        for eingang in sitzung.inputs { sitzung.removeInput(eingang) }
-        for ausgang in sitzung.outputs { sitzung.removeOutput(ausgang) }
-        guard sitzung.canAddInput(bildEingang), sitzung.canAddInput(tonEingang),
-              sitzung.canAddOutput(filmAusgabe), sitzung.canAddOutput(tonAusgabe) else {
+        // Auftrag KE: den Farbraum (SDR, HDR, Log) setzt die App selbst; sonst stellt die Sitzung ihn beim Format zurück.
+        sitzung.automaticallyConfiguresCaptureDeviceForWideColor = false
+        let alteBilder = sitzung.inputs.filter { ($0 as? AVCaptureDeviceInput)?.device.hasMediaType(.audio) != true }
+        for eingang in alteBilder { sitzung.removeInput(eingang) }
+        // Geht etwas nicht: die alte Kamera wieder hinein (lieber das alte Bild als keines; Gerät und Einstellung bleiben
+        // dann die alten), Konfiguration abschließen.
+        func zurueck() {
+            if sitzung.inputs.contains(bildEingang) { sitzung.removeInput(bildEingang) }
+            for eingang in alteBilder where sitzung.canAddInput(eingang) { sitzung.addInput(eingang) }
+            if sitzung.outputs.contains(bildAusgabe) { abtaster.einrichten(bildAusgabe) }
             sitzung.commitConfiguration()
+        }
+        guard sitzung.canAddInput(bildEingang), tonEingang.map({ sitzung.canAddInput($0) }) ?? true else {
+            zurueck()
             throw KameraFehlerMeldung.sonstiges("Die Kamera-Sitzung ließ sich nicht aufbauen.")
         }
         sitzung.addInput(bildEingang)
-        sitzung.addInput(tonEingang)
-        sitzung.addOutput(filmAusgabe)
-        sitzung.addOutput(tonAusgabe)
+        if let tonEingang { sitzung.addInput(tonEingang) }
+        for ausgang in [filmAusgabe, tonAusgabe] as [AVCaptureOutput] where !sitzung.outputs.contains(ausgang) {
+            guard sitzung.canAddOutput(ausgang) else {
+                zurueck()
+                throw KameraFehlerMeldung.sonstiges("Die Kamera-Sitzung ließ sich nicht aufbauen.")
+            }
+            sitzung.addOutput(ausgang)
+        }
         tonAusgabe.setSampleBufferDelegate(self, queue: tonWarteschlange)
         // G1 (A7): Bilder für Zebra und Schärfe, wenn die Sitzung Platz dafür hat (sonst bleibt die Aufnahme, wie sie war).
-        if sitzung.canAddOutput(bildAusgabe) {
+        // Die Verbindung ist mit dem neuen Eingang neu: darum jedes Mal einrichten (ungedreht, ungespiegelt).
+        if !sitzung.outputs.contains(bildAusgabe), sitzung.canAddOutput(bildAusgabe) {
             sitzung.addOutput(bildAusgabe)
-            abtaster.einrichten(bildAusgabe)
+        }
+        let mitBildAusgabe = sitzung.outputs.contains(bildAusgabe)
+        if mitBildAusgabe { abtaster.einrichten(bildAusgabe) }
+        // Format, Bildrate und Farbe aus der Wahl des Kerns (Standard: ein Film-Format mit 25 Bildern/s), dann Zoom,
+        // Belichtung, Weißabgleich und Fokus.
+        do {
+            try geraet.lockForConfiguration()
+            defer { geraet.unlockForConfiguration() }
+            try KameraGeraete.formatSetzen(geraet, format: format, bildrate: ziel.bildrate, farbe: ziel.farbe)
+            KameraGeraete.liveSetzen(geraet, ziel, felder: KameraFeld.allCases.filter { $0.waehrendAufnahme })
+        } catch {
+            zurueck()
+            Protokoll.schreib("kamera", "Fehler: Format ging nicht: \(error.localizedDescription)")
+            throw KameraFehlerMeldung.sonstiges("Das Format ließ sich nicht einstellen: \(error.localizedDescription)")
         }
         sitzung.commitConfiguration()
 
-        // Format wählen: ein Film-Format (16:9 oder mit wählbarem Ausschnitt), das 25 Bilder/s kann.
-        let formate = geraet.formats
-        let kandidaten: [FormatKandidat] = formate.map { f in
-            let groesse = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
-            let raten = f.videoSupportedFrameRateRanges.map {
-                BildrateBereich(von: $0.minFrameRate, bis: $0.maxFrameRate)
-            }
-            return FormatKandidat(breite: Int(groesse.width), hoehe: Int(groesse.height), raten: raten, ausschnitt: Self.kannAusschnitt(f))
-        }
-        guard let wahl = FormatWahl.beste(kandidaten) else {
-            throw KameraFehlerMeldung.sonstiges("Die Kamera meldet keine Formate.")
-        }
-        let format = formate[wahl.index]
-        do {
-            try geraet.lockForConfiguration()
-            geraet.activeFormat = format
-            let dauer = CMTime(value: 1, timescale: CMTimeScale(wahl.bildrate))
-            geraet.activeVideoMinFrameDuration = dauer
-            geraet.activeVideoMaxFrameDuration = dauer
-            if geraet.isLowLightBoostSupported {
-                geraet.automaticallyEnablesLowLightBoostWhenAvailable = false
-            }
-            geraet.unlockForConfiguration()
-        } catch {
-            throw KameraFehlerMeldung.sonstiges("Das Format ließ sich nicht einstellen: \(error.localizedDescription)")
-        }
-
-        // Codec: HEVC, wenn das Gerät es kann.
-        var codec = KameraFormat.zielCodec
-        if let verbindung = filmAusgabe.connection(with: .video) {
-            if filmAusgabe.availableVideoCodecTypes.contains(.hevc) {
-                filmAusgabe.setOutputSettings([AVVideoCodecKey: AVVideoCodecType.hevc], for: verbindung)
-            } else {
-                codec = "h264"
-            }
-            // Der Winkel kommt kurz vor jedem Start vom Gerät (`starten`); hier gibt es keinen festen Winkel.
-        }
-
-        let breite = kandidaten[wahl.index].breite
-        let hoehe = kandidaten[wahl.index].hoehe
-        let kamFormat = KameraFormat(
-            breite: breite, hoehe: hoehe, bildrate: wahl.bildrate, codec: codec,
-            istZiel: FormatWahl.istZiel(breite: breite, hoehe: hoehe, bildrate: wahl.bildrate, codec: codec))
-        bildHilfen.formatSetzen(kamFormat)
+        // Codec und Stabilisierung (HEVC, wenn das Gerät es kann). Der Winkel kommt kurz vor jedem Start vom Gerät (`starten`).
+        KameraGeraete.ausgabeSetzen(filmAusgabe, codec: ziel.codec, stabilisierung: ziel.stabilisierung)
+        faehig.codecs = Self.dazu(faehig.codecs, KameraGeraete.codecs(filmAusgabe))
+        let ist = KameraGeraete.ruecklesen(geraet, filmAusgabe, wunsch: ziel)
+        let anpassung = Self.ergebnis(wahl, ziel: ziel, ist: ist.einstellung)
+        bildHilfen.formatSetzen(ist.format)
+        // Neue Kamera: Die Maße misst erst ihr erstes Bild (daran sieht `seiteWechseln` auch, dass das Bild da ist).
+        bildHilfen.masseVergessen()
         sperre.withLock {
             geraetWert = geraet
+            faehigkeitenWert = faehig
+            anpassungWert = anpassung
+            codecsGesehen = faehig.codecs
             sollLaufen = true
+            bildAusgabeDa = mitBildAusgabe
             ausschnittGesetzt = nil
             ausschnittVertauscht = false
             ausschnittGeprueft = false
         }
         if !sitzung.isRunning { sitzung.startRunning() }
-        Protokoll.schreib("kamera", "\(geraet.localizedName) · Ausschnitt wählbar: \(Self.kannAusschnitt(format)) · Ziel \(vorgabe.lage.rawValue) · läuft: \(sitzung.isRunning)")
+        let kandidaten = faehig.linsen[li].formate.map { $0.kandidat }
+        Protokoll.schreib("kamera", "\(geraet.localizedName) · Ausschnitt wählbar: \(KameraGeraete.kannAusschnitt(format)) · Ziel \(vorgabe.lage.rawValue) · läuft: \(sitzung.isRunning)")
         Protokoll.schreib("kamera", "Formate: " + FormatWahl.beschreibung(kandidaten, anzahl: 12).replacingOccurrences(of: "\n", with: " | "))
-        return Gewaehlt(format: kamFormat, moeglichkeiten: FormatWahl.beschreibung(kandidaten))
+        Protokoll.schreib("kamera", "Einstellung: " + KameraRegel.protokoll(ist.einstellung, seite: vorgabe.seite)
+            + (KameraRegel.hinweis(anpassung, faehig).map { " · " + $0 } ?? ""))
+        return Gewaehlt(format: ist.format, moeglichkeiten: FormatWahl.beschreibung(kandidaten), anpassung: anpassung)
     }
 
-    /// Vorn zuerst die Kamera mit dem quadratischen Sensor (ab iPhone 17, Apple führt sie als Ultraweitwinkel), sonst die normale.
-    private static func kamera(_ seite: KameraSeite) -> AVCaptureDevice? {
-        switch seite {
-        case .vorn:
-            return AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .front)
-                ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
-        case .hinten:
-            return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+    /// Liste `alt` mit den neuen Einträgen aus `neu` dahinter.
+    private static func dazu(_ alt: [KameraCodec], _ neu: [KameraCodec]) -> [KameraCodec] {
+        alt + neu.filter { !alt.contains($0) }
+    }
+
+    /// Was nach dem Setzen gilt: die zurückgelesene Einstellung; angepasst ist, was die Regel geändert hat und was das Gerät
+    /// anders genommen hat als gewünscht.
+    private static func ergebnis(_ wahl: KameraAnpassung, ziel: KameraEinstellung, ist: KameraEinstellung) -> KameraAnpassung {
+        var angepasst = wahl.angepasst
+        for feld in KameraRegel.unterschiede(ziel, ist, ausser: nil) where !angepasst.contains(feld) {
+            angepasst.append(feld)
         }
+        return KameraAnpassung(
+            einstellung: ist, angepasst: angepasst, linsenIndex: wahl.linsenIndex, formatIndex: wahl.formatIndex)
+    }
+
+    // MARK: Einstellungen (Auftrag KE)
+
+    /// Was die Kamera dieser Seite kann (nach `bereitmachen()`).
+    var faehigkeiten: KameraFaehigkeiten? {
+        sperre.withLock { faehigkeitenWert }
+    }
+
+    /// Was gerade gilt (vom Gerät zurückgelesen) und was sich zuletzt angepasst hat.
+    var anpassung: KameraAnpassung? {
+        sperre.withLock { anpassungWert }
+    }
+
+    var aufnahmeLaeuft: Bool {
+        sperre.withLock { lauf != nil }
+    }
+
+    /// Bekommt jede neue Einstellung (Blatt, Tippen und Zoom im Bild), auf der Warteschlange der Kamera.
+    func einstellungMelderSetzen(_ melder: (@Sendable (KameraAnpassung) -> Void)?) {
+        sperre.withLock { einstellungMelder = melder }
+    }
+
+    private func einstellungMelden(_ anpassung: KameraAnpassung) {
+        sperre.withLock { einstellungMelder }?(anpassung)
+    }
+
+    /// Eine Wahl aus dem Blatt: passt sie nach der Regel des Kerns an (`geaendert` gilt zuerst), setzt sie, liest zurück,
+    /// merkt sie für diese Seite und meldet das Ergebnis. Während einer Aufnahme gilt nur, was sie nicht beendet.
+    @discardableResult
+    func einstellen(_ wunsch: KameraEinstellung, geaendert: KameraFeld?) async -> KameraAnpassung? {
+        await umstellenAbseits { [self] in try umstellen(wunsch, geaendert: geaendert, punkt: nil, merken: true) }
+    }
+
+    /// Ein Tipp zurück zum Standard (vergisst die gemerkte Wahl dieser Seite).
+    @discardableResult
+    func standardEinstellen() async -> KameraAnpassung? {
+        UserDefaults.standard.removeObject(forKey: KameraRegel.speicherSchluessel(vorgabe.seite))
+        return await umstellenAbseits { [self] in
+            guard let faehig = sperre.withLock({ faehigkeitenWert }) else { return nil }
+            return try umstellen(KameraRegel.standard(faehig).einstellung, geaendert: nil, punkt: nil, merken: false)
+        }
+    }
+
+    /// Das Video hat schon Clips mit dieser Bildrate (oder nil = frei). Weicht die Kamera ab, stellt sie sich um (nicht
+    /// während einer Aufnahme; das gemerkte bleibt die eigene Wahl).
+    @discardableResult
+    func festeBildrateSetzen(_ rate: Int?) async -> KameraAnpassung? {
+        let alt: Int? = sperre.withLock {
+            let vorher = festeBildrateWert
+            festeBildrateWert = rate
+            return vorher
+        }
+        guard rate != alt, let rate, let jetzt = anpassung?.einstellung, jetzt.bildrate != rate else { return nil }
+        Protokoll.schreib("kamera", "Bildrate fest: \(rate) B/s (das Video hat schon Clips)")
+        return await umstellenAbseits { [self] in try umstellen(jetzt, geaendert: nil, punkt: nil, merken: false) }
+    }
+
+    /// Tippen ins Bild: Fokus und Belichtung auf die Stelle (`punkt` in Sensor-Lage, 0…1); `halten` = langes Drücken.
+    func punktSetzen(_ punkt: CGPoint, halten: Bool) {
+        Task { [self] in
+            _ = await umstellenAbseits { [self] in
+                guard let jetzt = sperre.withLock({ anpassungWert?.einstellung }) else { return nil }
+                return try umstellen(KameraRegel.tippen(jetzt, halten: halten), geaendert: nil, punkt: punkt, merken: false)
+            }
+        }
+    }
+
+    /// Zwei Finger: Zoom beim Anfang der Geste mal Faktor, innerhalb der Linse (nur klemmen, sofort gesetzt; Linse und Format
+    /// bleiben, darum auch während der Aufnahme). `fertig` = Finger los: dann melden und festhalten.
+    func zoomen(start: Double, faktor: Double, fertig: Bool) {
+        warteschlange.async { [self] in
+            let (faehig, alt, geraet) = sperre.withLock { (faehigkeitenWert, anpassungWert, geraetWert) }
+            guard let faehig, let alt, let geraet else { return }
+            let neu = KameraRegel.zoomen(alt.einstellung, start: start, faktor: faktor, faehig)
+            do {
+                try geraet.lockForConfiguration()
+                KameraGeraete.liveSetzen(geraet, neu, felder: [.zoom])
+                geraet.unlockForConfiguration()
+            } catch {
+                Protokoll.schreib("kamera", "Fehler: Zoom ging nicht: \(error.localizedDescription)")
+                return
+            }
+            var ist = alt
+            ist.einstellung.zoom = Double(geraet.videoZoomFactor)
+            ist.angepasst = []
+            sperre.withLock { anpassungWert = ist }
+            guard fertig else { return }
+            Protokoll.schreib("kamera", "Einstellung: " + KameraRegel.protokoll(ist.einstellung, seite: vorgabe.seite))
+            einstellungMelden(ist)
+        }
+    }
+
+    /// Führt eine Umstellung auf der Warteschlange aus; ein Fehler der Kamera wird festgehalten (dann bleibt alles, wie es war).
+    private func umstellenAbseits(_ arbeit: @escaping @Sendable () throws -> KameraAnpassung?) async -> KameraAnpassung? {
+        do {
+            return try await aufWarteschlange(arbeit)
+        } catch {
+            Protokoll.schreib("kamera", "Fehler: Einstellung ging nicht: \(ProbeAblauf.text(error))")
+            return nil
+        }
+    }
+
+    /// Läuft auf der Warteschlange der Sitzung. Andere Linse: Sitzung neu aufbauen; anderes Format, Bildrate, Farbe,
+    /// Stabilisierung oder Codec: nur ohne laufende Aufnahme (sie würde sonst enden); Zoom, Belichtung, Weißabgleich und
+    /// Fokus: sofort. Danach zurücklesen, was das Gerät wirklich tut.
+    private func umstellen(_ wunsch: KameraEinstellung, geaendert: KameraFeld?, punkt: CGPoint?,
+                           merken: Bool) throws -> KameraAnpassung? {
+        let (faehigJetzt, altJetzt, laeuft, feste, geraetJetzt) = sperre.withLock {
+            (faehigkeitenWert, anpassungWert?.einstellung, lauf != nil, festeBildrateWert, geraetWert)
+        }
+        guard var faehig = faehigJetzt, let jetzt = altJetzt, let geraet = geraetJetzt else { return nil }
+        let erlaubt = KameraRegel.zulassen(wunsch, jetzt: jetzt, aufnahmeLaeuft: laeuft)
+        let abgelehnt = KameraRegel.unterschiede(erlaubt, wunsch, ausser: nil)
+        if !abgelehnt.isEmpty {
+            Protokoll.schreib("kamera", "Während der Aufnahme nicht: " + abgelehnt.map { $0.rawValue }.joined(separator: ", "))
+        }
+        let wahl = KameraRegel.anpassen(erlaubt, an: faehig, geaendert: geaendert, festeBildrate: laeuft ? nil : feste)
+        // Während der Aufnahme bleiben Linse und Format, auch wenn die Regel anders wählen würde.
+        let ziel = KameraRegel.zulassen(wahl.einstellung, jetzt: jetzt, aufnahmeLaeuft: laeuft)
+        let schritt = KameraRegel.umstellung(von: jetzt, zu: ziel)
+
+        if schritt.linse {
+            let beginn = uhrMs()
+            wechselSetzen(true)
+            defer { wechselSetzen(false) }
+            let neu = try konfigurieren(wunsch: ziel, geaendert: geaendert)
+            Protokoll.schreib("kamera", "Wechsel in \(uhrMs() - beginn) ms · Linse \(jetzt.linse.rawValue) → \(neu.anpassung.einstellung.linse.rawValue)")
+            var ergebnis = neu.anpassung
+            for feld in wahl.angepasst where !ergebnis.angepasst.contains(feld) { ergebnis.angepasst.append(feld) }
+            sperre.withLock {
+                gewaehlt = neu.format
+                moeglichkeitenText = neu.moeglichkeiten
+                anpassungWert = ergebnis
+            }
+            bildHilfen.masseVergessen()
+            abschliessen(ergebnis, merken: merken)
+            return ergebnis
+        }
+
+        do {
+            try geraet.lockForConfiguration()
+            defer { geraet.unlockForConfiguration() }
+            if schritt.format, let fi = wahl.formatIndex, fi < geraet.formats.count {
+                let format = geraet.formats[fi]
+                if geraet.activeFormat != format || jetzt.bildrate != ziel.bildrate || jetzt.farbe != ziel.farbe {
+                    try KameraGeraete.formatSetzen(geraet, format: format, bildrate: ziel.bildrate, farbe: ziel.farbe)
+                    KameraGeraete.liveSetzen(geraet, ziel, felder: KameraFeld.allCases.filter { $0.waehrendAufnahme })
+                }
+            } else if !schritt.live.isEmpty {
+                KameraGeraete.liveSetzen(geraet, ziel, felder: schritt.live)
+            }
+            if let punkt {
+                KameraGeraete.punktSetzen(geraet, punkt, belichtung: ziel.belichtung != .hand)
+                KameraGeraete.liveSetzen(geraet, ziel, felder: [.belichtung, .fokus], getippt: true)
+            } else if let geaendert, KameraRegel.automatik(geaendert, ziel) == .auto,
+                      KameraRegel.automatik(geaendert, jetzt) != .auto {
+                // Wieder Auto aus dem Blatt: regeln auf die Mitte des Bildes.
+                KameraGeraete.punktSetzen(geraet, CGPoint(x: 0.5, y: 0.5), belichtung: true)
+                KameraGeraete.liveSetzen(geraet, ziel, felder: [.belichtung, .fokus])
+            }
+        } catch {
+            Protokoll.schreib("kamera", "Fehler: Umstellen ging nicht: \(error.localizedDescription)")
+            throw error
+        }
+        if schritt.format {
+            KameraGeraete.ausgabeSetzen(filmAusgabe, codec: ziel.codec, stabilisierung: ziel.stabilisierung)
+            faehig.codecs = Self.dazu(faehig.codecs, KameraGeraete.codecs(filmAusgabe))
+        }
+        let ist = KameraGeraete.ruecklesen(geraet, filmAusgabe, wunsch: ziel)
+        var ergebnis = Self.ergebnis(wahl, ziel: ziel, ist: ist.einstellung)
+        // Tippen ins Bild ist keine Anpassung (Fokus und Belichtung folgen dem Finger).
+        if punkt != nil { ergebnis.angepasst = [] }
+        sperre.withLock {
+            anpassungWert = ergebnis
+            faehigkeitenWert = faehig
+            codecsGesehen = faehig.codecs
+            if schritt.format {
+                gewaehlt = ist.format
+                // Ein neues Format setzt den Ausschnitt des quadratischen Sensors zurück: neu setzen und neu messen.
+                ausschnittGesetzt = nil
+                ausschnittGeprueft = false
+            }
+        }
+        if schritt.format {
+            bildHilfen.formatSetzen(ist.format)
+            bildHilfen.masseVergessen()
+        }
+        if !schritt.nichts || punkt != nil {
+            Protokoll.schreib("kamera", "Einstellung: " + KameraRegel.protokoll(ist.einstellung, seite: vorgabe.seite)
+                + (KameraRegel.hinweis(ergebnis, faehig).map { " · " + $0 } ?? ""))
+        }
+        abschliessen(ergebnis, merken: merken)
+        return ergebnis
+    }
+
+    /// Merkt die Einstellung für diese Seite (wenn gewünscht) und meldet sie.
+    private func abschliessen(_ ergebnis: KameraAnpassung, merken: Bool) {
+        if merken, let daten = KameraRegel.daten(ergebnis.einstellung) {
+            UserDefaults.standard.set(daten, forKey: KameraRegel.speicherSchluessel(vorgabe.seite))
+        }
+        einstellungMelden(ergebnis)
     }
 
     // MARK: Kamera

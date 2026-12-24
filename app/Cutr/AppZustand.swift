@@ -98,6 +98,9 @@ final class AppZustand {
     var anmeldung: AnmeldeZustand?
     /// Auftrag E05: die Seite „Geräte“ (Rolle, Kopplung, Verbindung). In Bildern und im Beispiel-Modus nur ein Bild-Dienst ohne Netz.
     var geraete: GeraeteDienst
+    /// Auftrag SN: „Film sichern“ je Video. Es lebt hier statt auf der Schnitt-Seite: Verlässt man sie, läuft das Sichern weiter,
+    /// und kommt man zurück, sieht man den Fortschritt (`filmSicherer(fuer:)`).
+    @ObservationIgnored var filmSichernJeVideo: [Kennung: FilmSicherer] = [:]
 
     // MARK: Ansichten (nur Darstellung, nichts davon wird gespeichert)
 
@@ -134,6 +137,8 @@ final class AppZustand {
     var angelegtesVideoWeg: NachAnlegen = .videoSeite
     /// Auftrag E01: „Drehen“ auf der Seite eines Videos: Das Gerüst wechselt in den Tab Dreh und setzt den Wert zurück.
     var drehWunsch: Kennung?
+    /// Auftrag OP: „Stück dazufilmen“ auf der Seite eines Videos mit Plan: wie `drehWunsch`, aber jede Aufnahme wird ein neues Stück.
+    var dazufilmenWunsch: Kennung?
 
     init(daten: AppDaten, festesJetzt: Zeitpunkt? = nil, mitBeispielZahlen: Bool = false) {
         self.daten = daten

@@ -149,7 +149,7 @@ public struct Schnittliste: Codable, Hashable, Sendable {
     public init(
         schemaVersion: Int = Kodierung.schemaVersion,
         name: String,
-        bildrate: Int = 25,
+        bildrate: Int = KameraFormat.zielBildrate,
         breite: Int = 1920,
         hoehe: Int = 1080,
         clips: [SchnittClip],

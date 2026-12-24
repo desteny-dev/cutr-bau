@@ -22,6 +22,14 @@ final class FilmSicherer {
     private(set) var fortschritt: Double = 0
     private var arbeit: Task<Void, Never>?
 
+    /// - Parameters:
+    ///   - stand: wo das Sichern steht; anders als `.bereit` nur für den Katalog (ein stehendes Bild ohne Bau).
+    ///   - fortschritt: 0 … 1, nur für den Katalog.
+    init(still stand: Stand = .bereit, fortschritt: Double = 0) {
+        self.stand = stand
+        self.fortschritt = fortschritt
+    }
+
     func sichern(_ quelle: FilmQuelle) {
         guard stand != .baut, let ordner = quelle.ordner, !quelle.film.istLeer else { return }
         stand = .baut
@@ -53,11 +61,14 @@ final class FilmSicherer {
         }
         let beginn = GeraetWerte.uhrMs()
         do {
-            let komposition = await FilmKomposition.bauen(film: film, ordner: ordner)
-            guard let bau = AVAssetExportSession(asset: komposition, presetName: AVAssetExportPresetHEVCHighestQuality) else {
+            let aufbau = await FilmKomposition.bauen(film: film, ordner: ordner)
+            guard let bau = AVAssetExportSession(asset: aufbau.komposition, presetName: AVAssetExportPresetHEVCHighestQuality) else {
                 stand = .fehler(FilmSichernText.bauGingNicht)
                 return
             }
+            // Dieselben Blenden wie im Spieler (Schnitte „Über Schwarz“).
+            bau.videoComposition = aufbau.bild
+            bau.audioMix = aufbau.ton
             let melder = Task {
                 for await zustand in bau.states(updateInterval: 0.2) {
                     if case .exporting(let stelle) = zustand { self.fortschritt = stelle.fractionCompleted }

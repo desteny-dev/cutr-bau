@@ -274,7 +274,10 @@ struct SC1Tests {
         #expect(schritte.count == 1)
         #expect(schritte.first?.aenderung == erwartet)
         #expect(!arbeit.ansicht.stilleAn)
-        #expect(arbeit.ansicht.pausen.isEmpty)
+        // Stille aus (SN): die Pausen bleiben sichtbar, alle „bleibt“, damit man sie wieder herausnehmen kann.
+        #expect(!arbeit.ansicht.pausen.isEmpty)
+        #expect(arbeit.ansicht.pausen.allSatisfy { p in !p.raus && p.korrekturId == nil })
+        #expect(arbeit.ansicht.stilleAnzahl == 0)
         #expect(arbeit.ansicht.dauerMs > a0.dauerMs)
         #expect(arbeit.ansicht.stille(raus: false) == nil)
 

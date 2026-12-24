@@ -151,6 +151,19 @@ extension AppZustand {
         }
     }
 
+    /// Auftrag OP: „Losfilmen“ – legt ein Video an und öffnet gleich die Kamera (`NeuesVideoWeg.direktDrehen`); jede Aufnahme wird
+    /// ein Stück. Ohne eigenen Titel heißt es nach Tag und Uhrzeit (`Losfilmen.titel`, später änderbar). Ohne Kanal kommt erst
+    /// „Kanal hinzufügen“ (dann ohne Sätze).
+    func losfilmen(formatId: Kennung? = nil, titel: String = "") async -> AnlegeErgebnis {
+        guard gewaehlteKanalId != nil else {
+            zeigeAnlegen(.kanal)
+            return .saetze([])
+        }
+        let eigener = Self.getrimmt(titel)
+        let name = eigener.isEmpty ? Losfilmen.titel(jetzt: jetzt) : eigener
+        return await legeVideoAn(titel: name, formatId: formatId, weg: .direktDrehen)
+    }
+
     /// Öffnet ein Blatt zum Ändern (Auftrag E09).
     func zeigeAendern(_ blatt: AnlegeBlatt) {
         anlegeBlatt = blatt
@@ -226,8 +239,9 @@ extension AppZustand {
     // MARK: intern
 
     /// Auf dem iPhone führt der Abgleich den Schritt aus (gespeichert, wartet auf das Senden). Ohne Abgleich (Beispiel-Modus) wendet
-    /// dieselbe Regel des Kerns den Schritt auf die Daten an und prüft sie mit denselben Sätzen.
-    private func fuehreAus(_ schritt: Schritt) async -> SchrittAusgang {
+    /// dieselbe Regel des Kerns den Schritt auf die Daten an und prüft sie mit denselben Sätzen. Auch die Schnitt-Fläche (SN)
+    /// speichert so (`schnittSpeichern`).
+    func fuehreAus(_ schritt: Schritt) async -> SchrittAusgang {
         if let anmeldung {
             return await anmeldung.ausfuehren(schritt)
         }
@@ -239,9 +253,14 @@ extension AppZustand {
         case .kanal(let kanal): Self.setze(kanal, in: &neu.kanaele) { $0.id == kanal.id }
         case .format(let format): Self.setze(format, in: &neu.formate) { $0.id == format.id }
         case .video(let video): Self.setze(video, in: &neu.videos) { $0.id == video.id }
-        case .plan(let plan): neu.plaene.append(plan)
-        case .dreh(let dreh): neu.drehs.append(DrehMitEreignissen(dreh: dreh, ereignisse: []))
-        case .schnitt(let schnitt): neu.schnitte.append(schnitt)
+        // Auftrag OP: Ein gewachsener Plan (Losfilmen) wird ersetzt, nicht ein zweites Mal angehängt; ein gespeicherter Dreh behält seine Ereignisse.
+        case .plan(let plan): Self.setze(plan, in: &neu.plaene) { $0.videoId == plan.videoId }
+        case .dreh(let dreh):
+            let ereignisse = neu.drehs.first { $0.dreh.id == dreh.id }?.ereignisse ?? []
+            Self.setze(DrehMitEreignissen(dreh: dreh, ereignisse: ereignisse), in: &neu.drehs) { $0.dreh.id == dreh.id }
+        case .schnitt(let schnitt):
+            // SN: Eine Korrektur ändert das Schnitt-Dokument des Videos; es wird ersetzt, nicht noch einmal angehängt.
+            Self.setze(schnitt, in: &neu.schnitte) { $0.videoId == schnitt.videoId && $0.geloeschtAm == nil }
         case .postblatt, .ort: break
         }
         uebernehmen(neu)
@@ -267,6 +286,9 @@ extension AppZustand {
         case .kanal: return daten.kanaele.first { $0.id == adresse.id }.map { Dokument.kanal($0) }
         case .format: return daten.formate.first { $0.id == adresse.id }.map { Dokument.format($0) }
         case .video: return daten.videos.first { $0.id == adresse.id }.map { Dokument.video($0) }
+        case .schnitt: return daten.schnitte.first { $0.videoId == adresse.id && $0.geloeschtAm == nil }.map { Dokument.schnitt($0) }
+        case .plan: return daten.plaene.first { $0.videoId == adresse.id }.map { Dokument.plan($0) }
+        case .dreh: return daten.drehs.first { $0.dreh.id == adresse.id }.map { Dokument.dreh($0.dreh) }
         default: return nil
         }
     }

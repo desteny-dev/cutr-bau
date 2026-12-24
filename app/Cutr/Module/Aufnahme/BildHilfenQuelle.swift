@@ -16,7 +16,8 @@ final class BildHilfenQuelle: @unchecked Sendable {
     private var zebraRoh = BildHilfenMaske.leer
     private var schaerfeRoh = BildHilfenMaske.leer
     private var aktivWert = false
-    private let spiegeln: Bool
+    /// Die Frontkamera zeigt die Vorschau gespiegelt (Nachtrag KE: wechselt mit der Seite, `seiteSetzen`).
+    private var spiegeln: Bool
     /// Ein fester Stand (Katalog, Bilder): Dann gilt nur er.
     private let fest: BildHilfenStand?
 
@@ -55,6 +56,14 @@ final class BildHilfenQuelle: @unchecked Sendable {
                     schaerfeRoh = .leer
                 }
             }
+        }
+    }
+
+    /// Nachtrag KE: vorn oder hinten in derselben Sitzung (die Maße misst das erste Bild der neuen Kamera).
+    func seiteSetzen(_ seite: KameraSeite) {
+        sperre.withLock {
+            spiegeln = seite == .vorn
+            gemessen = nil
         }
     }
 

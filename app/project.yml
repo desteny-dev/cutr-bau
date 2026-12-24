@@ -64,6 +64,13 @@ targets:
         INFOPLIST_KEY_UIFileSharingEnabled: YES
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      # Auftrag RG: DEBUG nur im Debug-Bau. Der Start-Schalter des Rundgangs (Module/Rundgang) steht in #if DEBUG
+      # und fehlt darum im Release-Bau (TestFlight); werkzeug/vor_push.mjs prüft beides.
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+        Release:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: ""
   # Prüfungen der App (Auftrag 14): Kontrast, Schriftgrößen, Beispiel-Daten
   CutrTests:
     type: bundle.unit-test
@@ -103,6 +110,20 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "1"
         TEST_TARGET_NAME: Cutr
+  # Rundgang (Auftrag RG): bedient die echte App wie ein Mensch (Start-Schalter -rundgang, nur Debug), app/ci.sh rundgang.
+  CutrRundgang:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - CutrRundgang
+      - Cutr/Oberflaeche/Baukasten/Bedienkennung.swift
+    dependencies:
+      - target: Cutr
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        TEST_TARGET_NAME: Cutr
 schemes:
   Cutr:
     build:
@@ -111,6 +132,7 @@ schemes:
         CutrTests: [test]
         CutrBilderTests: [test]
         CutrVorfuehrung: [test]
+        CutrRundgang: [test]
     test:
       config: Debug
       targets:
@@ -118,3 +140,5 @@ schemes:
         - CutrBilderTests
         # läuft nur in app/ci.sh video (app/ci.sh bilder überspringt sie)
         - CutrVorfuehrung
+        # läuft nur in app/ci.sh rundgang (app/ci.sh bilder überspringt ihn)
+        - CutrRundgang

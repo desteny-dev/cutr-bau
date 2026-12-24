@@ -61,6 +61,8 @@ final class AbgleichTakt {
         guard Nachfragen.jetzt(anlass, auftraege: auftraege, zuletzt: zuletzt, jetzt: jetzt) else { return }
         zuletzt = jetzt
         await woerterVormerken()
+        // Auftrag OP: alte Drehs ohne Plan umformen (jede Aufnahme ein Stück) und Stücke aus dem Gehörten benennen; ein Fehler hält nichts auf.
+        _ = try? await dienst.losfilmPlaenePflegen()
         let ende = await dienst.abgleichen()
         NSLog("%@", "CUTR_ABGLEICH \(anlass) \(ende)")
         await nachAbgleich?(ende)

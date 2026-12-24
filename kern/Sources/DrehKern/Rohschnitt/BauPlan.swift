@@ -178,6 +178,18 @@ public struct BauPlan: Codable, Hashable, Sendable {
         case abschnitte
     }
 
+    /// Welche Datei eines Clips auf dem Gerät gilt: die Vorschau, wenn sie da ist, sonst das Original; nil, wenn keine da ist.
+    public static func datei(_ clip: Clip, vorhanden: Set<String>) -> (quelle: BauQuelle, name: String)? {
+        if let v = clip.vorschauDateiname, vorhanden.contains(v) { return (.vorschau, v) }
+        if vorhanden.contains(clip.dateiname) { return (.original, clip.dateiname) }
+        return nil
+    }
+
+    /// Der Dateiname, der für einen Clip gilt (wie `datei`).
+    public static func dateiname(_ clip: Clip, vorhanden: Set<String>) -> String? {
+        datei(clip, vorhanden: vorhanden)?.name
+    }
+
     /// Den Bau-Plan rechnen. `vorhandeneDateien`: Dateinamen, die auf dem Gerät liegen (Vorschauen und Originale).
     public static func bauen(_ rohschnitt: Rohschnitt, clips: [Clip], material: [Material],
                              vorhandeneDateien: Set<String>) -> BauPlan {
@@ -186,19 +198,9 @@ public struct BauPlan: Codable, Hashable, Sendable {
 
         func datei(_ stelle: StelleImClip?) -> BauDatei {
             guard let stelle else { return BauDatei(quelle: .fehlt, dateiname: nil, clipId: nil, vonMs: 0, bisMs: 0) }
-            let clip: Clip? = clipMit[stelle.clipId]
-            let quelle: BauQuelle
-            let name: String?
-            if let v = clip?.vorschauDateiname, vorhandeneDateien.contains(v) {
-                quelle = .vorschau
-                name = v
-            } else if let o = clip?.dateiname, vorhandeneDateien.contains(o) {
-                quelle = .original
-                name = o
-            } else {
-                quelle = .fehlt
-                name = nil
-            }
+            let gewaehlt = clipMit[stelle.clipId].flatMap { Self.datei($0, vorhanden: vorhandeneDateien) }
+            let quelle = gewaehlt?.quelle ?? .fehlt
+            let name = gewaehlt?.name
             return BauDatei(quelle: quelle, dateiname: name, clipId: stelle.clipId,
                             vonMs: stelle.vonImClipMs, bisMs: stelle.bisImClipMs)
         }

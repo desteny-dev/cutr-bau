@@ -25,7 +25,7 @@ public actor DrehSteuerung {
         Int((ProcessInfo.processInfo.systemUptime * 1000).rounded())
     }
 
-    private let plan: Plan
+    private var plan: Plan
     private let kamera: any Kamera
     private let zuhoerer: any Zuhoerer
     private let einstellungen: SteuerungsEinstellungen
@@ -33,7 +33,7 @@ public actor DrehSteuerung {
     private let senke: Senke?
     private let transkriptSenke: TranskriptSenke?
     /// Nummer jedes Teils zum Anzeigen, in der Reihenfolge von `ablauf.teile` (Stelle im ganzen Plan ab 1).
-    private let teilNummern: [Int]
+    private var teilNummern: [Int]
 
     private var ablauf: DrehAblauf
     private var mitlesen: Mitlesen
@@ -459,6 +459,20 @@ public actor DrehSteuerung {
         let bekannt = !Erkennung.bereiche(plan: plan, auswahl: bereichId, abHier: false, schalter: nil, art: .ablesen).isEmpty
         guard bekannt else { throw SteuerungsFehler.unbekannterBereich }
         return try await tippen(.pille, ziel: bereichId)
+    }
+
+    /// Auftrag OP (Losfilmen): Der Plan ist gewachsen (ein neues Stück, umbenannt, verschoben). Die Steuerung dreht ab der nächsten
+    /// Aufnahme mit dem neuen Plan. Geht nur, solange keine Aufnahme läuft und kein Countdown (sonst false, der alte Plan bleibt).
+    @discardableResult
+    public func planErsetzen(_ neu: Plan) -> Bool {
+        guard countdown == nil, !kameraArbeit, ablauf.zustand != .laeuft else { return false }
+        plan = neu
+        let texte = Self.texte(plan: neu, ablauf: ablauf)
+        teileText = texte
+        teilNummern = texte.map { $0.nummer }
+        mitlesen = Mitlesen(teile: texte, sprache: einstellungen.sprache, startTeil: ablauf.teilIndex ?? 0)
+        stelleGemerkt = nil
+        return true
     }
 
     /// Schaltet die Erkennung an oder aus. Es gilt ab der nächsten Aufnahme (`aufnahme_start.erkennung`); die laufende bleibt, wie sie ist.

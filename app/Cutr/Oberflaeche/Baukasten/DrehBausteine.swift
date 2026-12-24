@@ -587,13 +587,18 @@ struct NeuesVideoWahl: View {
     /// Wie das nächste Blatt geöffnet wird. Im Blatt des Tabs Dreh schließt es erst sich selbst (zwei Blätter zugleich gehen nicht);
     /// nil = gleich `zustand.zeigeAnlegen` (Katalog).
     private let weiter: ((AnlegeBlatt) -> Void)?
+    /// Auftrag OP: Was „Losfilmen“ tut (mit dem gewählten Format; nil = ohne). Im Blatt des Tabs Dreh schließt es erst sich selbst;
+    /// nil = gleich `zustand.losfilmen`.
+    private let losfilmen: ((Kennung?) -> Void)?
 
     /// - Parameters:
     ///   - formatPlatz: das anfangs gewählte Feld (für die Bilder); nil = keins.
     ///   - weiter: öffnet das nächste Blatt; nil = `zustand.zeigeAnlegen`.
-    init(formatPlatz: Int? = nil, weiter: ((AnlegeBlatt) -> Void)? = nil) {
+    ///   - losfilmen: legt das Video an und öffnet die Kamera; nil = `zustand.losfilmen`.
+    init(formatPlatz: Int? = nil, weiter: ((AnlegeBlatt) -> Void)? = nil, losfilmen: ((Kennung?) -> Void)? = nil) {
         _formatPlatz = State(initialValue: formatPlatz)
         self.weiter = weiter
+        self.losfilmen = losfilmen
     }
 
     private var felder: [NeuesVideoFeld] { zustand.neuesVideoFelder }
@@ -611,8 +616,26 @@ struct NeuesVideoWahl: View {
         }
     }
 
+    private func losfilmenTippen() {
+        let formatId = gewaehlt?.formatId
+        if let losfilmen {
+            losfilmen(formatId)
+        } else {
+            Task { _ = await zustand.losfilmen(formatId: formatId) }
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Abstand.rand) {
+            // Auftrag OP: ein Tipp, die Kamera ist offen, das Video ist angelegt (Titel aus Tag und Uhrzeit, später änderbar).
+            VStack(alignment: .leading, spacing: Abstand.klein) {
+                Knopf(Losfilmen.knopf, symbol: "video.badge.plus") {
+                    losfilmenTippen()
+                }
+                .accessibilityIdentifier(Bedienkennung.drehTab("losfilmen"))
+                Nebentext(Losfilmen.zeile)
+                    .padding(.horizontal, Abstand.rand)
+            }
             LazyVGrid(
                 columns: Array(repeating: GridItem(.flexible(), spacing: Abstand.normal, alignment: .top), count: Mass.formatWahlSpalten),
                 alignment: .leading, spacing: Abstand.normal

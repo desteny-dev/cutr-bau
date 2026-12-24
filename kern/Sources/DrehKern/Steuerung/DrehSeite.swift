@@ -366,6 +366,15 @@ public enum DrehSeite {
         return phase == .fertig
     }
 
+    /// Auftrag KE: Das Kamera-Blatt zeigt „während der Aufnahme“ (nur, was sie nicht beendet), sobald der Countdown läuft und
+    /// bis der Nachlauf vorbei ist: Ein Formatwechsel in dieser Zeit würde die Aufnahme beenden oder ihren Start verzögern.
+    public static func kameraBlattAufnahme(phase: SteuerungsPhase?) -> Bool {
+        switch phase {
+        case .countdown, .aufnahme, .nachlauf: return true
+        case .bereit, .pause, .fertig, .alleBestaetigen, nil: return false
+        }
+    }
+
     // MARK: Texte
 
     /// Die Auswahl enthält nur B-Roll (oder nichts): Es gibt keinen Dreh (`drehAnlegen` liefert nil).

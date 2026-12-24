@@ -31,6 +31,9 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
     @State private var tagOffen = false
     /// Das Blatt, das nach dem Blatt „Neues Video“ kommt (zwei Blätter zugleich gehen nicht: erst schließt das eine).
     @State private var wartend: AnlegeBlatt?
+    /// Auftrag OP: „Losfilmen“ im Blatt „Neues Video“ – nach dem Schließen des Blatts legt der Zustand das Video an (Format dabei).
+    @State private var losfilmenWartet = false
+    @State private var losfilmenFormat: Kennung?
     /// Freie Höhe für die Videos des Tags (gemessen; daraus rechnet der Kern, wie viele Zeilen passen).
     @State private var frei: CGFloat = 0
     @Namespace private var raum
@@ -71,6 +74,10 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
                 NeuesVideoWahl(weiter: { blatt in
                     wartend = blatt
                     neuesOffen = false
+                }, losfilmen: { formatId in
+                    losfilmenFormat = formatId
+                    losfilmenWartet = true
+                    neuesOffen = false
                 })
             }
         }
@@ -87,7 +94,17 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
             }
         }
         .onChange(of: neuesOffen) { _, offen in
-            guard !offen, let blatt = wartend else { return }
+            guard !offen else { return }
+            if losfilmenWartet {
+                losfilmenWartet = false
+                let formatId = losfilmenFormat
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(Mass.blattWechselPause))
+                    _ = await zustand.losfilmen(formatId: formatId)
+                }
+                return
+            }
+            guard let blatt = wartend else { return }
             wartend = nil
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(Mass.blattWechselPause))

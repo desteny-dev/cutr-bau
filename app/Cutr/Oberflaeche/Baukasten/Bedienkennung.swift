@@ -102,6 +102,8 @@ enum Bedienkennung {
     /// Das Blatt „Neues Video“: Titel, Hauptknopf.
     static let videoTitel = "video_titel"
     static let videoAnlegen = "video_anlegen"
+    /// Auftrag OP: „Losfilmen“ im Blatt „Neues Video“ (legt an und öffnet die Kamera).
+    static let videoLosfilmen = "video_losfilmen"
     /// Der Satz „nicht übernommen“ auf der Seite und sein Knopf „Gelesen“.
     static let abgelehntGelesen = "abgelehnt_gelesen"
 
@@ -233,7 +235,7 @@ enum Bedienkennung {
     /// Die Seite „Schneiden“ (Schnitt-Seite, D11): `drehen`, `leer`, Reihen (`reihe_stuecke`, `stueck_<n>`, `zeiger`, `strich_<n>`),
     /// Knöpfe (`take`, `kamera`, `uebergang`, `teilen`, `stelle_raus`, `raus`, `sichern`), Blätter (`take_<n>`, `kamera_<k>`, …).
     static func schneiden(_ stelle: String) -> String { "schneiden_" + stelle }
-    /// Die Seite „Film sichern“ (D11): `starten`, `abbrechen`, `weiter`, `nochmal`, `fotos`, `zurueck`.
+    /// „Film sichern“ auf der Schnitt-Fläche (SN): `abbrechen`, `nochmal`, `fotos`.
     static func filmSichern(_ stelle: String) -> String { "film_sichern_" + stelle }
     /// Die Take-Seiten (DA14): Bibliothek (`takes_…`), Vorschau (`takes_vorschau_…`), Bitte prüfen (`takes_pruefen_…`).
     /// Die Stelle trägt, wo nötig, die Kennung des Takes oder Stücks (`takes_waehlen_<take>`).

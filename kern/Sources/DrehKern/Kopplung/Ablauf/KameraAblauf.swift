@@ -27,7 +27,8 @@ public enum KameraMeldung: Hashable, Sendable {
     /// Das erste Bild ist da: Zeit auf der gleichmäßigen Uhr der Kamera (für die Dreh-Zeit) und Uhrzeit (für `Clip.start`).
     case gestartet(erstesBildMs: Int, uhrzeit: Zeitpunkt)
     /// Die Datei ist zu, Länge des Clips.
-    case gestoppt(dauerMs: Int)
+    /// KE: mit der Bildrate, die die Kamera wirklich aufgenommen hat (vorher stand jeder Clip der Kopplung auf 25).
+    case gestoppt(dauerMs: Int, bildrate: Int = KameraFormat.zielBildrate)
     case vorschauFertig(VorschauStueck)
     /// Auftrag E08: Die Vorschau dieses Clips gibt es nicht und kommt nicht mehr (Export ging nicht oder die Datei ist zu groß).
     /// Die Regie, die sie nachfordert, bekommt das Fehlerwort `Fehlerwort.vorschauFehlt` und hört auf.
@@ -307,14 +308,15 @@ public struct KameraAblauf: Sendable {
             startUhrzeit = uhrzeit
             eigenesEreignis(.aufnahmeStart, [DatenSchluessel.geraetZeitMs: .ganzzahl(erstesBildMs),
                                              DatenSchluessel.clipId: .text(clipId.text)])
-        case .gestoppt(let dauerMs):
+        case .gestoppt(let dauerMs, let bildrate):
             switch aufnahme {
             case .laeuft(let clipId, let dateiname, let erstesBildMs), .stoppt(let clipId, let dateiname, let erstesBildMs):
                 eigenesEreignis(.aufnahmeEnde, [DatenSchluessel.geraetZeitMs: .ganzzahl(erstesBildMs + dauerMs),
                                                 DatenSchluessel.clipId: .text(clipId.text)])
                 if let v = vorbereiten {
                     let clip = Clip(id: clipId, drehId: v.drehId, geraetId: eigeneId, dateiname: dateiname,
-                                    start: startUhrzeit ?? Zeitpunkt(millisekunden: 0), dauerMs: dauerMs)
+                                    start: startUhrzeit ?? Zeitpunkt(millisekunden: 0), dauerMs: dauerMs,
+                                    bildrate: bildrate)
                     fertigeClips.append(clip)
                     inAusgang(.clip(clip))
                 }

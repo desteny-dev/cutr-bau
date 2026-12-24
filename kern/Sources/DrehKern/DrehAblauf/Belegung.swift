@@ -348,7 +348,11 @@ public struct Belegung: Hashable, Sendable {
         }
         for var s in neu {
             if bekannt.contains(s.id) {
-                bericht.abgewiesen.append(BelegungsAbweisung(id: s.id, grund: .kennungVergeben))
+                if let t = s.take, bereichWechseln(t, clip: s.clip) {
+                    bericht.geaendert.append(s.id)
+                } else {
+                    bericht.abgewiesen.append(BelegungsAbweisung(id: s.id, grund: .kennungVergeben))
+                }
                 continue
             }
             guard let frei = freiesStueck(clip: s.clip, von: s.vonMs, bis: s.bisMs),
@@ -363,6 +367,25 @@ public struct Belegung: Hashable, Sendable {
             ablegen(s)
             bericht.geaendert.append(s.id)
         }
+    }
+
+    /// Auftrag OP (Losfilmen): Ein schon bekannter Take derselben Aufnahme kommt mit einem anderen Bereich noch einmal: Er zieht in
+    /// diesen Bereich um (alte Drehs ohne Plan bekommen so je Aufnahme ein eigenes Stück). Kennung, Grenzen und alles, was an der
+    /// Kennung hängt (Wörter, Bewertung, Kamera), bleiben. Gleicher Bereich, andere Aufnahme oder ein Prüf-Stück: false (wie vorher
+    /// „Kennung vergeben“).
+    private mutating func bereichWechseln(_ t: ErkannterTake, clip: Int) -> Bool {
+        if let s = stelle(t.takeId), s.clip == clip, var alt = belegt[clip]![s.index].take, alt.bereichId != t.bereichId {
+            alt.bereichId = t.bereichId
+            belegt[clip]![s.index].inhalt = .take(alt)
+            return true
+        }
+        if let i = verworfen.firstIndex(where: { $0.id == t.takeId && $0.clip == clip }), var alt = verworfen[i].take,
+           alt.bereichId != t.bereichId {
+            alt.bereichId = t.bereichId
+            verworfen[i].inhalt = .take(alt)
+            return true
+        }
+        return false
     }
 
     private mutating func ziehen(_ takeId: Kennung, _ von: Int, _ bis: Int, _ bericht: inout BelegungsBericht) {

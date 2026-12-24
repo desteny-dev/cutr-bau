@@ -52,7 +52,7 @@ public struct Clip: Codable, Hashable, Sendable {
         dateiname: String,
         start: Zeitpunkt,
         dauerMs: Int,
-        bildrate: Int = 25,
+        bildrate: Int = KameraFormat.zielBildrate,
         ziel: ClipZiel = .video,
         startDrehMs: Int? = nil,
         uhrGenauigkeitMs: Int? = nil,

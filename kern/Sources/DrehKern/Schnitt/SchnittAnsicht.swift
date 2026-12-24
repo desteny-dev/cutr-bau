@@ -89,12 +89,28 @@ public struct SchnittStand: Hashable, Sendable {
 public enum UebergangArt: String, Hashable, Sendable, CaseIterable {
     case schnitt
     case blende
+    /// Auftrag SN: kurz nach Schwarz und wieder auf (Bild und Ton); Spieler und „Film sichern“ zeigen ihn gleich.
+    case schwarz
 
     /// Das Wort auf der Seite und der Name in der Korrektur `uebergang`.
     public var wort: String {
         switch self {
         case .schnitt: return "Harter Schnitt"
         case .blende: return "Blende"
+        case .schwarz: return "Über Schwarz"
+        }
+    }
+
+    /// Die Übergänge, die die Schnitt-Seite anbietet: nur die, die Spieler und „Film sichern“ wirklich zeigen. Die Blende
+    /// (zwei Bilder übereinander) zeigen sie noch nicht; eine schon gewählte Blende bleibt im Dokument stehen.
+    public static let angeboten: [UebergangArt] = [.schnitt, .schwarz]
+
+    /// Das Symbol (SF Symbols) für die Wahl.
+    public var symbol: String {
+        switch self {
+        case .schnitt: return "scissors"
+        case .blende: return "square.on.square"
+        case .schwarz: return "circle.lefthalf.filled"
         }
     }
 
@@ -209,7 +225,12 @@ public struct SchnittAnsicht: Sendable {
     let teilErgebnisse: [Kennung: TeilErgebnis]
 
     public var rohschnitt: Rohschnitt { ergebnis.rohschnitt }
-    public var film: Film { ergebnis.film }
+    /// Der Film für Spieler und „Film sichern“: der gebaute Film mit den Schnitten „Über Schwarz“.
+    public var film: Film {
+        var f = ergebnis.film
+        f.ueberSchwarz = stuecke.filter { $0.uebergang == .schwarz && $0.filmVonMs > 0 }.map { $0.filmVonMs }
+        return f
+    }
     public var dauerMs: Int { rohschnitt.dauerMs }
     public var zielMs: Int? { stand.video.zielLaengeMs }
     public var stilleAn: Bool { stille.an }
@@ -270,24 +291,43 @@ public struct SchnittAnsicht: Sendable {
         stuecke = reihe
         stellen = stellenListe
 
+        // Die Pausen: wo die Stille herausgenommen ist (raus) und die von Hand „bleibt“. Ist die Stille aus (SN), stehen sie trotzdem
+        // da, alle „bleibt“ und ohne Korrektur zum Umschalten, an denselben Stellen wie mit Stille: so nimmt man sie mit einem Tipp
+        // für den ganzen Film wieder heraus. Dafür wird der Film dann einmal mit Stille gerechnet.
         var pausenListe: [SchnittPause] = []
+        let mitStille: [RohschnittStueck]
         if einstellung.an {
-            for st in stellenListe where st.herkunft.contains(.stille) {
-                pausenListe.append(SchnittPause(raus: true, teilId: st.teilId, drehId: st.drehId, filmMs: st.filmMs,
-                                                drehVonMs: st.drehVonMs, drehBisMs: st.drehBisMs, korrekturId: nil))
-            }
-            let behalten = Korrektur.wirksameAuslassungen(dokument?.wirksameKorrekturen ?? [])
-                .filter { k in k.zustand == .abgelehnt && k.dazuId == nil }
-            for k in behalten {
-                guard let d = k.drehId, let v = k.vonMs, let b = k.bisMs else { continue }
-                guard let s = reihe.first(where: { $0.drehId == d && $0.roh.drehVonMs < b && v < $0.roh.drehBisMs }) else { continue }
-                let von = max(v, s.roh.drehVonMs)
-                let bis = min(b, s.roh.drehBisMs)
-                pausenListe.append(SchnittPause(raus: false, teilId: s.teilId, drehId: d, filmMs: s.roh.filmMs(drehMs: von),
-                                                drehVonMs: von, drehBisMs: bis, korrekturId: k.id))
-            }
-            pausenListe.sort { a, b in a.filmMs == b.filmMs ? a.raus && !b.raus : a.filmMs < b.filmMs }
+            mitStille = erg.rohschnitt.stuecke
+        } else {
+            var an = einstellung
+            an.an = true
+            mitStille = FilmBau.bauen(
+                plan: stand.plan, drehs: stand.drehs, clips: stand.clips, geraete: stand.geraete, schnitt: stand.dokument,
+                material: stand.material, uhren: stand.uhren, vorhandeneDateien: stand.vorhandeneDateien, stille: an,
+                transkripte: stand.transkripte, sprechstellen: stand.sprechstellen,
+                weitereAuslassungen: stand.weitereAuslassungen).rohschnitt.stuecke
         }
+        for m in mitStille {
+            guard let hier = reihe.first(where: { $0.teilId == m.teilId && $0.drehId == m.take.drehId }) else { continue }
+            for a in m.auslassungen where a.herkunft.contains(.stille) {
+                let von = max(a.vonMs, hier.roh.drehVonMs)
+                let bis = min(a.bisMs, hier.roh.drehBisMs)
+                guard bis > von else { continue }
+                pausenListe.append(SchnittPause(raus: einstellung.an, teilId: hier.teilId, drehId: hier.drehId,
+                                                filmMs: hier.roh.filmMs(drehMs: von), drehVonMs: von, drehBisMs: bis, korrekturId: nil))
+            }
+        }
+        let behalten = Korrektur.wirksameAuslassungen(dokument?.wirksameKorrekturen ?? [])
+            .filter { k in k.zustand == .abgelehnt && k.dazuId == nil }
+        for k in behalten {
+            guard let d = k.drehId, let v = k.vonMs, let b = k.bisMs else { continue }
+            guard let s = reihe.first(where: { $0.drehId == d && $0.roh.drehVonMs < b && v < $0.roh.drehBisMs }) else { continue }
+            let von = max(v, s.roh.drehVonMs)
+            let bis = min(b, s.roh.drehBisMs)
+            pausenListe.append(SchnittPause(raus: false, teilId: s.teilId, drehId: d, filmMs: s.roh.filmMs(drehMs: von),
+                                            drehVonMs: von, drehBisMs: bis, korrekturId: einstellung.an ? k.id : nil))
+        }
+        pausenListe.sort { a, b in a.filmMs == b.filmMs ? a.raus && !b.raus : a.filmMs < b.filmMs }
         pausen = pausenListe
     }
 

@@ -36,6 +36,28 @@ struct VideoAnlegenBlatt: View {
             }
             Nebentext("Format: \(formatName)")
                 .padding(.horizontal, Abstand.rand)
+            // Auftrag OP: gleich losfilmen – ohne Titel heißt das Video nach Tag und Uhrzeit (später änderbar).
+            if weg != .erstPlanen {
+                Knopf(Losfilmen.knopf, symbol: "video.badge.plus", art: .neben) {
+                    losfilmen()
+                }
+                .accessibilityIdentifier(Bedienkennung.videoLosfilmen)
+                Nebentext(Losfilmen.zeile)
+                    .padding(.horizontal, Abstand.rand)
+            }
+        }
+    }
+
+    private func losfilmen() {
+        guard !laeuft else { return }
+        laeuft = true
+        Task {
+            let ergebnis = await zustand.losfilmen(formatId: formatId, titel: titel)
+            laeuft = false
+            switch ergebnis {
+            case .angelegt: zustand.anlegeBlatt = nil
+            case .saetze(let neu): saetze = neu
+            }
         }
     }
 

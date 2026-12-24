@@ -45,13 +45,25 @@ struct VideoSeite: View {
     @ViewBuilder
     private func seite(_ video: Video) -> some View {
         let inhalt = zustand.videoSeiteInhalt(von: video)
+        let plan = zustand.plan(von: video)
         kopf(video, inhalt)
+        // Auftrag OP: Ein losgefilmtes Video heißt nach Tag und Uhrzeit; aus dem Gesprochenen kommt ein Vorschlag für den Titel.
+        if let vorschlag = Losfilmen.titelVorschlag(video: video, plan: plan) {
+            titelVorschlagKarte(video, vorschlag: vorschlag)
+        }
         // Auftrag E01: „Drehen“ führt zur Dreh-Seite (die echte Dreh-Steuerung kommt mit E04). Ein Video, das online ist, wird nicht gedreht.
         if inhalt.karte != .zahlen {
             Knopf(DrehEinstieg.knopf, symbol: "video") {
                 zustand.drehWunsch = videoId
             }
             .accessibilityIdentifier(Bedienkennung.videoSeite("drehen"))
+            // Auftrag OP: In ein Video mit Plan ein Stück dazufilmen (jede Aufnahme wird ein neues Stück hinter dem Plan).
+            if Losfilmen.dazuMoeglich(plan: plan) {
+                Knopf(Losfilmen.dazuKnopf, symbol: "plus.rectangle.on.rectangle", art: .neben) {
+                    zustand.dazufilmenWunsch = videoId
+                }
+                .accessibilityIdentifier(Bedienkennung.videoSeite("dazufilmen"))
+            }
         }
         kacheln(inhalt)
         if let timeline = inhalt.timeline {
@@ -83,6 +95,26 @@ struct VideoSeite: View {
             Karte { VideoHookBlock(kurve: inhalt.kurve) }
         }
         aendernKarte(video)
+    }
+
+    // MARK: - Titel-Vorschlag (Auftrag OP)
+
+    /// Der Vorschlag aus dem Gesprochenen; ein Tipp macht ihn zum Titel (wie „Video ändern“, nur der Titel ändert sich).
+    private func titelVorschlagKarte(_ video: Video, vorschlag: String) -> some View {
+        Karte {
+            Taste(haptik: .leicht, stil: .zeile, aktion: { titelUebernehmen(video, vorschlag) }) {
+                Zeile(Losfilmen.vorschlagZeile(vorschlag), unten: {
+                    Nebentext(Losfilmen.vorschlagErklaerung)
+                })
+            }
+            .accessibilityIdentifier(Bedienkennung.videoSeite("titel_vorschlag"))
+        }
+    }
+
+    private func titelUebernehmen(_ video: Video, _ vorschlag: String) {
+        var eingabe = Bearbeiten.eingabe(video: video, vorgabe: zustand.sprechArtVorgabe)
+        eingabe.titel = vorschlag
+        Task { _ = await zustand.aendereVideo(video, eingabe: eingabe) }
     }
 
     // MARK: - Ändern und Papierkorb (Auftrag E09)

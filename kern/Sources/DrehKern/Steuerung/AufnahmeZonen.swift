@@ -246,12 +246,14 @@ public enum AufnahmeMenueTeil: String, Hashable, Sendable, CaseIterable {
     /// Auftrag E07: Mit mehr als einem Gerät (Regie und gekoppelte Kameras) kommen „Kameras“ (wessen Bild zu sehen ist) und
     /// „Kamera-Daten“ (Akku, Speicher, Verbindung aller Geräte) dazu.
     /// G1 (A5): Dieselbe Seite zeigt die Hör-Probe (`probe`); deren Wahl steht dann im Teil „Probe“ unter dem Text.
-    public static func imDreh(hatWarnung: Bool, kameraWechsel: Bool, kameraAnzahl: Int = 1, probe: Bool = false) -> [AufnahmeMenueTeil] {
+    /// Auftrag KE: Hat die Seite das Kamera-Blatt (`kameraBlatt`), stehen Kamera vorn/hinten und Bildhilfen dort und nicht hier.
+    public static func imDreh(hatWarnung: Bool, kameraWechsel: Bool, kameraAnzahl: Int = 1, probe: Bool = false,
+                              kameraBlatt: Bool = false) -> [AufnahmeMenueTeil] {
         var liste: [AufnahmeMenueTeil] = []
         if hatWarnung { liste.append(.warnungen) }
         if kameraAnzahl > 1 { liste.append(.kameras) }
-        if kameraWechsel { liste.append(.kameraSeite) }
-        liste.append(.bildHilfen)
+        if kameraWechsel && !kameraBlatt { liste.append(.kameraSeite) }
+        if !kameraBlatt { liste.append(.bildHilfen) }
         liste.append(.sprechArt)
         if probe { liste.append(.probe) }
         if kameraAnzahl > 1 { liste.append(.kameraDaten) }

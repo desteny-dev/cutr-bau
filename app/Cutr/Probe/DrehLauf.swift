@@ -27,7 +27,8 @@ struct DrehUmgebung {
 @Observable
 final class DrehLauf {
     let videoId: Kennung
-    let plan: Plan
+    /// Auftrag OP: Beim Losfilmen wächst der Plan mit jeder Aufnahme (ein neues Stück).
+    private(set) var plan: Plan
     /// Wörter je Minute des Kanals.
     let tempo: Int?
     private let format: Format?
@@ -40,6 +41,8 @@ final class DrehLauf {
     // Für die Seite
     private(set) var ausruestung: AufnahmeAusruestung?
     private(set) var kameraSeite: KameraSeite = .vorn
+    /// Auftrag KE: das Kamera-Blatt der Kamera dieser Seite (wird in `kameraAufbauen` verbunden).
+    let kameraBlatt = KameraBlattStand()
     /// Der Stand der Steuerung; nil = noch kein Dreh auf dieser Seite.
     private(set) var stand: DrehSeitenStand?
     private(set) var dreh: Dreh?
@@ -74,10 +77,20 @@ final class DrehLauf {
     /// Auftrag E07: die Kopplungs-Steuerung, wenn der Dreh die Kameras mitnimmt.
     @ObservationIgnored private var kopplung: KopplungsSteuerung?
 
+    /// Auftrag OP: Jede Aufnahme wird ein eigenes Stück im Plan (Video ohne Plan oder „Stück dazufilmen“; mit einem iPhone).
+    let losfilmen: Bool
+    /// Auftrag OP: Hinter diesem Stück kommt das nächste (nil = am Ende); nach einer Aufnahme ist es ihr Stück („Nochmal“ filmt es).
+    private(set) var gewaehltesStueck: Kennung?
+    /// Auftrag OP: das zuletzt gelöschte Stück (für „Rückgängig“).
+    private(set) var geloeschtesStueck: StueckGeloescht?
+    /// Auftrag OP: das Stück der Aufnahme, die gerade beginnt. Gespeichert wird es erst, wenn wirklich aufgenommen wird.
+    @ObservationIgnored private var offenesStueck: NeuesStueck?
+
     init(videoId: Kennung, plan: Plan, tempo: Int?, format: Format?, abgleich: AbgleichDienst,
          einstellungen: SteuerungsEinstellungen, textModus: DrehTextModus, umgebung: DrehUmgebung,
-         geraete: GeraeteDienst? = nil) {
+         geraete: GeraeteDienst? = nil, losfilmen: Bool = false) {
         self.geraete = geraete
+        self.losfilmen = losfilmen
         self.videoId = videoId
         self.plan = plan
         self.tempo = tempo
@@ -91,7 +104,8 @@ final class DrehLauf {
 
     /// Der Dreh-Lauf zu einem Video; nil im Beispiel-Modus (kein Abgleich, also kein Aufnahme-Dienst).
     /// G2 (A9): Ohne Plan wird nach dem Ersatz-Plan gedreht (Kern: `OhnePlanDrehen`), die Seite zeigt dann den Titel statt Text.
-    static func machen(videoId: Kennung, zustand: AppZustand) -> DrehLauf? {
+    /// Auftrag OP: Ohne Plan, mit einem gewachsenen Plan (`Losfilmen.filmtLos`) oder mit `dazu` („Stück dazufilmen“) wird losgefilmt: Jede Aufnahme wird ein Stück (`Losfilmen`).
+    static func machen(videoId: Kennung, zustand: AppZustand, dazu: Bool = false) -> DrehLauf? {
         guard let anmeldung = zustand.anmeldung, let abgleich = anmeldung.takt?.dienst,
               let video = zustand.daten.videos.first(where: { $0.id == videoId }) else { return nil }
         let gespeichert = zustand.plan(von: video)
@@ -108,7 +122,8 @@ final class DrehLauf {
             videoId: videoId, plan: plan, tempo: kanal?.tempoWoerterProMinute, format: format, abgleich: abgleich,
             einstellungen: DrehSeite.einstellungen(
                 video: video, kanaele: daten.kanaele, formate: daten.formate, videos: daten.videos),
-            textModus: zustand.planModus(videoId: videoId), umgebung: umgebung, geraete: zustand.geraete)
+            textModus: zustand.planModus(videoId: videoId), umgebung: umgebung, geraete: zustand.geraete,
+            losfilmen: dazu || Losfilmen.filmtLos(plan: gespeichert))
         if OhnePlanDrehen.istOhnePlan(gespeichert: gespeichert) {
             lauf.freiZeile = OhnePlanDrehen.zeile(videoTitel: video.titel)
         }
@@ -138,6 +153,8 @@ final class DrehLauf {
             meldung: meldung, beschaeftigt: beschaeftigt, kameraBereit: ausruestung != nil, geraete: kameraGeraete,
             timeline: freieTimeline, erkennungAn: erkennung.an, erkennungSichtbar: erkennungSichtbar, freiZeile: freiZeile)
         neu.bildHilfen = ausruestung?.vorschau.bildHilfen
+        // Auftrag KE: Das Blatt erst, wenn die Kamera ihre Fähigkeiten kennt; bis dahin bleibt das Menü wie bisher.
+        neu.kameraBlatt = kameraBlatt.ansicht == nil ? nil : kameraBlatt
         return neu
     }
 
@@ -184,7 +201,7 @@ final class DrehLauf {
                     let wieder = try await DrehSeite.steuerungWiederaufnehmen(
                         dienst: ausruestung.dienst, dreh: offen, plan: plan, drehs: drehs, einstellungen: einstellungen)
                     steuerung = wieder
-                    if offen.art == .dynamisch { await wieder.erkennungSchalten(erkennung.an) }
+                    if offen.art == .dynamisch { await wieder.erkennungSchalten(erkennung.an && !losfilmen) }
                 }
                 dreh = offen
                 await auffrischen()
@@ -205,7 +222,18 @@ final class DrehLauf {
         do {
             let neu = try AufnahmeAusruestung.standard(abgleich: abgleich, format: format, seite: kameraSeite)
             ausruestung = neu
+            // Auftrag KE: Das Blatt hört schon vor dem Vorbereiten zu; danach liest es alles und legt die Bildrate fest, die
+            // die Clips des Videos schon haben.
+            let ablage = neu.dienst.ablage
+            kameraBlatt.verbinden(neu.kamera, festeBildrateLesen: { [weak self] in
+                guard let self else { return nil }
+                var drehs = self.umgebung.drehs().map { $0.dreh.id }
+                if let id = self.dreh?.id, !drehs.contains(id) { drehs.append(id) }
+                let liste = drehs
+                return await Task.detached { ablage.festeBildrate(drehs: liste) }.value
+            })
             try await neu.bereitmachen()
+            kameraBlatt.kameraBereit()
             fehler = nil
             // G1 (A3): Erlaubnis, Sprachpaket und Erkenner jetzt vorbereiten, nicht erst beim Tipp auf Start.
             let zuhoerer = neu.zuhoerer
@@ -229,10 +257,18 @@ final class DrehLauf {
     }
 
     private func knopfAusfuehren(_ knopf: AufnahmeKnopf, wahl: AufnahmeAuswahl) async {
-        let befehl = DrehSeite.befehl(knopf: knopf, phase: phase)
+        // Auftrag OP: Beim Losfilmen legt Start vorher ein neues Stück an; „Nochmal“ in der Pause filmt dasselbe noch einmal.
+        let los = losfilmen && !mitKameras ? Losfilmen.befehl(knopf: knopf, phase: phase) : nil
+        let befehl = los?.befehl ?? DrehSeite.befehl(knopf: knopf, phase: phase)
+        if let los, befehl == .starten || befehl == .neuerDreh {
+            guard await stueckVorbereiten(neu: los.neuesStueck) else {
+                fehler = DrehSeite.nichtGespeichert
+                return
+            }
+        }
         switch befehl {
         case .neuerDreh:
-            await neuerDreh(wahl)
+            await neuerDreh(los == nil ? wahl : .alles)
         case .schliessen:
             await aufraeumen()
             schliessen()
@@ -283,7 +319,9 @@ final class DrehLauf {
             dreh = neu
             ereignisse = []
             fehler = nil
-            if neu.art == .dynamisch {
+            if neu.art == .dynamisch, losfilmen {
+                await stueckAnSteuerung(neueSteuerung)
+            } else if neu.art == .dynamisch {
                 let start = DrehSeite.start(auswahl: wahl, plan: plan)
                 await neueSteuerung.startSetzen(bereichId: start.bereichId, abHier: start.abHier)
                 await neueSteuerung.erkennungSchalten(erkennung.an)
@@ -444,7 +482,8 @@ final class DrehLauf {
 
     /// Gibt den Schalter an die Steuerung des dynamischen Drehs weiter.
     private func erkennungAnSteuerung() async {
-        guard let steuerung, dreh?.art == .dynamisch else { return }
+        // Auftrag OP: Beim Losfilmen bleibt die Erkennung aus: Die Takes entstehen aus den Tipps, die Stücke haben keinen Text zum Ablesen.
+        guard let steuerung, dreh?.art == .dynamisch, !losfilmen else { return }
         await steuerung.erkennungSchalten(erkennung.an)
     }
 
@@ -459,19 +498,33 @@ final class DrehLauf {
         }
     }
 
-    /// Vordere oder hintere Kamera: nur vor dem Start eines Drehs (Kern: `DrehSeite.kameraWechselMoeglich`). Die Kamera wird
-    /// neu aufgebaut.
+    /// Vordere oder hintere Kamera: nur vor dem Start eines Drehs (Kern: `DrehSeite.kameraWechselMoeglich`).
+    /// Nachtrag KE: Die Sitzung bleibt; die Kamera tauscht nur ihren Bild-Eingang (Ton, Zuhörer, Dreh-Dienst und Vorschau
+    /// bleiben stehen). Der Wechsel sperrt nicht die Seite: Ein Start wartet in der Kamera, bis der Wechsel durch ist.
     func kameraWechseln(_ seite: KameraSeite) {
-        guard seite != kameraSeite, kameraWechselMoeglich, !beschaeftigt else { return }
-        beschaeftigt = true
+        guard seite != kameraSeite, kameraWechselMoeglich, !beschaeftigt, !kameraWechselt else { return }
+        let vorher = kameraSeite
         kameraSeite = seite
+        kameraWechselt = true
         Task {
-            if let alt = ausruestung { await alt.schliessen() }
-            ausruestung = nil
-            await kameraAufbauen()
-            beschaeftigt = false
+            defer { kameraWechselt = false }
+            guard let ausruestung else {
+                // Noch keine Kamera (sie ließ sich nicht vorbereiten): jetzt mit der neuen Seite aufbauen.
+                await kameraAufbauen()
+                return
+            }
+            do {
+                kameraSeite = try await ausruestung.seiteWechseln(seite)
+                fehler = nil
+            } catch {
+                kameraSeite = vorher
+                fehler = ProbeAblauf.text(error)
+            }
         }
     }
+
+    /// Nachtrag KE: Ein Wechsel vorn/hinten läuft (nur der nächste Wechsel wartet darauf).
+    @ObservationIgnored private var kameraWechselt = false
 
     /// „Dreh beenden“: Take abgebrochen, Dreh fertig, Ende eingetragen, Kamera aus, Seite zu.
     func beenden() {
@@ -497,6 +550,7 @@ final class DrehLauf {
     private func auffrischen() async {
         guard let steuerung else {
             stand = nil
+            offenesStueck = nil
             taktAnpassen()
             return
         }
@@ -520,6 +574,7 @@ final class DrehLauf {
         ereignisse = await steuerung.ereignisse()
         let vorher = stand?.phase
         stand = neu
+        await offenesStueckPruefen(neu.phase)
         if vorher != neu.phase {
             geraetZustand = Self.messen(nimmtAuf: neu.phase == .aufnahme || neu.phase == .nachlauf)
         }
@@ -555,6 +610,132 @@ final class DrehLauf {
             _ = await steuerung.tick()
         }
         await auffrischen()
+    }
+
+    // MARK: Stücke (Auftrag OP: Losfilmen)
+
+    /// Der Plan, wie er jetzt gespeichert ist (der Abgleich kann ihn inzwischen umgeformt oder benannt haben); nil = kein Plan.
+    private func gespeicherterPlan() async -> Plan? {
+        guard let gespeichert = await abgleich.dokument(.plan(video: videoId))?.plan, gespeichert.geloeschtAm == nil else { return nil }
+        return gespeichert
+    }
+
+    /// Vor dem Start einer Aufnahme: ein neues Stück (hinter dem gewählten oder am Ende) oder, bei „Nochmal“, dasselbe Stück wie
+    /// zuletzt. Die Steuerung bekommt den Plan und dreht genau dieses Stück. false = es gibt das Video nicht mehr.
+    private func stueckVorbereiten(neu: Bool) async -> Bool {
+        guard let video = umgebung.video() else { return false }
+        let gespeichert = await gespeicherterPlan()
+        offenesStueck = nil
+        if !neu, let id = gewaehltesStueck, gespeichert?.alleTeile.contains(where: { $0.id == id }) == true {
+            plan = OhnePlanDrehen.planFuerDreh(gespeichert: gespeichert, video: video)
+        } else {
+            let stueck = Losfilmen.neuesStueck(plan: gespeichert, video: video, nach: gewaehltesStueck)
+            offenesStueck = stueck
+            plan = stueck.plan
+        }
+        if let steuerung, dreh?.art == .dynamisch { await stueckAnSteuerung(steuerung) }
+        return true
+    }
+
+    /// Die Steuerung dreht das Stück der nächsten Aufnahme, ohne Erkennung (sie gilt ab der nächsten Aufnahme).
+    private func stueckAnSteuerung(_ steuerung: DrehSteuerung) async {
+        guard let id = offenesStueck?.teil.id ?? gewaehltesStueck else { return }
+        await steuerung.planErsetzen(plan)
+        await steuerung.spanneSetzen(SpannenStart(bereichId: id))
+        await steuerung.erkennungSchalten(false)
+    }
+
+    /// Das neue Stück wird gespeichert, sobald wirklich aufgenommen wird; bricht der Countdown ab, fällt es wieder weg.
+    private func offenesStueckPruefen(_ phase: SteuerungsPhase) async {
+        guard let offen = offenesStueck, phase != .countdown else { return }
+        offenesStueck = nil
+        if phase == .aufnahme || phase == .nachlauf {
+            gewaehltesStueck = offen.teil.id
+            for schritt in offen.schritte {
+                let ausgang = await umgebung.ausfuehren(schritt)
+                guard ausgang == .vorgemerkt else {
+                    fehler = DrehSeite.nichtGespeichert
+                    return
+                }
+            }
+            return
+        }
+        guard let video = umgebung.video() else { return }
+        let gespeichert = await gespeicherterPlan()
+        await planSetzen(OhnePlanDrehen.planFuerDreh(gespeichert: gespeichert, video: video))
+    }
+
+    private func planSetzen(_ neu: Plan) async {
+        plan = neu
+        if let steuerung, dreh?.art == .dynamisch { await steuerung.planErsetzen(neu) }
+    }
+
+    /// Hinter diesem Stück kommt das nächste; nil = am Ende.
+    func stueckWaehlen(_ teil: Kennung?) {
+        gewaehltesStueck = teil
+    }
+
+    /// Ein Stück umbenennen (leerer Name: nichts passiert).
+    func stueckUmbenennen(_ teil: Kennung, titel: String) {
+        stueckArbeit { lauf in
+            guard let gespeichert = await lauf.gespeicherterPlan(),
+                  let neu = Losfilmen.umbenennen(plan: gespeichert, teil: teil, titel: titel) else { return }
+            _ = await lauf.stueckSpeichern(neu.plan, neu.schritt)
+        }
+    }
+
+    /// Ein Stück an eine andere Stelle schieben (0 = an den Anfang; gezählt über alle Stücke).
+    func stueckVerschieben(_ teil: Kennung, zuStelle: Int) {
+        stueckArbeit { lauf in
+            guard let gespeichert = await lauf.gespeicherterPlan(),
+                  let neu = Losfilmen.verschieben(plan: gespeichert, teil: teil, zuStelle: zuStelle) else { return }
+            _ = await lauf.stueckSpeichern(neu.plan, neu.schritt)
+        }
+    }
+
+    /// Ein Stück löschen (nicht während einer Aufnahme). „Rückgängig“ holt es mit seinen Takes zurück (`stueckZurueckholen`).
+    func stueckLoeschen(_ teil: Kennung) {
+        guard phase != .aufnahme, phase != .nachlauf else { return }
+        stueckArbeit { lauf in
+            guard let gespeichert = await lauf.gespeicherterPlan(),
+                  let weg = Losfilmen.loeschen(plan: gespeichert, teil: teil) else { return }
+            guard await lauf.stueckSpeichern(weg.plan, weg.schritt) else { return }
+            lauf.geloeschtesStueck = weg
+            if lauf.gewaehltesStueck == teil { lauf.gewaehltesStueck = nil }
+        }
+    }
+
+    /// „Rückgängig“ nach dem Löschen.
+    func stueckZurueckholen() {
+        guard let weg = geloeschtesStueck else { return }
+        stueckArbeit { lauf in
+            guard let gespeichert = await lauf.gespeicherterPlan(),
+                  let neu = Losfilmen.zurueckholen(plan: gespeichert, geloescht: weg) else { return }
+            guard await lauf.stueckSpeichern(neu.plan, neu.schritt) else { return }
+            lauf.geloeschtesStueck = nil
+        }
+    }
+
+    /// Eine Änderung an den Stücken; die Knöpfe warten so lange. Nicht, solange ein neues Stück auf seine erste Aufnahme wartet.
+    private func stueckArbeit(_ arbeit: @escaping @MainActor (DrehLauf) async -> Void) {
+        guard !beschaeftigt, offenesStueck == nil else { return }
+        beschaeftigt = true
+        Task {
+            await arbeit(self)
+            beschaeftigt = false
+        }
+    }
+
+    /// Speichert den Schritt und gibt den neuen Plan an die Steuerung (während einer Aufnahme erst vor der nächsten).
+    private func stueckSpeichern(_ neu: Plan, _ schritt: Schritt) async -> Bool {
+        let ausgang = await umgebung.ausfuehren(schritt)
+        guard ausgang == .vorgemerkt else {
+            fehler = DrehSeite.nichtGespeichert
+            return false
+        }
+        await planSetzen(neu)
+        fehler = nil
+        return true
     }
 
     // MARK: Gerät

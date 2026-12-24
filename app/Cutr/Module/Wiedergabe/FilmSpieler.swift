@@ -61,11 +61,36 @@ final class FilmSpieler {
             return
         }
         guard !film.istLeer else { return }
-        let komposition = await FilmKomposition.bauen(film: film, ordner: ordner)
-        player.replaceCurrentItem(with: AVPlayerItem(asset: komposition))
+        let aufbau = await FilmKomposition.bauen(film: film, ordner: ordner)
+        player.replaceCurrentItem(with: aufbau.eintrag())
         hatBild = true
         bereit = true
     }
+
+    /// Der Film hat sich geändert (Schneiden): den neuen ablegen, ohne an den Anfang zu springen. Der Zeiger bleibt, wo er
+    /// gerade steht (geklemmt auf die neue Länge), und ein laufender Film läuft weiter. Kommt ein neuerer Tausch, solange
+    /// dieser noch baut, gilt nur der neuere.
+    func tauschen(_ quelle: FilmQuelle) async {
+        guard let player, let ordner = quelle.ordner, hatBild, !quelle.film.istLeer else {
+            let stelle = positionMs
+            await laden(quelle)
+            if stelle > 0 { springen(zuMs: stelle) }
+            return
+        }
+        tauschNummer += 1
+        let nummer = tauschNummer
+        let aufbau = await FilmKomposition.bauen(film: quelle.film, ordner: ordner)
+        guard nummer == tauschNummer else { return }
+        let lief = laeuft
+        film = quelle.film
+        let stelle = film.geklemmt(positionMs)
+        player.replaceCurrentItem(with: aufbau.eintrag())
+        positionMs = stelle
+        player.seek(to: FilmKomposition.zeit(stelle), toleranceBefore: .zero, toleranceAfter: .zero)
+        if lief { player.play() }
+    }
+
+    private var tauschNummer = 0
 
     // MARK: Bedienen
 

@@ -26,8 +26,14 @@ struct CutrApp: App {
     }
 
     /// Mit dem Start-Argument `-beispiel` (Vorführung, `app/ci.sh video`) zeigt die App die erfundenen Beispiel-Daten.
+    /// Im Debug-Bau startet `-rundgang` den Rundgang (`Module/Rundgang/RundgangStart.swift`); im Release-Bau fehlt der Zweig.
     @MainActor
     private static func startZustand() -> AppZustand {
+        #if DEBUG
+        if RundgangStart.aktiv {
+            return RundgangStart.zustand()
+        }
+        #endif
         if ProcessInfo.processInfo.arguments.contains("-beispiel") {
             return AppZustand.beispiel()
         }

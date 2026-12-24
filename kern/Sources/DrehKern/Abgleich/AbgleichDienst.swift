@@ -601,6 +601,40 @@ public actor AbgleichDienst {
         return anzahl
     }
 
+    // MARK: Losfilmen (Auftrag OP)
+
+    /// Pflegt die gewachsenen Pläne (`Losfilmen`): Alte Drehs eines Videos ohne Plan werden umgeformt (jede Aufnahme ein Stück; erst
+    /// die Ereignisse, dann der Plan, damit ein Abbruch dazwischen beim nächsten Mal dasselbe schreibt), und Stücke ohne Text bekommen
+    /// die gehörten Wörter als Text und Namen. Leise; gesendet wird mit dem nächsten Abgleich.
+    /// - Returns: wie viele Schritte und Ereignisse neu vorgemerkt wurden.
+    @discardableResult
+    public func losfilmPlaenePflegen() throws -> Int {
+        var anzahl = 0
+        let jetzt = uhr()
+        let drehs = drehsMitEreignissen()
+        for video in dokumente.compactMap(\.video) where video.geloeschtAm == nil {
+            var eigene = drehs.filter { $0.dreh.videoId == video.id }
+            guard !eigene.isEmpty else { continue }
+            var plan = dokument(.plan(video: video.id))?.plan
+            if let u = Losfilmen.umformen(video: video, plan: plan, drehs: eigene, jetzt: jetzt) {
+                for (drehId, liste) in u.ereignisse.sorted(by: { $0.key < $1.key }) {
+                    try ereignisseAnhaengen(liste, dreh: drehId)
+                    anzahl += liste.count
+                    if let i = eigene.firstIndex(where: { $0.dreh.id == drehId }) { eigene[i].ereignisse += liste }
+                }
+                try ausfuehren(u.schritt)
+                anzahl += 1
+                plan = dokument(.plan(video: video.id))?.plan
+            }
+            guard let plan, plan.geloeschtAm == nil else { continue }
+            for schritt in Losfilmen.benennen(plan: plan, drehs: eigene) {
+                try ausfuehren(schritt)
+                anzahl += 1
+            }
+        }
+        return anzahl
+    }
+
     /// Holt, was Claude zu den Takes empfohlen hat, und hängt es als `take_bewertet` (Quelle `ki`) an die Ereignis-Datei. Nur Drehs,
     /// von denen Wörter beim Server liegen, werden gefragt; ohne verbundenes Claude ist die Antwort leer und nichts ändert sich.
     /// Fehler (kein Netz, abgemeldet) werden verschluckt: die Empfehlung ist ein Zusatz und hält nichts auf.

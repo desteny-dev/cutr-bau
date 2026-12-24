@@ -1,47 +1,59 @@
 import Foundation
-import DrehKern
 
 // Welches Format die Frontkamera nimmt (Auftrag VG1): das mit den meisten Bildpunkten, das die Ziel-Bildrate (25) kann.
 // Reine Rechnung ohne AVFoundation, damit sie getestet werden kann; `EchteKamera` füllt sie mit den Formaten des Geräts.
+// KE: aus der App in den Kern gezogen; die Wahl nach der Einstellung des Nutzers steht in `KameraRegel`, dies ist der Ersatz ohne Film-Format.
 
 /// Ein Bereich von Bildraten, den ein Format kann.
-struct BildrateBereich: Hashable, Sendable {
-    var von: Double
-    var bis: Double
+public struct BildrateBereich: Codable, Hashable, Sendable {
+    public var von: Double
+    public var bis: Double
+
+    public init(von: Double, bis: Double) {
+        self.von = von
+        self.bis = bis
+    }
 }
 
 /// Ein Format der Kamera, wie das Gerät es nennt.
-struct FormatKandidat: Hashable, Sendable {
-    var breite: Int
-    var hoehe: Int
-    var raten: [BildrateBereich]
+public struct FormatKandidat: Hashable, Sendable {
+    public var breite: Int
+    public var hoehe: Int
+    public var raten: [BildrateBereich]
     /// Quadratischer Sensor: hoch (9:16) und quer (16:9) sind wählbar, ohne das iPhone zu drehen.
-    var ausschnitt = false
+    public var ausschnitt = false
 
-    var langeSeite: Int { max(breite, hoehe) }
+    public init(breite: Int, hoehe: Int, raten: [BildrateBereich], ausschnitt: Bool = false) {
+        self.breite = breite
+        self.hoehe = hoehe
+        self.raten = raten
+        self.ausschnitt = ausschnitt
+    }
+
+    public var langeSeite: Int { max(breite, hoehe) }
 
     /// Film-Format: 16:9 (hoch oder quer eingebaut) oder ein wählbarer Ausschnitt; höchstens 4K, mindestens Full HD.
-    var istFilm: Bool {
+    public var istFilm: Bool {
         guard langeSeite >= 1920, langeSeite <= KameraFormat.zielBreite else { return false }
         return ausschnitt || langeSeite * 9 == min(breite, hoehe) * 16
     }
 
-    var bildpunkte: Int { breite * hoehe }
+    public var bildpunkte: Int { breite * hoehe }
 
-    func kann(_ rate: Int) -> Bool {
+    public func kann(_ rate: Int) -> Bool {
         let soll = Double(rate)
         return raten.contains { $0.von <= soll && soll <= $0.bis }
     }
 
     /// Die höchste Rate, die das Format kann.
-    var hoechsteRate: Double { raten.map(\.bis).max() ?? 0 }
+    public var hoechsteRate: Double { raten.map(\.bis).max() ?? 0 }
 }
 
-enum FormatWahl {
+public enum FormatWahl {
     /// Das beste Film-Format mit der `zielRate`: zuerst die längste Seite (4K vor Full HD), dann eines mit wählbarem Ausschnitt,
     /// bei Gleichstand das erste. Gibt es keines, gilt die alte Regel (`groesste`).
     /// Ursache (24.12.): „die meisten Bildpunkte“ wählte auf neuen iPhones ein Foto-Format (4:3 oder quadratisch) statt 16:9.
-    static func beste(_ kandidaten: [FormatKandidat], zielRate: Int = KameraFormat.zielBildrate) -> (index: Int, bildrate: Int)? {
+    public static func beste(_ kandidaten: [FormatKandidat], zielRate: Int = KameraFormat.zielBildrate) -> (index: Int, bildrate: Int)? {
         var bester: Int?
         for (i, k) in kandidaten.enumerated() where k.istFilm && k.kann(zielRate) {
             guard let b = bester else {
@@ -79,13 +91,13 @@ enum FormatWahl {
     }
 
     /// Ob das gewählte Format das Ziel ist: 4K, 25 Bilder/s, HEVC.
-    static func istZiel(breite: Int, hoehe: Int, bildrate: Int, codec: String) -> Bool {
+    public static func istZiel(breite: Int, hoehe: Int, bildrate: Int, codec: String) -> Bool {
         breite == KameraFormat.zielBreite && hoehe == KameraFormat.zielHoehe
             && bildrate == KameraFormat.zielBildrate && codec == KameraFormat.zielCodec
     }
 
     /// Was das Gerät vorn kann, kurz für die Anzeige: je Auflösung die höchste Bildrate, größte zuerst, höchstens `anzahl` Zeilen.
-    static func beschreibung(_ kandidaten: [FormatKandidat], anzahl: Int = 4) -> String {
+    public static func beschreibung(_ kandidaten: [FormatKandidat], anzahl: Int = 4) -> String {
         var hoechste: [String: (punkte: Int, rate: Double)] = [:]
         for k in kandidaten {
             let name = "\(k.breite)×\(k.hoehe)"
@@ -99,8 +111,8 @@ enum FormatWahl {
 }
 
 /// Wie viele Bilder fehlen: erwartete Bilder (Dauer mal Bildrate) minus gezählte, nie unter 0.
-enum BilderRechnung {
-    static func verloren(gezaehlt: Int, dauerS: Double, bildrate: Int) -> Int {
+public enum BilderRechnung {
+    public static func verloren(gezaehlt: Int, dauerS: Double, bildrate: Int) -> Int {
         let erwartet = Int((dauerS * Double(bildrate)).rounded())
         return max(0, erwartet - gezaehlt)
     }

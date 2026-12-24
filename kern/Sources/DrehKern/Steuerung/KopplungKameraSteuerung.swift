@@ -363,15 +363,18 @@ public actor KameraSteuerung {
         case .kameraStoppen:
             var dauer = 0
             if case .stoppt(_, _, let erstesBildMs) = ablauf.aufnahme { dauer = max(0, uhrMs() - erstesBildMs) }
+            var bildrate = KameraFormat.zielBildrate
             do {
                 let clip = try await kamera.stoppen()
                 kameraClips.append(clip)
                 dauer = clip.dauerMs
+                bildrate = clip.bildrate
             } catch {
                 hinweisText = SteuerungsSaetze.clipNichtBeendet
+                bildrate = await kamera.format().bildrate
             }
             let vorher = ablauf.fertigeClips.count
-            let folge = ablauf.verarbeiten(.eigeneKamera(.gestoppt(dauerMs: dauer)), jetztMs: uhrMs())
+            let folge = ablauf.verarbeiten(.eigeneKamera(.gestoppt(dauerMs: dauer, bildrate: bildrate)), jetztMs: uhrMs())
             let neue = Array(ablauf.fertigeClips.dropFirst(vorher))
             if let clipSenke {
                 for clip in neue { await clipSenke(clip) }

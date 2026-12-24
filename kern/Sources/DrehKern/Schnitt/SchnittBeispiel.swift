@@ -20,7 +20,8 @@ public struct SchnittBeispiel: Sendable {
 
     /// - Parameter mitLuecke: Die Aufnahme von Stück 3 liegt nicht auf diesem iPhone (die Dateien des mittleren Drehs fehlen).
     /// - Parameter leer: Das Video ist angelegt und geplant, aber noch nichts gedreht.
-    public static func bauen(mitLuecke: Bool = false, leer: Bool = false) -> SchnittBeispiel {
+    /// - Parameter einIPhone: Gedreht nur mit dem Regie-iPhone (Kamera D): keine Kamera B, kein Kamera-Wechsel.
+    public static func bauen(mitLuecke: Bool = false, leer: Bool = false, einIPhone: Bool = false) -> SchnittBeispiel {
         let t1 = Teil(titel: "Begrüßung", art: .sprechen, text: ["Hallo, heute bauen wir einen Tisch."])
         let t2 = Teil(titel: "Das Werkzeug", art: .sprechen, text: ["Das braucht ihr dafür."])
         let t3 = Teil(titel: "Das Holz", art: .sprechen, text: ["Einen Tisch aus altem Holz."])
@@ -38,8 +39,9 @@ public struct SchnittBeispiel: Sendable {
         let regie = Kennung()
         let gD = Geraet(id: regie, name: "Regie", rolle: .regie, buchstabe: .d)
         let gB = Geraet(name: "Kamera B", rolle: .kamera, buchstabe: .b)
+        let geraete = einIPhone ? [gD] : [gD, gB]
         if leer {
-            let stand = SchnittStand(plan: plan, video: video, drehs: [], clips: [], geraete: [gD, gB], dokument: nil)
+            let stand = SchnittStand(plan: plan, video: video, drehs: [], clips: [], geraete: geraete, dokument: nil)
             return SchnittBeispiel(stand: stand, teile: teile, dateien: [])
         }
 
@@ -96,7 +98,7 @@ public struct SchnittBeispiel: Sendable {
                                                                 bereichId: s.teil.id))
                 }
                 // Der Kamera-Wechsel: in Stück 2 und 5 schaltet der gewählte Take nach 2,6 s auf Kamera B.
-                if s.teil.id == t2.id || s.teil.id == t5.id {
+                if !einIPhone, s.teil.id == t2.id || s.teil.id == t5.id {
                     let gewaehlt = s.takes[s.bester]
                     stueckKamera.append((drehId, gewaehlt.von + 2_600, gewaehlt.bis))
                 }
@@ -114,7 +116,8 @@ public struct SchnittBeispiel: Sendable {
             }
             let dreh = Dreh(id: drehId, videoId: videoId, nummer: nummer, art: .dynamisch, teilIds: [], start: Zeitpunkt(millisekunden: 0))
             drehs.append(DrehMitEreignissen(dreh: dreh, ereignisse: ereignisse))
-            for (g, buchstabe) in [(gD, "D"), (gB, "B")] {
+            for g in geraete {
+                let buchstabe = g.buchstabe.rawValue
                 let name = "SC2_L0\(nummer)_\(buchstabe)_001.mov"
                 clips.append(Clip(drehId: drehId, geraetId: g.id, dateiname: name, start: Zeitpunkt(millisekunden: 0),
                                   dauerMs: lage.ende, startDrehMs: 0))
@@ -129,7 +132,7 @@ public struct SchnittBeispiel: Sendable {
                 bisMs: 25_200, quelle: .hand, zustand: .gilt))
         }
         let stand = SchnittStand(
-            plan: plan, video: video, drehs: drehs, clips: clips, geraete: [gD, gB], dokument: dokument,
+            plan: plan, video: video, drehs: drehs, clips: clips, geraete: geraete, dokument: dokument,
             sprechstellen: sprechstellen, vorhandeneDateien: dateien)
         return SchnittBeispiel(stand: stand, teile: teile, dateien: dateien)
     }

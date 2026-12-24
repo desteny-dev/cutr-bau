@@ -17,8 +17,13 @@ struct AufnahmeAusruestung {
     var bereitmachen: () async throws -> Void
     /// Was die Seite als Vorschau zeigt.
     var vorschau: ProbeVorschauArt
-    /// Hält die Kamera an (Wechsel vorn/hinten, Seite geht zu).
+    /// Hält die Kamera an (Seite geht zu).
     var schliessen: () async -> Void
+    /// Nachtrag KE: vorn oder hinten in derselben Sitzung (nur der Bild-Eingang wird getauscht; Ton, Zuhörer, Dienst und
+    /// Vorschau bleiben). Gibt die Seite zurück, die danach gilt (während einer Aufnahme bleibt sie).
+    var seiteWechseln: (KameraSeite) async throws -> KameraSeite = { $0 }
+    /// Auftrag KE: was das Kamera-Blatt mit der Kamera tun kann; nil = nichts einzustellen.
+    var kamera: KameraBedienung? = nil
 
     /// Schlüssel der Geräte-Kennung in den Einstellungen.
     static let geraetSchluessel = "cutr.geraet_kennung"
@@ -67,7 +72,12 @@ struct AufnahmeAusruestung {
             zuhoerer: zuhoerer,
             bereitmachen: { try await kamera.bereitmachen() },
             vorschau: .kamera(kamera),
-            schliessen: { await kamera.beenden() })
+            schliessen: { await kamera.beenden() },
+            seiteWechseln: { seite in
+                try await kamera.seiteWechseln(seite)
+                return kamera.vorgabe.seite
+            },
+            kamera: .echt(kamera))
     }
 
     /// Im Simulator: das Test-Video als Kamera, ein Test-Zuhörer, der den deutschen Probe-Text in Echtzeit „spricht“.
@@ -84,6 +94,8 @@ struct AufnahmeAusruestung {
             zuhoerer: zuhoerer,
             bereitmachen: { try? await AudioSitzung.vorbereitenAbseits() },
             vorschau: .testvideo,
-            schliessen: {})
+            schliessen: {},
+            // Auftrag KE: Im Simulator rechnet das Blatt mit einer erfundenen Kamera (nur nach der Regel des Kerns).
+            kamera: .nachgebaut(KameraBeispiel.neu(vorgabe.seite)))
     }
 }

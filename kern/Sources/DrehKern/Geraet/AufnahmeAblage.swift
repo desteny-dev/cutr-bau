@@ -133,6 +133,17 @@ public final class AufnahmeAblage: @unchecked Sendable {
         return namen.compactMap { Kennung(text: $0) }.sorted { $0.text < $1.text }
     }
 
+    /// Auftrag KE: Die Bildrate, die die Clips dieser Drehs schon haben (`KameraRegel.festeBildrate`); nil = noch keine Clips.
+    public func festeBildrate(drehs: [Kennung]) -> Int? {
+        schloss.lock()
+        defer { schloss.unlock() }
+        for dreh in drehs {
+            let gelesen = (try? ZeilenDatei.lesen(Clip.self, datei: clipDatei(dreh: dreh)))?.werte ?? []
+            if let rate = KameraRegel.festeBildrate(clips: gelesen) { return rate }
+        }
+        return nil
+    }
+
     /// Alles, was von einem Dreh geschrieben ist.
     /// - Parameter sprache: Sprache für Transkripte, deren Aufnahme nicht zu Ende kam (die Wörter tragen keine Sprache).
     public func laden(dreh: Kennung, sprache: String) throws -> Stand {

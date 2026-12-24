@@ -257,6 +257,7 @@ struct AufnahmeOptionenMenue: View {
             .contentShape(Capsule())
         }
         .accessibilityLabel(AufnahmeMenueTeil.beenden.titel)
+        .accessibilityIdentifier(Bedienkennung.aufnahme("dreh_beenden"))
     }
 
     private var schliessenKnopf: some View {

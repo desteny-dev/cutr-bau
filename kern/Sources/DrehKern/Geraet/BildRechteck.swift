@@ -19,7 +19,9 @@ public struct BildRechteck: Hashable, Sendable {
     }
 
     /// Seitenverhältnis, wenn die Kamera ihr Format noch nicht gemeldet hat (16 : 9, wie 3840 × 2160).
-    public static let standardFormat = KameraFormat(breite: 3840, hoehe: 2160, bildrate: 25, codec: "hevc", istZiel: true)
+    public static let standardFormat = KameraFormat(
+        breite: KameraFormat.zielBreite, hoehe: KameraFormat.zielHoehe, bildrate: KameraFormat.zielBildrate,
+        codec: KameraFormat.zielCodec, istZiel: true)
 
     /// Das Bild (`bildBreite` × `bildHoehe`) eingepasst und mittig auf der Fläche. Ohne Fläche oder ohne Bild: die ganze Fläche.
     public static func einpassen(bildBreite: Double, bildHoehe: Double, flaecheBreite: Double, flaecheHoehe: Double) -> BildRechteck {

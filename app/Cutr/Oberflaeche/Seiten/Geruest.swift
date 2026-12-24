@@ -23,8 +23,6 @@ enum Ziel: Hashable {
     case planErstellen(Kennung)
     /// Die Schnitt-Seite eines Videos (D11): Film ansehen, Stücke wählen, Take tauschen, Kamera wechseln, Stellen raus.
     case schneiden(Kennung)
-    /// Die Seite „Film sichern“ eines Videos (D11): Stücke von den Kamera-iPhones holen, Film bauen, in Fotos legen.
-    case filmSichern(Kennung)
     /// Die Take-Seiten eines Videos (DA14): Bibliothek, Vorschau, Bitte prüfen, Bewertung.
     case takes(Kennung)
     /// Die Liste „Bitte prüfen“ eines Videos (DA14); mit Knoten nur die Stellen dieser Szene oder dieses Kapitels.
@@ -260,6 +258,12 @@ struct Geruest: View {
             zustand.drehWunsch = nil
             geheZumDreh(neu)
         }
+        // Auftrag OP: „Stück dazufilmen“: dieselbe Dreh-Seite, aber jede Aufnahme wird ein neues Stück im Plan.
+        .onChange(of: zustand.dazufilmenWunsch) { _, neu in
+            guard let neu else { return }
+            zustand.dazufilmenWunsch = nil
+            geheZumDreh(neu, dazu: true)
+        }
         .drehVollbild(istOffen: Binding(get: { drehLauf != nil }, set: { offen in if !offen { drehLauf = nil } })) {
             if let drehLauf {
                 DrehLaufSeite(lauf: drehLauf)
@@ -276,13 +280,14 @@ struct Geruest: View {
 
     /// Wechselt in den Tab Dreh und zeigt dort den Tag des Videos (Kern: `DrehEinstieg.tag`). E04: Mit Konto und Plan geht
     /// darüber gleich die Dreh-Seite des Videos auf (im Beispiel-Modus gibt es keinen Aufnahme-Dienst, dort bleibt der Tab).
-    private func geheZumDreh(_ videoId: Kennung) {
+    /// Auftrag OP: `dazu` – jede Aufnahme wird ein neues Stück (`DrehLauf.machen(dazu:)`).
+    private func geheZumDreh(_ videoId: Kennung, dazu: Bool = false) {
         if let video = zustand.daten.videos.first(where: { $0.id == videoId }) {
             zustand.waehle(drehTag: DrehEinstieg.tag(video: video, heute: zustand.heute))
         }
         kanalOffen = false
         ort = .dreh
-        if drehLauf == nil, let lauf = DrehLauf.machen(videoId: videoId, zustand: zustand) {
+        if drehLauf == nil, let lauf = DrehLauf.machen(videoId: videoId, zustand: zustand, dazu: dazu) {
             lauf.schliessen = { drehLauf = nil }
             drehLauf = lauf
         }
@@ -499,8 +504,6 @@ struct TabStapel: View {
             PlanErstellenSeite(videoId: videoId, oeffne: { pfad.append($0) })
         case .schneiden(let videoId):
             SchnittSeite(videoId: videoId, oeffne: { pfad.append($0) })
-        case .filmSichern(let videoId):
-            FilmSichernSeite(videoId: videoId)
         case .takes(let videoId):
             TakesSeite(videoId: videoId, oeffne: { pfad.append($0) })
         case .takesPruefen(let videoId, let knotenId):

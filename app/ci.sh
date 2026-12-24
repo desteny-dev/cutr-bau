@@ -12,6 +12,9 @@
 #                            → _lauf/video/ablauf.mp4 (höchstens 30 s); fehlende Elemente stehen in _lauf/video/fehlt.txt;
 #                            danach echte Bildschirm-Fotos _lauf/video/echt_*.png
 #                            Mit Auswahl in app/bilder_auswahl.txt läuft „video“ nur, wenn dort die Zeile +video steht.
+#   app/ci.sh rundgang       Rundgang (app/CutrRundgang) bedient die App wie ein Mensch → _lauf/rundgang/ (Fotos, rundgang.md);
+#                            höchstens 12 min; rot, wenn ein Weg nicht durchgeht (Auftrag RG)
+#   app/ci.sh ohne-rundgang [.ipa]  Release-Bau (oder die .ipa) enthält den Start-Schalter des Rundgangs nicht
 # „start“ und „video“ stellen den Simulator auf Dunkel (Hauptmodus der App).
 #
 # Logs, Bilder und Video liegen unter _lauf/ (Ergebnis-Dateien des Laufs).
@@ -186,7 +189,7 @@ case "${1:-}" in
     if [ "$TEIL" -eq 0 ]; then
       xcodebuild_versuch bilder_test -project app/Cutr.xcodeproj -scheme Cutr -configuration Debug \
           -destination "id=$UDID" -derivedDataPath "$ABGELEITET" -parallel-testing-enabled NO \
-          -skip-testing:CutrVorfuehrung -skip-testing:CutrBilderTests/BilderTests/testSeitenBlock \
+          -skip-testing:CutrVorfuehrung -skip-testing:CutrRundgang -skip-testing:CutrBilderTests/BilderTests/testSeitenBlock \
           test-without-building || GESCHEITERT="$GESCHEITERT übrige-Tests"
       zeit "bilder-test (ohne Seiten) fertig"
     fi
@@ -337,8 +340,115 @@ case "${1:-}" in
     echo "Video: $DATEI ($(wc -c < "$DATEI" | tr -d ' ') Bytes)"
     echo "Bildschirm-Fotos:"; find "$VIDEO" -maxdepth 1 -name 'echt_*.png' | sort
     ;;
+  rundgang)
+    # Auftrag RG: Der Rundgang (app/CutrRundgang) bedient die echte App wie ein Mensch: leerer Speicher, Start-Schalter
+    # -rundgang (nur Debug-Bau: Test-Konto, nachgebauter Server im Speicher), Rechte vorher erteilt. Ergebnis: _lauf/rundgang/
+    # (nummerierte Fotos, rundgang.md). Höchstens RUNDGANG_GRENZE_MIN (Standard 12) Minuten, dann hart beendet; rundgang.md
+    # schreibt der Test nach jedem Schritt neu, also bleibt auch dann ein Bericht. Rot, wenn ein Weg nicht durchgeht.
+    UDID=$(simulator)
+    echo "Simulator: $UDID"
+    GRENZE=$(( ${RUNDGANG_GRENZE_MIN:-12} * 60 ))
+    RUNDGANG="$LAUF/rundgang"
+    LOG="$LAUF/logs/rundgang_test.log"
+    APP="$ABGELEITET/Build/Products/Debug-iphonesimulator/Cutr.app"
+    if [ ! -d "$APP" ]; then echo "FEHLER: $APP fehlt (zuerst app/ci.sh bauen-tests)"; exit 1; fi
+    rm -rf "$RUNDGANG"; mkdir -p "$RUNDGANG"
+    # Bildschirm-Tastatur statt Mac-Tastatur (typeText braucht sie); gilt für Simulatoren, die danach starten.
+    defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false || true
+    simulator_bereit "$UDID"
+    xcrun simctl ui "$UDID" appearance dark || true
+    # Wie neu installiert: App und Schlüsselbund weg, dann installieren und die Rechte erteilen (Fotos für „Film sichern“).
+    xcrun simctl uninstall "$UDID" "$BUNDLE_ID" || true
+    xcrun simctl keychain "$UDID" reset || true
+    xcrun simctl install "$UDID" "$APP"
+    # (Eine Kamera-Frage kennt simctl privacy nicht; der Simulator fragt danach auch nicht.)
+    for recht in microphone photos photos-add; do
+      xcrun simctl privacy "$UDID" grant "$recht" "$BUNDLE_ID" || echo "WARNUNG: Recht $recht nicht erteilt"
+    done
+    zeit "simulator bereit"
+    # Der Test teilt seine Zeit nach dieser Frist ein (Rest der Grenze minus 90 s für Start und Ende von xcodebuild).
+    FRIST=$(( GRENZE - (SECONDS - SCHRITT_START) - 90 ))
+    if [ "$FRIST" -lt 120 ]; then FRIST=120; fi
+    export TEST_RUNNER_RUNDGANG_ORDNER="$RUNDGANG"
+    export TEST_RUNNER_RUNDGANG_FRIST="$FRIST"
+    echo "Rundgang: Frist $FRIST s, Grenze des Schritts $((GRENZE / 60)) min"
+    xcodebuild -project app/Cutr.xcodeproj -scheme Cutr -configuration Debug \
+      -destination "id=$UDID" -derivedDataPath "$ABGELEITET" -parallel-testing-enabled NO \
+      -test-timeouts-enabled YES -default-test-execution-time-allowance "$((FRIST + 60))" \
+      -maximum-test-execution-time-allowance "$((FRIST + 60))" \
+      -only-testing:CutrRundgang test-without-building > "$LOG" 2>&1 &
+    TEST_PID=$!
+    # Wächter: nur der eigene xcodebuild (PID von oben), nie über ein Muster.
+    ABGEBROCHEN=""
+    while kill -0 "$TEST_PID" 2>/dev/null; do
+      if [ $((SECONDS - SCHRITT_START)) -ge "$GRENZE" ]; then
+        echo "FEHLER: Rundgang nach $((GRENZE / 60)) min hart beendet"
+        kill -TERM "$TEST_PID" 2>/dev/null || true
+        sleep 5
+        kill -KILL "$TEST_PID" 2>/dev/null || true
+        ABGEBROCHEN=ja
+        break
+      fi
+      sleep 2
+    done
+    TEST_ENDE=0
+    wait "$TEST_PID" 2>/dev/null || TEST_ENDE=$?
+    zeit "rundgang fertig"
+    echo "===== Schritte (CUTR_RUNDGANG) ====="; grep -h "CUTR_RUNDGANG" "$LOG" || echo "(keine Zeile CUTR_RUNDGANG)"
+    if [ -s "$RUNDGANG/rundgang.md" ]; then
+      echo "===== _lauf/rundgang/rundgang.md ====="; cat "$RUNDGANG/rundgang.md"
+    else
+      echo "===== letzte Zeilen von rundgang_test.log ====="; tail -n 80 "$LOG"
+      echo "FEHLER: kein rundgang.md entstanden"
+      exit 1
+    fi
+    echo "Fotos: $(find "$RUNDGANG" -maxdepth 1 -name '*.png' | wc -l | tr -d ' ')"
+    if [ -n "$ABGEBROCHEN" ]; then exit 1; fi
+    if [ "$TEST_ENDE" -ne 0 ]; then
+      echo "===== Fehler laut xcodebuild ====="; grep -E "error:|failed" "$LOG" | tail -n 30 || true
+      echo "FEHLER: Rundgang rot (Ende-Code $TEST_ENDE) – welcher Weg wo stehen blieb, steht oben in rundgang.md"
+      exit 1
+    fi
+    ;;
+  ohne-rundgang)
+    # Auftrag RG: Beweis, dass der Release-Bau den Start-Schalter nicht enthält. Ohne Argument baut dieser Schritt die App
+    # in Release für den Simulator (ohne Signierung); mit Argument prüft er die angegebene .ipa (Codemagic, nach build-ipa).
+    # Gegenprobe: Im Debug-Bau (falls vorhanden) müssen dieselben Zeichenketten stehen, sonst sucht die Prüfung falsch.
+    MERKMALE=("rundgang.beispiel.test" "app.cutr.sitzung.rundgang" "CUTR_RUNDGANG" "-rundgang-frisch" "RundgangNetz")
+    if [ -n "${2:-}" ]; then
+      PRUEF="$LAUF/ohne_rundgang"
+      rm -rf "$PRUEF"; mkdir -p "$PRUEF"
+      unzip -q -o "$2" -d "$PRUEF"
+      RELEASE=$(find "$PRUEF/Payload" -maxdepth 1 -name '*.app' | head -n 1)
+    else
+      UDID=$(simulator)
+      xcodebuild_log release_bau -project app/Cutr.xcodeproj -scheme Cutr -configuration Release \
+        -destination "id=$UDID" -derivedDataPath "$ABGELEITET" CODE_SIGNING_ALLOWED=NO build
+      RELEASE="$ABGELEITET/Build/Products/Release-iphonesimulator/Cutr.app"
+    fi
+    if [ ! -d "$RELEASE" ]; then echo "FEHLER: Release-App fehlt ($RELEASE)"; exit 1; fi
+    DEBUG_APP="$ABGELEITET/Build/Products/Debug-iphonesimulator/Cutr.app"
+    GEFUNDEN=""
+    for merkmal in "${MERKMALE[@]}"; do
+      if grep -r -a -l -F -- "$merkmal" "$RELEASE" > /dev/null 2>&1; then
+        echo "FEHLER: „$merkmal“ steht im Release-Bau: $(grep -r -a -l -F -- "$merkmal" "$RELEASE" | head -n 3 | tr '\n' ' ')"
+        GEFUNDEN=ja
+      else
+        echo "ok: „$merkmal“ fehlt im Release-Bau"
+      fi
+      if [ -d "$DEBUG_APP" ]; then
+        if grep -r -a -l -F -- "$merkmal" "$DEBUG_APP" > /dev/null 2>&1; then
+          echo "   Gegenprobe ok: steht im Debug-Bau"
+        else
+          echo "WARNUNG: Gegenprobe: „$merkmal“ fehlt auch im Debug-Bau (Merkmal veraltet?)"
+        fi
+      fi
+    done
+    if [ -n "$GEFUNDEN" ]; then exit 1; fi
+    echo "Release-Bau ohne Rundgang: bewiesen ($RELEASE)"
+    ;;
   *)
-    echo "Aufruf: app/ci.sh projekt|bauen|bauen-tests|bilder|auswahl|start|video" >&2
+    echo "Aufruf: app/ci.sh projekt|bauen|bauen-tests|bilder|auswahl|start|video|rundgang|ohne-rundgang [.ipa]" >&2
     exit 2
     ;;
 esac

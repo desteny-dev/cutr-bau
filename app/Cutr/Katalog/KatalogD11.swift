@@ -1,50 +1,89 @@
 import SwiftUI
 import DrehKern
 
-/// Katalog-Einträge von Auftrag D11: die Schnitt-Seite, die Wege von den Take-Seiten in den Schnitt und „Film sichern“.
-/// Alle zeigen das erfundene Video „Der Tisch“ (`SchnittSeitenBeispiel`, `FilmSichernBeispiel`): sechs Stücke, gewählt ist 1.1 b mit
-/// drei Takes, Kamera D (dieses iPhone) und B. Blätter stehen hier fest unten (das System-Blatt zeichnet der Bilder-Test nicht).
+/// Katalog-Einträge von Auftrag D11/SN: die Schnitt-Seite und die Wege von den Take-Seiten in den Schnitt. „Film sichern“ gibt
+/// es nur noch auf der Schnitt-Seite (`FilmSicherer`; die Einträge `schnitt_sichern_*` zeigen ihn stehend, ohne Bau).
+/// Die Schnitt-Einträge zeigen dieselbe Seite wie die App (`SchnittSeite` mit `SchnittArbeit`), nur mit den erfundenen Daten
+/// aus dem Kern (`SchnittBeispiel`): „Der Tisch“, sechs Stücke in drei Drehs, Stück 2 mit drei Takes und einem Wechsel auf
+/// Kamera B, Pausen in Stück 4 und 6, eine herausgenommene Stelle in Stück 5. Ohne Dateien zeigt die Timeline graue Kacheln
+/// statt Bilder. Das Blatt mit den Takes steht hier fest unten (das System-Blatt zeichnet der Bilder-Test nicht).
 /// Der erste Eintrag jeder Seite zeigt sie so, wie man sie normal sieht.
 enum KatalogD11 {
     private static let schnitt = "Schnitt"
-    private static let sichern = "Film sichern"
 
     @MainActor
     static var eintraege: [KatalogEintrag] {
         [
-            eintrag("schnitt", seite: schnitt, zustand: "Film oben, darunter die Reihen Zeiger, Kapitel, Stücke (◇ Empfehlung, ◆ deine) und Kamera; 1.1 b gewählt: Zeile mit Take, Länge, Kamera, Übergang, Bewertung und die Knöpfe Take, Kamera, Übergang, Hier teilen, Stelle raus; unten „Film sichern“", modus: .dunkel) {
-                seite(SchnittVorgabe(modell: SchnittSeitenBeispiel.modell()))
+            eintrag("schnitt", seite: schnitt, zustand: "nichts gewählt: oben groß der Film, darunter Zeit mit ↶ ↷ und die Timeline mit Bildern, Stücken, Schnittstellen, Pausen und dem Zeiger in der Mitte; unten nur Abspielen und Film sichern", modus: .dunkel) {
+                seite(arbeit(SchnittBeispiel.bauen(), zeigerMs: 4_000))
             },
             eintrag("schnitt_hell", seite: schnitt, zustand: "dieselbe Seite, hell", modus: .hell) {
-                seite(SchnittVorgabe(modell: SchnittSeitenBeispiel.modell()))
+                seite(arbeit(SchnittBeispiel.bauen(), zeigerMs: 4_000))
             },
-            eintrag("schnitt_take", seite: schnitt, zustand: "Blatt „Take“: drei Takes von 1.1 b mit Kreis (welcher gilt), Länge und Inhalt, Bewertung gut · teils gut · schlecht mit ◇ Empfehlung und ◆ deine, „Alle Takes und Vorschau“", modus: .dunkel) {
-                seite(SchnittVorgabe(modell: SchnittSeitenBeispiel.modell(), blatt: .take))
+            eintrag("schnitt_stueck", seite: schnitt, zustand: "Stück 2 gewählt: Rahmen mit zwei Kanten-Griffen, darunter Name, Take und Länge, die Symbole Takes, Stelle raus, Kamera und Bewerten", modus: .dunkel) {
+                let b = SchnittBeispiel.bauen()
+                seite(arbeit(b, auswahl: .stueck(b.teile[1]), zeigerMs: mitte(b, 1)))
             },
-            eintrag("schnitt_kamera", seite: schnitt, zustand: "Blatt „Kamera“: Kam. D · Regie oder Kam. B für 1.1 b, darunter „Hier teilen“", modus: .dunkel) {
-                seite(SchnittVorgabe(modell: SchnittSeitenBeispiel.modell(), blatt: .kamera))
+            eintrag("schnitt_kante", seite: schnitt, zustand: "die rechte Kante von Stück 2 wird gezogen, 1,2 s nach links: das große Bild zeigt das Bild an der Kante, darüber „Ende · 1,2 s kürzer“", modus: .dunkel) {
+                let b = SchnittBeispiel.bauen()
+                let a = arbeit(b, auswahl: .stueck(b.teile[1]), zeigerMs: mitte(b, 1))
+                a.zeigeZug(KantenZug(teil: b.teile[1], seite: .ende, umMs: -1_200, rast: nil, punkte: []))
+                return seite(a)
             },
-            eintrag("schnitt_uebergang", seite: schnitt, zustand: "Blatt „Übergang“: wie 1.1 b beginnt, Harter Schnitt oder Blende", modus: .dunkel) {
-                seite(SchnittVorgabe(modell: SchnittSeitenBeispiel.modell(), blatt: .uebergang))
+            eintrag("schnitt_schnittstelle", seite: schnitt, zustand: "die Schnittstelle vor Stück 2 gewählt: darunter nur die Übergänge Harter Schnitt, Blende und Über Schwarz", modus: .dunkel) {
+                let b = SchnittBeispiel.bauen()
+                seite(arbeit(b, auswahl: .schnittstelle(b.teile[1]), zeigerMs: anfang(b, 1)))
             },
-            eintrag("schnitt_stelle_raus", seite: schnitt, zustand: "Stelle raus: zwei Griffe um den Zeiger markieren 2 s in 1.1 b, darunter „Raus: … · 2,0 s“ mit Abbrechen und Raus", modus: .dunkel) {
-                let modell = SchnittSeitenBeispiel.modell()
-                seite(SchnittVorgabe(modell: modell, spanne: modell.rausAnfang))
+            eintrag("schnitt_takes_raster", seite: schnitt, zustand: "Blatt „Takes für Stück 2“ als Raster: drei Takes mit Bild, Länge und Bewertung, Take 3 gilt; oben Liste | Raster, unten „Alle Takes und Vorschau“", modus: .dunkel) {
+                let b = SchnittBeispiel.bauen()
+                seite(arbeit(b, auswahl: .stueck(b.teile[1]), zeigerMs: mitte(b, 1)), blattFest: true)
             },
-            eintrag("schnitt_stille", seite: schnitt, zustand: "Blatt „Stille“: Stille raus an, die Pausen je mit Raus oder Bleibt; in den Reihen gestrichelt, was herausgenommen ist", modus: .dunkel) {
-                seite(SchnittVorgabe(modell: SchnittSeitenBeispiel.modell(), blatt: .stille))
+            eintrag("schnitt_takes_liste", seite: schnitt, zustand: "dasselbe Blatt als Liste: je Take eine Zeile mit kleinem Bild, Länge, Inhalt und Bewertung", modus: .dunkel) {
+                let b = SchnittBeispiel.bauen()
+                let a = arbeit(b, auswahl: .stueck(b.teile[1]), zeigerMs: mitte(b, 1))
+                a.takeAnsicht = .liste
+                return seite(a, blattFest: true)
             },
-            eintrag("schnitt_rueckgaengig", seite: schnitt, zustand: "nach einem Tausch: Take 1 gilt, unten der Hinweis „Take 1 gewählt · Rückgängig“ (5 s), an den Reihen ↶", modus: .dunkel) {
-                let vorher = SchnittSeitenBeispiel.modell()
-                var nachher = vorher
-                let text = nachher.tausche(take: 1)
-                seite(SchnittVorgabe(modell: nachher, hinweis: text, vorher: vorher))
+            eintrag("schnitt_pause", seite: schnitt, zustand: "eine Pause in Stück 4 gewählt: darunter, wie lang sie ist, das Symbol raus/bleibt und „alle Pausen“ mit der Zeile, wie viel kürzer der Film ohne Pausen ist", modus: .dunkel) {
+                let b = SchnittBeispiel.bauen()
+                let a = arbeit(b, zeigerMs: 4_000)
+                if let p = a.ansicht?.pausen.first {
+                    a.auswahl = .pause(teil: p.teilId, drehVonMs: p.drehVonMs)
+                    a.springen(zuMs: p.filmMs)
+                }
+                return seite(a)
             },
-            eintrag("schnitt_luecke", seite: schnitt, zustand: "bei einem Stück fehlt die Aufnahme auf diesem iPhone: gestrichelt in der Reihe, schwarzes Bild mit „Aufnahme fehlt“", modus: .dunkel) {
-                seite(SchnittVorgabe(modell: SchnittSeitenBeispiel.mitLuecke()))
+            eintrag("schnitt_kamera", seite: schnitt, zustand: "zwei iPhones: Stück 2 gewählt, Kamera aufgeklappt mit den Buchstaben D und B, B gilt an dieser Stelle", modus: .dunkel) {
+                let b = SchnittBeispiel.bauen()
+                let a = arbeit(b, auswahl: .stueck(b.teile[1]), zeigerMs: anfang(b, 1) + 3_000)
+                a.werkzeug = .kamera
+                return seite(a)
+            },
+            eintrag("schnitt_ein_iphone", seite: schnitt, zustand: "ein iPhone: Stück 2 gewählt, ohne Kamera-Symbol (nur Takes, Stelle raus, Bewerten)", modus: .dunkel) {
+                let b = SchnittBeispiel.bauen(einIPhone: true)
+                seite(arbeit(b, auswahl: .stueck(b.teile[1]), zeigerMs: mitte(b, 1)))
+            },
+            eintrag("schnitt_bewerten", seite: schnitt, zustand: "Stück 2 gewählt, Bewerten aufgeklappt: gut · teils gut · schlecht mit ◇ Empfehlung und ◆ deine", modus: .dunkel) {
+                let b = SchnittBeispiel.bauen()
+                let a = arbeit(b, auswahl: .stueck(b.teile[1]), zeigerMs: mitte(b, 1))
+                a.werkzeug = .bewerten
+                return seite(a)
+            },
+            eintrag("schnitt_stelle_raus", seite: schnitt, zustand: "Stelle raus in Stück 2: zwei Griffe um den Zeiger auf der Timeline, darunter „Raus: … · 2,0 s“ mit Abbrechen und Raus", modus: .dunkel) {
+                let b = SchnittBeispiel.bauen()
+                let a = arbeit(b, auswahl: .stueck(b.teile[1]), zeigerMs: mitte(b, 1))
+                a.rausBeginnt()
+                return seite(a)
+            },
+            eintrag("schnitt_rueckgaengig", seite: schnitt, zustand: "nach einem Tausch in Stück 2: Take 1 gilt, unten der Hinweis „Take 1 gewählt · Rückgängig“, ↶ ist an", modus: .dunkel) {
+                seite(nachTausch())
+            },
+            eintrag("schnitt_luecke", seite: schnitt, zustand: "bei Stück 3 fehlt die Aufnahme auf diesem iPhone: gestrichelt in der Timeline, schwarzes Bild mit „Aufnahme fehlt“, darunter die Warnzeile", modus: .dunkel) {
+                let b = SchnittBeispiel.bauen(mitLuecke: true)
+                seite(arbeit(b, zeigerMs: mitte(b, 2)))
             },
             eintrag("schnitt_leer", seite: schnitt, zustand: "noch nichts gedreht: der Eingang „Drehen“", modus: .dunkel) {
-                seite(SchnittVorgabe(modell: SchnittModell.aus(film: .leer)))
+                seite(arbeit(SchnittBeispiel.bauen(leer: true), zeigerMs: 0))
             },
             eintrag("schnitt_weg_takes", seite: schnitt, zustand: "Weg hinein: die Take-Bibliothek mit „Im Schnitt ansehen“ oben", modus: .dunkel) {
                 NavigationStack {
@@ -64,41 +103,74 @@ enum KatalogD11 {
                         .navigationBarTitleDisplayMode(.inline)
                 }
             },
-            eintrag("film_sichern", seite: sichern, zustand: "bereit: drei Schritte (Stücke holen, Film bauen, in Fotos legen), die iPhones (D dieses, B mit 4 Stücken), Platz, Knopf „Film sichern“", modus: .dunkel) {
-                sichernSeite(.bereit)
+            eintrag("schnitt_sichern_laeuft", seite: schnitt, zustand: "Film sichern läuft: unter den Symbolen der Balken (40 %), „Lass Cutr offen, bis der Film fertig ist.“, Abbrechen; läuft weiter, wenn man die Seite verlässt", modus: .dunkel) {
+                seite(arbeit(SchnittBeispiel.bauen(), zeigerMs: 4_000,
+                             sicherer: FilmSicherer(still: .baut, fortschritt: 0.4)))
             },
-            eintrag("film_sichern_laeuft", seite: sichern, zustand: "läuft: Schritt 1 mit Ladekreis, Kamera B „2 von 4 Stücken · läuft“ mit Balken, „Lass die iPhones beieinander“, Abbrechen", modus: .dunkel) {
-                sichernSeite(.laeuft)
+            eintrag("schnitt_sichern_fertig", seite: schnitt, zustand: "Film gesichert: „Der Film liegt in Fotos.“ und In Fotos ansehen", modus: .dunkel) {
+                seite(arbeit(SchnittBeispiel.bauen(), zeigerMs: 4_000, sicherer: FilmSicherer(still: .fertig)))
             },
-            eintrag("film_sichern_unterbrochen", seite: sichern, zustand: "abgebrochen: „Unterbrochen bei 2 von 4 Stücken. Was schon geholt ist, bleibt.“, Abbrechen und Weitermachen", modus: .dunkel) {
-                sichernSeite(.unterbrochen)
-            },
-            eintrag("film_sichern_nicht_erreichbar", seite: sichern, zustand: "Kamera B antwortet nicht: Warnung mit dem, was zu tun ist, Zeile B „nicht erreichbar“, Abbrechen und Nochmal versuchen", modus: .dunkel) {
-                sichernSeite(.nichtErreichbar(.b))
-            },
-            eintrag("film_sichern_speicher", seite: sichern, zustand: "zu wenig Platz: „Auf diesem iPhone fehlen 0,5 GB.“, Platz-Zeile mit Warnzeichen, Abbrechen und Nochmal versuchen", modus: .dunkel) {
-                sichernSeite(.zuWenigPlatz)
-            },
-            eintrag("film_sichern_fertig", seite: sichern, zustand: "fertig: „Der Film liegt in Fotos.“ mit Länge und Größe, alle Schritte ✓, Zurück zum Schnitt und In Fotos ansehen", modus: .dunkel) {
-                sichernSeite(.fertig)
-            },
-            eintrag("film_sichern_hell", seite: sichern, zustand: "läuft, hell", modus: .hell) {
-                sichernSeite(.laeuft)
+            eintrag("schnitt_sichern_fehler", seite: schnitt, zustand: "Fotos nicht erlaubt: Warnung mit dem, was zu tun ist, und Nochmal versuchen", modus: .dunkel) {
+                seite(arbeit(SchnittBeispiel.bauen(), zeigerMs: 4_000,
+                             sicherer: FilmSicherer(still: .fehler(FilmSichernText.fotosNichtErlaubt))))
             },
         ]
     }
 
+    // MARK: Schnitt mit Beispiel-Daten
+
+    /// Der Zustand der Seite aus einem Beispiel: ohne Dateien (kein Spieler, keine Bilder), Speichern tut nichts.
     @MainActor
-    private static func seite(_ vorgabe: SchnittVorgabe) -> some View {
-        NavigationStack {
-            SchnittSeite(videoId: KatalogVideoSeite.teilsGedrehtesVideo(), vorgabe: vorgabe)
-        }
+    private static func arbeit(_ beispiel: SchnittBeispiel, auswahl: SchnittAuswahl = .nichts, zeigerMs: Int,
+                               sicherer: FilmSicherer? = nil) -> SchnittArbeit {
+        arbeit(SchnittBearbeitung(beispiel.stand), auswahl: auswahl, zeigerMs: zeigerMs, sicherer: sicherer)
     }
 
     @MainActor
-    private static func sichernSeite(_ stand: FilmSichernStand) -> some View {
+    private static func arbeit(_ bearbeitung: SchnittBearbeitung, auswahl: SchnittAuswahl = .nichts, zeigerMs: Int,
+                               sicherer: FilmSicherer? = nil) -> SchnittArbeit {
+        let a = SchnittArbeit(
+            bearbeitung: bearbeitung, spieler: FilmSpieler(still: bearbeitung.ansicht.film, positionMs: zeigerMs),
+            filmOrdner: nil, speichern: { _, _ in }, uhr: { SchnittBeispiel.jetzt(0) }, sicherer: sicherer)
+        a.auswahl = auswahl
+        return a
+    }
+
+    /// Stück 2 nach dem Tausch auf Take 1, mit dem Hinweis „Rückgängig“ (der Kern rechnet den Tausch wie in der App).
+    @MainActor
+    private static func nachTausch() -> SchnittArbeit {
+        let b = SchnittBeispiel.bauen()
+        let teil = b.teile[1]
+        var bearbeitung = SchnittBearbeitung(b.stand)
+        var text: String?
+        if let take1 = bearbeitung.ansicht.takes(teil: teil).first(where: { $0.wahl.nummer == 1 }),
+           let w = bearbeitung.ansicht.tausche(teil: teil, drehId: take1.wahl.drehId, nummer: 1, jetzt: SchnittBeispiel.jetzt(1)) {
+            _ = bearbeitung.ausfuehren(w)
+            text = w.text
+        }
+        let a = arbeit(bearbeitung, auswahl: .stueck(teil), zeigerMs: mitte(bearbeitung.ansicht, teil))
+        a.hinweis = text.map { RueckgaengigEintrag(text: $0) }
+        return a
+    }
+
+    /// Film-Zeit in der Mitte bzw. am Anfang des Stücks mit dem Index `i`.
+    private static func mitte(_ b: SchnittBeispiel, _ i: Int) -> Int {
+        mitte(SchnittAnsicht(b.stand), b.teile[i])
+    }
+
+    private static func mitte(_ a: SchnittAnsicht, _ teil: Kennung) -> Int {
+        guard let s = a.stueck(teil: teil) else { return 0 }
+        return (s.filmVonMs + s.filmBisMs) / 2
+    }
+
+    private static func anfang(_ b: SchnittBeispiel, _ i: Int) -> Int {
+        SchnittAnsicht(b.stand).stueck(teil: b.teile[i])?.filmVonMs ?? 0
+    }
+
+    @MainActor
+    private static func seite(_ arbeit: SchnittArbeit, blattFest: Bool = false) -> some View {
         NavigationStack {
-            FilmSichernSeite(videoId: KatalogVideoSeite.teilsGedrehtesVideo(), lage: FilmSichernBeispiel.lage(stand))
+            SchnittSeite(videoId: KatalogVideoSeite.teilsGedrehtesVideo(), arbeit: arbeit, blattFest: blattFest)
         }
     }
 

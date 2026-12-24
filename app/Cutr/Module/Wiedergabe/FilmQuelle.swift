@@ -3,7 +3,7 @@ import DrehKern
 
 /// Auftrag E06: Was die Wiedergabe braucht: der Film (vom Kern gerechnet) und der Ordner, in dem seine Dateien liegen.
 /// Die App liest hier nur, was auf dem iPhone liegt (Clip-Einträge und Dateinamen der Ablage); alle Regeln stehen im Kern
-/// (`FilmBau`, `TakeWiedergabe`).
+/// (`TakeWiedergabe`). Den Film der Schnitt-Seite rechnet `SchnittBearbeitung` (SN).
 struct FilmQuelle: Sendable {
     let film: Film
     /// Der Ordner mit den Filmen (`AufnahmeAblage.filmOrdner`); nil = es gibt nichts abzuspielen (Bilder, Katalog).
@@ -25,16 +25,6 @@ struct FilmQuelle: Sendable {
         }
         let namen = (try? FileManager.default.contentsOfDirectory(atPath: ablage.filmOrdner.path)) ?? []
         return (clips, Set(namen), ablage.filmOrdner)
-    }
-
-    /// Der Rohschnitt eines Videos als Film, aus dem, was auf diesem iPhone liegt.
-    static func rohschnitt(
-        plan: Plan?, drehs: [DrehMitEreignissen], schnitt: SchnittDokument?, ordner: URL = AufnahmeAusruestung.ordner()
-    ) -> FilmQuelle {
-        guard let plan, let gelesen = ablage(drehs: drehs, ordner: ordner) else { return .leer }
-        let ergebnis = FilmBau.bauen(
-            plan: plan, drehs: drehs, clips: gelesen.clips, schnitt: schnitt, vorhandeneDateien: gelesen.dateien)
-        return FilmQuelle(film: ergebnis.film, ordner: gelesen.filme)
     }
 
     /// Ein Take als Film (Wiedergabe auf der Dreh-Seite); nil, wenn seine Aufnahme nicht auf diesem iPhone liegt.

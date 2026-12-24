@@ -31,8 +31,13 @@ public enum OhnePlanDrehen {
             id: abgeleitet(video.id, salz: 0x5E), titel: video.titel, art: .sprechen, text: [], stichworte: [],
             imDrehZeigen: .stichworte)
         let kapitel = Abschnitt(
-            id: abgeleitet(video.id, salz: 0xA7), titel: kapitelName, farbe: 1, zielDauerMs: 0, teile: [teil])
+            id: kapitelId(video: video.id), titel: kapitelName, farbe: 1, zielDauerMs: 0, teile: [teil])
         return Plan(id: abgeleitet(video.id, salz: 0x17), version: 1, videoId: video.id, abschnitte: [kapitel])
+    }
+
+    /// Die Kennung des Kapitels „Frei“ im Ersatz-Plan (auch im Plan, den Losfilmen wachsen lässt).
+    static func kapitelId(video: Kennung) -> Kennung {
+        abgeleitet(video, salz: 0xA7)
     }
 
     /// Die Zeile, die statt des Texts auf der Dreh-Seite steht: der Titel des Videos, sonst „frei“.

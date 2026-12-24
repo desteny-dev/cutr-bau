@@ -13,12 +13,17 @@ struct DrehLaufSeite: View {
     var body: some View {
         Group {
             if lauf.bereit {
-                DrehSeitenAnsicht(eingabe: lauf.eingabe, bild: AnyView(bild.id(lauf.kameraSeite)), aktionen: aktionen)
+                // Nachtrag KE: dieselbe Vorschau für vorn und hinten (die Kamera tauscht nur ihren Eingang, die Ansicht bleibt).
+                DrehSeitenAnsicht(eingabe: lauf.eingabe, bild: AnyView(bild), aktionen: aktionen)
             } else {
-                // Bis die Kamera bereit ist und ein offener Dreh wiedergefunden ist: die ruhige, dunkle Fläche.
-                Farbe.hintergrund.wert
-                    .ignoresSafeArea()
-                    .accessibilityIdentifier(Bedienkennung.aufnahme("dreh_vorbereiten"))
+                // Bis ein offener Dreh wiedergefunden ist: die ruhige, dunkle Fläche; das Kamerabild schon darauf, sobald die
+                // Kamera läuft (Nachtrag KE: das Bild zuerst, alles andere kommt danach).
+                ZStack {
+                    Farbe.hintergrund.wert
+                    if lauf.ausruestung != nil { bild }
+                }
+                .ignoresSafeArea()
+                .accessibilityIdentifier(Bedienkennung.aufnahme("dreh_vorbereiten"))
             }
         }
         .task { await lauf.oeffnen() }
@@ -86,6 +91,8 @@ struct DrehSeitenEingabe {
     var bildHilfen: BildHilfenQuelle? = nil
     /// G2 (A9): Das Video hat keinen Plan. Statt Text zeigt die Seite diese Zeile (Titel des Videos oder „frei“; Kern: `OhnePlanDrehen`).
     var freiZeile: String? = nil
+    /// Auftrag KE: das Kamera-Blatt dieser Kamera; nil = keine einstellbare Kamera (Katalog ohne Blatt, Probe).
+    var kameraBlatt: KameraBlattStand? = nil
 
     var phase: SteuerungsPhase? { stand?.phase }
 
@@ -133,10 +140,22 @@ struct DrehSeitenAnsicht: View {
     let aktionen: DrehSeitenAktionen
     /// Nur für die Bilder: das Menü „Optionen“ ist offen.
     var menueOffen = false
+    /// Nur für die Bilder: das Kamera-Blatt ist offen, mit dieser Gruppe.
+    var blattGruppe: KameraGruppe? = nil
 
     var body: some View {
         AufnahmeSeite(daten: daten)
+            // Auftrag KE: Während der Aufnahme zeigt das Blatt nur, was sie nicht beendet (Regel im Kern); auch wenn das Blatt
+            // erst kommt, wenn die Kamera bereit ist.
+            .onChange(of: blattAufnahme, initial: true) { _, laeuft in
+                eingabe.kameraBlatt?.aufnahmeSetzen(laeuft)
+            }
+            .onChange(of: eingabe.kameraBlatt != nil) { _, _ in
+                eingabe.kameraBlatt?.aufnahmeSetzen(blattAufnahme)
+            }
     }
+
+    private var blattAufnahme: Bool { DrehSeite.kameraBlattAufnahme(phase: eingabe.phase) }
 
     private var daten: AufnahmeSeiteDaten {
         let stufe = min(max(eingabe.schriftStufe, 0), ProbeSeite.schriftGroessen.count - 1)
@@ -155,6 +174,10 @@ struct DrehSeitenAnsicht: View {
         start.auswahl = eingabe.startAuswahl
         start.zeigerMs = eingabe.zeigerMs ?? 0
         start.kameraMenueOffen = menueOffen
+        if let blattGruppe {
+            start.kameraBlattOffen = true
+            start.kameraGruppe = blattGruppe
+        }
         var neu = AufnahmeSeiteDaten(
             ansicht: ansicht,
             bild: bild,
@@ -175,11 +198,16 @@ struct DrehSeitenAnsicht: View {
                 stand: stand, aufnahmeLaeuft: eingabe.phase == .aufnahme, erkennungAn: eingabe.erkennungAn,
                 pille: aktionen.pille, zoomPunkte: eingabe.zoomPunkte, zoomUmMs: eingabe.zoomUmMs)
         }
+        let kameraWechsel = !eingabe.probe && DrehSeite.kameraWechselMoeglich(phase: eingabe.phase)
         neu.menueTeile = AufnahmeMenueTeil.imDreh(
-            hatWarnung: ansicht.hatWarnung, kameraWechsel: !eingabe.probe && DrehSeite.kameraWechselMoeglich(phase: eingabe.phase),
-            probe: eingabe.probe)
+            hatWarnung: ansicht.hatWarnung, kameraWechsel: kameraWechsel, probe: eingabe.probe,
+            kameraBlatt: eingabe.kameraBlatt != nil)
         neu.menueInhalt = { teil in menueInhalt(teil) }
         neu.bildHilfen = eingabe.bildHilfen
+        if let stand = eingabe.kameraBlatt {
+            neu.kameraBlatt = KameraBlattDaten(
+                stand: stand, seite: eingabe.kameraSeite, seiteWechseln: kameraWechsel ? aktionen.kamera : nil)
+        }
         return neu
     }
 

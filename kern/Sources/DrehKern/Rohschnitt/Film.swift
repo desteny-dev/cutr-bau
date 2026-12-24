@@ -71,10 +71,14 @@ public struct FilmStreifenTeil: Hashable, Sendable {
 public struct Film: Hashable, Sendable {
     public var dauerMs: Int
     public var stuecke: [FilmStueck]
+    /// Schnitte, die „Über Schwarz“ gehen (ms im Film, je ein Schnitt zwischen zwei Stücken): Bild und Ton blenden davor ab
+    /// und danach wieder auf (`blenden`). Leer = jeder Schnitt ist hart.
+    public var ueberSchwarz: [Int]
 
-    public init(dauerMs: Int, stuecke: [FilmStueck]) {
+    public init(dauerMs: Int, stuecke: [FilmStueck], ueberSchwarz: [Int] = []) {
         self.dauerMs = dauerMs
         self.stuecke = stuecke
+        self.ueberSchwarz = ueberSchwarz
     }
 
     public static let leer = Film(dauerMs: 0, stuecke: [])
@@ -169,6 +173,35 @@ public struct Film: Hashable, Sendable {
         DauerText.uhr(ms: geklemmt(ms)) + " / " + DauerText.uhr(ms: dauerMs)
     }
 
+    // MARK: Über Schwarz
+
+    /// So lange blendet das Bild vor einem Schnitt „Über Schwarz“ ab und danach wieder auf (je Seite).
+    public static let blendeMs = 400
+
+    /// Die Blenden aller Schnitte „Über Schwarz“, nach Lage im Film: je Schnitt eine Abblende (1 → 0) bis zum Schnitt und eine
+    /// Aufblende (0 → 1) ab dem Schnitt. Eine Blende ist nie länger als die Hälfte des Stücks, in dem sie liegt.
+    public var blenden: [FilmBlende] {
+        var aus: [FilmBlende] = []
+        for schnitt in Set(ueberSchwarz).sorted() where schnitt > 0 && schnitt < dauerMs {
+            guard let vorher = stuecke.last(where: { $0.filmBisMs == schnitt }),
+                  let danach = stuecke.first(where: { $0.filmVonMs == schnitt }) else { continue }
+            let ab = min(Self.blendeMs, vorher.dauerMs / 2)
+            let auf = min(Self.blendeMs, danach.dauerMs / 2)
+            if ab > 0 { aus.append(FilmBlende(vonMs: schnitt - ab, bisMs: schnitt, vonWert: 1, bisWert: 0)) }
+            if auf > 0 { aus.append(FilmBlende(vonMs: schnitt, bisMs: schnitt + auf, vonWert: 0, bisWert: 1)) }
+        }
+        return aus
+    }
+
+    /// Wie hell Bild und Ton an einer Stelle sind (0 = schwarz und still, 1 = voll).
+    public func deckkraft(beiMs ms: Int) -> Double {
+        for b in blenden where ms >= b.vonMs && ms < b.bisMs {
+            let anteil = Double(ms - b.vonMs) / Double(b.bisMs - b.vonMs)
+            return b.vonWert + (b.bisWert - b.vonWert) * anteil
+        }
+        return 1
+    }
+
     /// Der Streifen: jedes Stück mit Lage in Promille, ohne Lücken (jedes beginnt, wo das vorige endet).
     public var streifen: [FilmStreifenTeil] {
         guard dauerMs > 0 else { return [] }
@@ -177,6 +210,14 @@ public struct Film: Hashable, Sendable {
                              bisPromille: $0.filmBisMs * 1000 / dauerMs, fehlt: $0.fehlt)
         }
     }
+}
+
+/// Eine Blende im Film: von `vonMs` bis `bisMs` geht die Deckkraft gleichmäßig von `vonWert` zu `bisWert`.
+public struct FilmBlende: Hashable, Sendable {
+    public var vonMs: Int
+    public var bisMs: Int
+    public var vonWert: Double
+    public var bisWert: Double
 }
 
 /// Das Ergebnis von `FilmBau.bauen`: alle drei Stufen, damit niemand sie noch einmal rechnet.
