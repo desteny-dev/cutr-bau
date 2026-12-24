@@ -458,7 +458,7 @@ final class ProbeAblauf {
 
     // MARK: Texte
 
-    static func text(_ fehler: any Error) -> String {
+    nonisolated static func text(_ fehler: any Error) -> String {
         switch fehler {
         case let k as KameraFehlerMeldung:
             switch k {
