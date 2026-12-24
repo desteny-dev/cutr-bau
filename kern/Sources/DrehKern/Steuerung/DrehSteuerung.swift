@@ -80,7 +80,7 @@ public actor DrehSteuerung {
         var bisSatz: Int? = nil
     }
 
-    /// Auftrag DA12: der Start der ersten Aufnahme, wie die Seite ihn gewählt hat (`DrehSeite.start(auswahl:)`); nil = das ganze Video.
+    /// Auftrag DA12: der Start der ersten Aufnahme, wie die Seite ihn gewählt hat; nil = das ganze Video.
     private var gewaehlterStart: DynamischerStart?
 
     /// Auftrag FS1: die Aufnahme-Spanne der Film-Seite. Ist sie gesetzt, dreht jede Aufnahme genau sie (statt Auswahl oder Zeiger).

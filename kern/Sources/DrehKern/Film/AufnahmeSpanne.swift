@@ -213,7 +213,12 @@ public struct AufnahmeSpanne: Hashable, Sendable {
 
     /// Nach Stopp: Ist alles in der Spanne gedreht, rückt sie zum nächsten Bereich danach, dem noch ein ganzer Take fehlt (danach keiner:
     /// der erste offene im Plan; gar keiner: sie bleibt). Brach ein Satz ab (ein Bereich ist nicht fertig), bleibt sie, wo sie war.
-    public mutating func nachStopp(stand: FilmTakeStand) {
+    /// Auftrag FP: War es ein Nachdreh (alles in der Spanne war vorher schon gedreht), bleibt sie auch, damit man das Neue gleich ansieht.
+    public mutating func nachStopp(stand: FilmTakeStand, nachdreh: Bool = false) {
+        guard !nachdreh else {
+            vonSelbst = true
+            return
+        }
         guard ersterOffener(stand: stand) == nil else { return }
         let alle = raster.bereiche
         let letzter = raster.einheiten[bis].bereichId
@@ -223,6 +228,24 @@ public struct AufnahmeSpanne: Hashable, Sendable {
         von = stellen.lowerBound
         bis = stellen.upperBound
         vonSelbst = true
+    }
+
+    /// Auftrag FP: Die Aufnahme beginnt am Zeiger. Liegt er in der Spanne, beginnt sie an der Einheit unter ihm (das Ende bleibt);
+    /// liegt er außerhalb, wird sie der kleinste Bereich an dieser Stelle. Hinter dem Ende des Plans bleibt sie, wie sie ist.
+    public mutating func abZeiger(_ ms: Int) {
+        let e = raster.einheiten
+        guard let stelle = e.firstIndex(where: { ms < $0.bisMs }) else { return }
+        if stelle >= von && stelle <= bis {
+            if stelle != von {
+                von = stelle
+                vonSelbst = false
+            }
+            return
+        }
+        guard let stellen = raster.stellen(von: e[stelle].bereichId) else { return }
+        von = stellen.lowerBound
+        bis = stellen.upperBound
+        vonSelbst = false
     }
 
     // MARK: Ausgaben

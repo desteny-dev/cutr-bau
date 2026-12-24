@@ -13,13 +13,21 @@ struct SchnittSeite: View {
     private let fest: Bool
     private let blattFest: Bool
 
+    /// Auftrag FP: Auf der Film-Seite steht der Film nach dem Laden an dieser Stelle (ms im Film; nil = am Anfang), und beim
+    /// Verlassen bekommt die Film-Seite die Stelle zurück (Bild und Zeiger bleiben beim Wechsel Dreh | Schnitt, wo sie sind).
+    private let startBei: ((Film) -> Int?)?
+    private let beimVerlassen: ((Film, Int) -> Void)?
+
     @State private var arbeit: SchnittArbeit?
     /// Fertig geladen (auch wenn es nichts zu schneiden gibt).
     @State private var geladen = false
 
-    init(videoId: Kennung, oeffne: @escaping (Ziel) -> Void = { _ in }) {
+    init(videoId: Kennung, oeffne: @escaping (Ziel) -> Void = { _ in }, startBei: ((Film) -> Int?)? = nil,
+         beimVerlassen: ((Film, Int) -> Void)? = nil) {
         self.videoId = videoId
         self.oeffne = oeffne
+        self.startBei = startBei
+        self.beimVerlassen = beimVerlassen
         fest = false
         blattFest = false
     }
@@ -28,6 +36,8 @@ struct SchnittSeite: View {
     init(videoId: Kennung, arbeit: SchnittArbeit, blattFest: Bool = false) {
         self.videoId = videoId
         oeffne = { _ in }
+        startBei = nil
+        beimVerlassen = nil
         fest = true
         self.blattFest = blattFest
         _arbeit = State(initialValue: arbeit)
@@ -39,7 +49,10 @@ struct SchnittSeite: View {
             .navigationTitle(SchneidenEinstieg.titel)
             .navigationBarTitleDisplayMode(.inline)
             .task { await laden() }
-            .onDisappear { arbeit?.spieler.anhalten() }
+            .onDisappear {
+                arbeit?.spieler.anhalten()
+                if let arbeit, let beimVerlassen { beimVerlassen(arbeit.quelle.film, arbeit.zeigerMs) }
+            }
     }
 
     @ViewBuilder
@@ -88,6 +101,7 @@ struct SchnittSeite: View {
                 uhr: { z.jetzt }, sicherer: z.filmSicherer(fuer: videoId))
             arbeit = neueArbeit
             await neueArbeit.geladen(neu)
+            if let ms = startBei?(neueArbeit.quelle.film), ms > 0 { neueArbeit.springen(zuMs: ms) }
         }
         geladen = true
     }

@@ -83,9 +83,10 @@ struct DashboardSeite: View {
     /// Der Knopf „Verlauf“ sitzt in der oberen rechten Ecke der Box.
     private var zahlen: some View {
         let sicht = zustand.sicht
-        let verlaufKnopf = RundZiel(
+        // Auftrag PE: Ohne Zahlen gibt es keinen Verlauf: dann fehlt der Knopf (Kern: `hatVerlauf`).
+        let verlaufKnopf = zustand.uebersicht.hatVerlauf ? RundZiel(
             symbol: "chart.xyaxis.line", vorlesen: "Verlauf", kennung: Bedienkennung.verlaufKnopf,
-            aktion: { oeffne(.verlauf) })
+            aktion: { oeffne(.verlauf) }) : nil
         return Karte(ecke: verlaufKnopf) {
             KartenBlock {
                 HStack(alignment: .top, spacing: Abstand.rand) {

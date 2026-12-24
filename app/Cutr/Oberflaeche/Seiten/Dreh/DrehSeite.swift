@@ -34,6 +34,8 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
     /// Auftrag OP: „Losfilmen“ im Blatt „Neues Video“ – nach dem Schließen des Blatts legt der Zustand das Video an (Format dabei).
     @State private var losfilmenWartet = false
     @State private var losfilmenFormat: Kennung?
+    /// Auftrag PE: Der Tag, für den „Neues Video“ geöffnet wurde („Video für diesen Tag“); nil = ohne Termin.
+    @State private var neuerTermin: Kalendertag?
     /// Freie Höhe für die Videos des Tags (gemessen; daraus rechnet der Kern, wie viele Zeilen passen).
     @State private var frei: CGFloat = 0
     @Namespace private var raum
@@ -72,7 +74,7 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
         .blatt(istOffen: $neuesOffen, titel: "Neues Video") {
             ScrollView {
                 NeuesVideoWahl(weiter: { blatt in
-                    wartend = blatt
+                    wartend = blatt.mitTermin(neuerTermin)
                     neuesOffen = false
                 }, losfilmen: { formatId in
                     losfilmenFormat = formatId
@@ -251,6 +253,7 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
                 Group {
                     if spaeter {
                         Eingang("Video für diesen Tag", kennung: Bedienkennung.drehTab("tag_neu")) {
+                            neuerTermin = zustand.drehBezug
                             neuesOffen = true
                         }
                     } else {
@@ -316,6 +319,7 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
                 oeffne(.probe)
             }
             Knopf("Neues Video", symbol: "plus", kompakt: true) {
+                neuerTermin = nil
                 neuesOffen = true
             }
             .accessibilityIdentifier(Bedienkennung.drehTab("neu"))

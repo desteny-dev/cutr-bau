@@ -493,7 +493,7 @@ struct FS1Tests {
     }
 
     /// Das Beispiel des Auftrags: Zeiger in 2.1 b, zwei Takes da, Take 3 ist dran. Name zuerst, darunter die Details;
-    /// Kamera B steht nur, weil sie gegenüber a neu ist; der Ort (Werkbank, vom Kapitel geerbt, gleich wie bei a) nicht.
+    /// Kamera B steht nur, weil sie anders ist als im Kapitel; der Ort (Werkbank, vom Kapitel geerbt) nicht (Auftrag FP).
     @Test func beispielDesAuftrags() throws {
         let b = try Self.beispiel()
         let zone = Self.zone(b, b.abschnittB.id, stand: Self.standDesBeispiels(b))
@@ -526,26 +526,33 @@ struct FS1Tests {
         #expect(InfoZone.eineZeile(" a \n\n b\tc ") == "a b c")
     }
 
-    @Test func neuAmAnfangDesKapitels() throws {
+    /// Auftrag FP: Die Info-Zone zeigt nur, was sich gegenüber dem Kapitel darüber ändert. Am Anfang des Kapitels (2.1 a: Ort und
+    /// Kamera wie im Kapitel) und am ersten Bereich (1.1) steht nichts; die Art ist ein eigenes Feld, nie „neu“.
+    @Test func neuNurGegenueberDemKapitel() throws {
         let b = try Self.beispiel()
-        // 2.1 a nach 1.3 (B-Roll ohne Ort, ohne Kamera): Ort, Kamera und Art sind neu.
-        let zone = Self.zone(b, b.abschnittA.id)
-        #expect(zone.neu == [InfoNeu(art: .ort, text: "Werkbank"), InfoNeu(art: .kamera, text: "Kamera D"),
-                             InfoNeu(art: .art, text: "Sprechen")])
-    }
-
-    @Test func neuAmErstenBereichNenntAllesMitWert() throws {
-        let b = try Self.beispiel()
+        #expect(Self.zone(b, b.abschnittA.id).neu.isEmpty)
         let erste = try #require(Erkennung.bereiche(plan: b.plan).first?.teilId)
-        // 1.1 Hook: Kamera D, Sprechen; kein Ort (Day 13 hat keinen) → nicht genannt.
-        #expect(Self.zone(b, erste).neu == [InfoNeu(art: .kamera, text: "Kamera D"), InfoNeu(art: .art, text: "Sprechen")])
+        #expect(Self.zone(b, erste).neu.isEmpty)
+        #expect(InfoNeuArt.allCases.contains(.art))
     }
 
-    @Test func neuGleichWieDavorBleibtLeer() throws {
+    @Test func ortDerSzeneAndersAlsImKapitel() throws {
+        var b = try Self.beispiel()
+        let garten = Ort(name: "Garten")
+        let orte = [Self.werkbank, garten]
+        b.plan.abschnitte[1].teile[1].ortId = garten.id
+        // 2.2 im Garten, das Kapitel an der Werkbank: der Ort steht da.
+        #expect(InfoZone.neu(plan: b.plan, bereichId: b.szene22.id, orte: orte).contains(InfoNeu(art: .ort, text: "Garten")))
+        // Gleicher Ort wie im Kapitel: nicht.
+        b.plan.abschnitte[1].teile[1].ortId = Self.werkbank.id
+        #expect(InfoZone.neu(plan: b.plan, bereichId: b.szene22.id, orte: orte).contains { $0.art == .ort } == false)
+    }
+
+    @Test func neuGleichWieImKapitelBleibtLeer() throws {
         let b = try Self.beispiel()
-        // 2.1 c nach b: Kamera D statt B ist neu, sonst nichts.
-        #expect(Self.zone(b, b.abschnittC.id).neu == [InfoNeu(art: .kamera, text: "Kamera D")])
-        // 1.2 nach 1.1: alles gleich → leer, der Platz bleibt.
+        // 2.1 c: wieder Kamera D wie im Kapitel → nichts.
+        #expect(Self.zone(b, b.abschnittC.id).neu.isEmpty)
+        // 1.2: alles wie im Kapitel → leer, der Platz bleibt.
         let zweite = b.kapitel1.teile[1].id
         let zone = Self.zone(b, zweite)
         #expect(zone.neu.isEmpty)
@@ -554,7 +561,7 @@ struct FS1Tests {
 
     @Test func unbekannterOrtWirdNichtGenannt() throws {
         var b = try Self.beispiel()
-        b.plan.abschnitte[1].ortId = Kennung()
+        b.plan.abschnitte[1].teile[0].ortId = Kennung()
         let zone = Self.zone(b, b.abschnittA.id)
         #expect(zone.neu.contains { $0.art == .ort } == false)
     }
@@ -568,7 +575,7 @@ struct FS1Tests {
         #expect(zone.kreise.isEmpty)
         #expect(zone.abschnitt == nil)
         #expect(zone.art == "Handlung")
-        #expect(zone.neu == [InfoNeu(art: .kamera, text: "Kamera B"), InfoNeu(art: .art, text: "Handlung")])
+        #expect(zone.neu == [InfoNeu(art: .kamera, text: "Kamera B")])
     }
 
     @Test func aufnahmeLaeuft() throws {

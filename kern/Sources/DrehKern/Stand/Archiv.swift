@@ -235,6 +235,23 @@ public enum Archiv {
     /// Was über einer Suche ohne Treffer steht.
     public static let keinTreffer = "Kein Treffer"
 
+    /// Auftrag PE: Die Arten, die das Archiv zur Wahl stellt: Videos immer, Clips und Sounds nur, wenn etwas darin liegt (leere
+    /// Tabs sind eine Sackgasse). Reihenfolge wie `ArchivArt.allCases`.
+    /// - Parameter mitInhalt: die Arten, in denen mindestens ein Eintrag liegt.
+    public static func sichtbareArten(mitInhalt: Set<ArchivArt>) -> [ArchivArt] {
+        ArchivArt.allCases.filter { $0 == .videos || mitInhalt.contains($0) }
+    }
+
+    /// Die Art, die wirklich gezeigt wird: die gewählte, solange sie sichtbar ist, sonst Videos.
+    public static func gezeigteArt(_ gewaehlt: ArchivArt, sichtbar: [ArchivArt]) -> ArchivArt {
+        sichtbar.contains(gewaehlt) ? gewaehlt : .videos
+    }
+
+    /// Ob die Wahl der Art oben steht: nur, wenn es mehr als eine Art zu wählen gibt.
+    public static func zeigtArtWahl(_ sichtbar: [ArchivArt]) -> Bool {
+        sichtbar.count > 1
+    }
+
     /// Klein und ohne Akzente, für den Vergleich in der Suche.
     static func gefaltet(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)

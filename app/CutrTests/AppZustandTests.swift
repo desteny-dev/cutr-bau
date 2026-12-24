@@ -179,6 +179,7 @@ final class AppZustandTests: XCTestCase {
         }
         XCTAssertTrue(zustand.archivEintraege(.clips).isEmpty, "Clips: keine erfundenen Einträge (E09)")
         XCTAssertTrue(zustand.archivEintraege(.sounds).isEmpty, "Sounds: keine erfundenen Einträge (E09)")
+        XCTAssertEqual(zustand.archivArten, [.videos], "Leere Clips und Sounds stehen nicht zur Wahl (PE)")
     }
 
     func testKachelnGebenJedesVideoEinmalUndAuchLeereFormate() {

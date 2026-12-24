@@ -48,13 +48,11 @@ enum SeitenKatalog {
         alle.append(contentsOf: KatalogAnlegen.eintraege)
         alle.append(contentsOf: KatalogE01.eintraege)
         alle.append(contentsOf: KatalogE05.eintraege)
-        alle.append(contentsOf: KatalogE04.eintraege)
         alle.append(contentsOf: KatalogDA14.eintraege)
         alle.append(contentsOf: KatalogD11.eintraege)
         alle.append(contentsOf: KatalogE09.eintraege)
-        alle.append(contentsOf: KatalogG2.eintraege)
-        alle.append(contentsOf: KatalogKE.eintraege)
         alle.append(contentsOf: KatalogOP.eintraege)
+        alle.append(contentsOf: KatalogFP.eintraege)
         return alle
     }
 
@@ -108,6 +106,9 @@ enum SeitenKatalog {
             },
             eintrag("dashboard_leer_hell", seite: "Dashboard", zustand: "leer, hell", modus: .hell) {
                 Geruest(ort: .dashboard).environment(leer())
+            },
+            eintrag("dashboard_ohne_zahlen", seite: "Dashboard", zustand: "Kanal da, aber noch keine Zahlen (PE): der Knopf „Verlauf“ fehlt", modus: .dunkel) {
+                Geruest(ort: .dashboard).environment(ohneZahlen())
             },
             eintrag("geruest_kanal_lang", seite: "Gerüst", zustand: "Kanal mit langem Namen (wird abgeschnitten)", modus: .dunkel) {
                 Geruest(ort: .videos).environment(langerName())
@@ -221,10 +222,10 @@ enum SeitenKatalog {
             eintrag("videos_ordner_shorts", seite: "Archiv", zustand: "Videos: ein Video geöffnet, seine Shorts", modus: .dunkel) {
                 Geruest(ort: .videos, videos: ArchivStart(pfad: shortsPfad()))
             },
-            eintrag("videos_clips", seite: "Archiv", zustand: "Clips: noch keine (E09: keine erfundenen Einträge), Eingang „Neues Video“", modus: .dunkel) {
+            eintrag("videos_clips", seite: "Archiv", zustand: "Clips gewählt, aber leer (PE): Die Wahl Videos · Clips · Sounds fehlt, es stehen die Videos da", modus: .dunkel) {
                 Geruest(ort: .videos, videos: ArchivStart(art: .clips))
             },
-            eintrag("videos_sounds", seite: "Archiv", zustand: "Sounds: noch keine, Eingang „Neues Video“", modus: .dunkel) {
+            eintrag("videos_sounds", seite: "Archiv", zustand: "Sounds gewählt, aber leer (PE): wie Clips, es stehen die Videos da", modus: .dunkel) {
                 Geruest(ort: .videos, videos: ArchivStart(art: .sounds))
             },
             eintrag("videos_liste", seite: "Archiv", zustand: "Videos: ein Format geöffnet, als Liste", modus: .dunkel) {
@@ -452,6 +453,12 @@ enum SeitenKatalog {
         let kanal = Kanal(name: "Werkstatt am Fluss mit Nathan", spracheVideos: "de")
         let daten = AppDaten(nutzer: nil, kanaele: [kanal], formate: [], videos: [], plaene: [])
         return AppZustand(daten: daten, festesJetzt: BeispielDaten.jetzt)
+    }
+
+    /// Auftrag PE: Die Beispiel-Daten (Kanal, Videos), aber ohne eine einzige Zahl, wie auf dem iPhone vor dem ersten Abruf.
+    @MainActor
+    private static func ohneZahlen() -> AppZustand {
+        AppZustand(daten: BeispielDaten.laden(bundle: .main), festesJetzt: BeispielDaten.jetzt, mitBeispielZahlen: false)
     }
 
     /// Ein Konto ohne Kanal und ohne Video, mit derselben festen Uhr.

@@ -359,11 +359,10 @@ public enum DrehSeite {
         }
     }
 
-    /// Die Kamera (vorn/hinten) lässt sich nur vor dem Start eines Drehs wechseln (keine Steuerung oder der letzte Dreh ist
-    /// fertig): Der Wechsel baut die Kamera neu auf. Mitten im Dreh (Pause) kommt später.
+    /// Die Kamera (vorn/hinten) lässt sich vor jeder Aufnahme wechseln, auch zwischen zwei Takes (Nachtrag 3 zu FP): Seit KE
+    /// tauscht der Wechsel nur den Bild-Eingang. Nicht vom Countdown bis zum Ende des Nachlaufs (`kameraBlattAufnahme`).
     public static func kameraWechselMoeglich(phase: SteuerungsPhase?) -> Bool {
-        guard let phase else { return true }
-        return phase == .fertig
+        !kameraBlattAufnahme(phase: phase)
     }
 
     /// Auftrag KE: Das Kamera-Blatt zeigt „während der Aufnahme“ (nur, was sie nicht beendet), sobald der Countdown läuft und
@@ -410,17 +409,6 @@ public enum DrehSeite {
             phase: stand.phase, teilNummer: stand.teilNummer, takeNummer: stand.takeNummer, zeitText: stand.zeitText,
             countdownRestMs: stand.countdownRestMs, satz: stand.satz, saetze: saetze, vonVornMoeglich: false,
             bilanzText: stand.bilanzText, geraete: [geraet], gewaehlt: geraetBuchstabe)
-    }
-
-    /// Alles, was die Aufnahme-Seite mit Kameras zeigt (Auftrag E07): dieselben Regeln wie für ein iPhone allein, die Punkte
-    /// [A][B][C][D] kommen aus der Kopplung (`AufnahmeGeraet(KopplungsGeraet)`, die Regie zuerst).
-    /// - Parameter gewaehlt: der Buchstabe, dessen Bild die Seite zeigt; nil = der, den die Kopplung als gewählt meldet.
-    public static func aufnahmeAnsicht(stand: DrehSeitenStand, geraete: [AufnahmeGeraet], saetze: [String],
-                                       gewaehlt: KameraBuchstabe?) -> AufnahmeAnsicht {
-        AufnahmeAnsicht.bauen(
-            phase: stand.phase, teilNummer: stand.teilNummer, takeNummer: stand.takeNummer, zeitText: stand.zeitText,
-            countdownRestMs: stand.countdownRestMs, satz: stand.satz, saetze: saetze, vonVornMoeglich: false,
-            bilanzText: stand.bilanzText, geraete: geraete, gewaehlt: gewaehlt)
     }
 
     /// Die Sätze des Teils, der dran ist, wenn er als Text gezeigt wird; sonst keine.

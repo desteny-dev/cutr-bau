@@ -54,6 +54,9 @@ struct Geruest: View {
     @State private var leisteHoehe: CGFloat = Mass.leisteHoehe
     /// E04: Der Dreh eines Videos, der gerade als Vollbild offen ist; nil = keiner.
     @State private var drehLauf: DrehLauf?
+    /// Auftrag PE: Warum „Drehen“ gerade nicht aufging (Kern: `DrehEinstieg.hindernis`); die Nachfrage sagt es und behebt es.
+    @State private var drehHindernis: DrehHindernis?
+    @State private var hindernisOffen = false
     /// G2 (A10): Die Tastatur ist offen (die Leiste steht dann nicht auf ihr; Kern: `TabLeiste.sichtbar`).
     @State private var tastaturOffen = false
     /// D12: Ist irgendwo ein Blatt offen, ist alles dahinter abgedunkelt und unscharf, auch Kopf und Leiste (`OffeneBlaetter`).
@@ -191,7 +194,7 @@ struct Geruest: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ZStack {
                 if leisteSichtbar {
-                    LeisteUnten(ort: wahl, tiefe: pfade[ort]?.count ?? 0, zurGrundansicht: zurGrundansicht)
+                    LeisteUnten(ort: wahl, tiefe: tabTiefe, zurGrundansicht: zurGrundansicht)
                         // R13: Die Leiste dunkelt ab, solange ein Pop-up oder die Kanal-Pille offen ist (bei einem Blatt tut das schon
                         // der ganze Inhalt; bei der Kanal-Pille bleibt der Kopf scharf: dort liegt der Fokus).
                         .hinterUeberlagerung(offeneBlaetter.irgendeinPopup || (kopfSichtbar && kanalOffen))
@@ -216,7 +219,7 @@ struct Geruest: View {
             switch blatt {
             case .kanal: EmptyView()
             case .format: FormatAnlegenBlatt()
-            case .video(let formatId, let weg): VideoAnlegenBlatt(formatId: formatId, weg: weg)
+            case .video(let formatId, let weg, let termin): VideoAnlegenBlatt(formatId: formatId, weg: weg, termin: termin)
             case .kanalAendern(let id):
                 if let kanal = zustand.kanaele.first(where: { $0.id == id }) { KanalAendernBlatt(kanal: kanal) }
             case .formatAendern(let id):
@@ -264,9 +267,13 @@ struct Geruest: View {
             zustand.dazufilmenWunsch = nil
             geheZumDreh(neu, dazu: true)
         }
+        .bestaetigung(
+            istOffen: $hindernisOffen, titel: DrehEinstieg.knopf, text: drehHindernis?.satz ?? "",
+            bestaetigenTitel: drehHindernis?.knopf ?? "", kennung: Bedienkennung.drehTab("hindernis"),
+            bestaetigen: hindernisBeheben)
         .drehVollbild(istOffen: Binding(get: { drehLauf != nil }, set: { offen in if !offen { drehLauf = nil } })) {
             if let drehLauf {
-                DrehLaufSeite(lauf: drehLauf)
+                FilmLaufSeite(lauf: drehLauf, oeffne: { ziel in pfade[ort, default: []].append(ziel) })
             }
         }
         .environment(offeneBlaetter)
@@ -276,6 +283,14 @@ struct Geruest: View {
     /// G2 (A10): Ein Tipp auf den gewählten Tab führt zurück zu seiner Grundansicht (Kern: `TabLeiste.tipp`).
     private func zurGrundansicht() {
         Bewegung.mit(.wechsel) { pfade[ort] = [] }
+        // Auftrag PE: Im Archiv schließen auch die offenen Ordner (sie liegen in der Seite, nicht im Stapel).
+        if ort == .videos { zustand.archivZurWurzel += 1 }
+    }
+
+    /// Wie tief der gewählte Tab über seiner Grundansicht steht: Seiten im Stapel, im Archiv dazu die offenen Ordner (Auftrag PE).
+    private var tabTiefe: Int {
+        let seiten = pfade[ort]?.count ?? 0
+        return ort == .videos ? seiten + zustand.archivOrdnerTiefe : seiten
     }
 
     /// Wechselt in den Tab Dreh und zeigt dort den Tag des Videos (Kern: `DrehEinstieg.tag`). E04: Mit Konto und Plan geht
@@ -287,10 +302,30 @@ struct Geruest: View {
         }
         kanalOffen = false
         ort = .dreh
-        if drehLauf == nil, let lauf = DrehLauf.machen(videoId: videoId, zustand: zustand, dazu: dazu) {
+        guard drehLauf == nil else { return }
+        if let lauf = DrehLauf.machen(videoId: videoId, zustand: zustand, dazu: dazu) {
             lauf.schliessen = { drehLauf = nil }
             drehLauf = lauf
+        } else if let hindernis = DrehEinstieg.hindernis(
+            angemeldet: zustand.anmeldung?.takt != nil,
+            videoDa: zustand.daten.videos.contains { $0.id == videoId })
+        {
+            // Auftrag PE: nicht still nichts tun, sondern sagen, was fehlt.
+            drehHindernis = hindernis
+            hindernisOffen = true
         }
+    }
+
+    /// Auftrag PE: Der Knopf der Nachfrage behebt, was zum Drehen fehlt.
+    private func hindernisBeheben() {
+        switch drehHindernis {
+        case .ohneKonto: pfade[ort, default: []].append(.konto)
+        case .videoFehlt:
+            pfade[.videos] = []
+            ort = .videos
+        case nil: break
+        }
+        drehHindernis = nil
     }
 
     /// Ein Tab mit seinem Navigations-Stapel.

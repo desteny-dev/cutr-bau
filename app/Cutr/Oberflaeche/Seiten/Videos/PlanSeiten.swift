@@ -1,233 +1,9 @@
 import SwiftUI
 import DrehKern
 
-// Auftrag D10, Video-Seite: die Seiten hinter der Video-Seite. „Plan“ zeigt den ganzen Plan (Kapitel → Szene → Abschnitt mit
-// Text, Dauer, Kamera-Wunsch und Stand je Bereich); „Plan erstellen“ lässt Claude planen und fragt die Sprech-Art. „Schneiden“
-// ist seit D11 die Schnitt-Seite (`Seiten/Schnitt/`). Alle Texte, Zeiten und Stände kommen aus dem Kern (`PlanSeite`, `PlanErstellen`,
-// `SchneidenEinstieg`); die Seiten zeichnen nur.
-
-// MARK: - Plan
-
-/// Die Plan-Seite eines Videos: oben Länge und Stand des ganzen Plans, darunter je Kapitel eine Karte mit seinen Szenen und
-/// deren Abschnitten. Ohne Plan steht dort der Eingang „Plan erstellen“; mit Plan unten „Neu planen lassen“.
-struct PlanSeiteAnsicht: View {
-    @Environment(AppZustand.self) private var zustand
-    let videoId: Kennung
-    let oeffne: (Ziel) -> Void
-
-    init(videoId: Kennung, oeffne: @escaping (Ziel) -> Void = { _ in }) {
-        self.videoId = videoId
-        self.oeffne = oeffne
-    }
-
-    var body: some View {
-        let seite = zustand.video(kennung: videoId).flatMap { zustand.planSeite(von: $0) }
-        ScrollView {
-            VStack(alignment: .leading, spacing: Abstand.box) {
-                if let seite {
-                    kopf(seite)
-                    ForEach(seite.kapitel, id: \.id) { kapitel in
-                        Karte { PlanKapitelBlock(kapitel: kapitel) }
-                    }
-                    Knopf("Neu planen lassen", art: .neben) { oeffne(.planErstellen(videoId)) }
-                        .accessibilityIdentifier(Bedienkennung.planSeite("neu_planen"))
-                } else {
-                    Eingang("Plan erstellen", kennung: Bedienkennung.planSeite("erstellen")) {
-                        oeffne(.planErstellen(videoId))
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Abstand.seite)
-            .padding(.top, Abstand.mittel)
-            .padding(.bottom, Mass.platzUnten)
-        }
-        .background(Farbe.hintergrund.wert)
-        .navigationTitle("Plan")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func kopf(_ seite: PlanSeite) -> some View {
-        Karte {
-            KartenBlock {
-                HStack(alignment: .firstTextBaseline, spacing: Abstand.mittel) {
-                    Text(seite.laengeText)
-                        .font(Schrift.abschnitt.font)
-                        .monospacedDigit()
-                        .foregroundStyle(Farbe.text.wert)
-                    Spacer(minLength: Abstand.mittel)
-                    Nebentext(seite.standText)
-                }
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(Bedienkennung.planSeite("kopf"))
-    }
-}
-
-/// Ein Kapitel auf der Plan-Seite: Kopf (Farbpunkt, Name, Dauer; darunter von–bis und Stand), danach seine Szenen.
-struct PlanKapitelBlock: View {
-    let kapitel: PlanSeiteKapitel
-
-    var body: some View {
-        KartenBlock {
-            VStack(alignment: .leading, spacing: Abstand.klein) {
-                HStack(spacing: Abstand.mittel) {
-                    Circle()
-                        .fill(KapitelFarbe.wert(kapitel.farbe))
-                        .frame(width: Abstand.mittel, height: Abstand.mittel)
-                        .frame(width: Mass.timelineZeichenPlatz)
-                    Text(kapitel.name)
-                        .font(Schrift.zeilenTitel.font)
-                        .foregroundStyle(Farbe.text.wert)
-                        .multilineTextAlignment(.leading)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: Abstand.mittel)
-                    Text(kapitel.dauerText)
-                        .font(Schrift.zeilenTitel.font)
-                        .monospacedDigit()
-                        .foregroundStyle(Farbe.text.wert)
-                        .fixedSize()
-                }
-                HStack(spacing: Abstand.mittel) {
-                    Color.clear
-                        .frame(width: Mass.timelineZeichenPlatz, height: 0)
-                    Text(kapitel.zeitText)
-                        .font(Schrift.nebentext.font)
-                        .monospacedDigit()
-                        .foregroundStyle(Farbe.nebentext.wert)
-                        .fixedSize()
-                    Spacer(minLength: Abstand.mittel)
-                    Nebentext(kapitel.standText)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier(Bedienkennung.planSeite("kapitel_" + String(kapitel.nummer)))
-            ForEach(kapitel.szenen, id: \.id) { szene in
-                PlanSzeneBlock(szene: szene)
-            }
-        }
-    }
-}
-
-/// Eine Szene auf der Plan-Seite: Stand, Nummer, Name und Dauer; darunter von–bis, Art und Kamera-Wunsch, die Stichworte,
-/// der Text (Sätze) und die Abschnitte. Die Szene, die dran ist, trägt wie auf der Video-Seite einen orangen Rahmen.
-struct PlanSzeneBlock: View {
-    let szene: PlanSeiteSzene
-
-    var body: some View {
-        let dran = szene.stand == .dran
-        HStack(alignment: .firstTextBaseline, spacing: Abstand.mittel) {
-            SzenenStandZeichen(stand: szene.stand)
-                .frame(width: Mass.timelineZeichenPlatz, height: Mass.timelineZeichenPlatz)
-                .alignmentGuide(.firstTextBaseline) { mass in mass[VerticalAlignment.center] + Mass.planZeichenVersatz }
-            Text(String(szene.nummer))
-                .font(Schrift.zeilenTitel.font)
-                .monospacedDigit()
-                .foregroundStyle(Farbe.nebentext.wert)
-                .frame(minWidth: Mass.planNummerBreite, alignment: .trailing)
-            VStack(alignment: .leading, spacing: Abstand.klein) {
-                HStack(alignment: .firstTextBaseline, spacing: Abstand.mittel) {
-                    Text(szene.name)
-                        .font(Schrift.zeilenTitel.font)
-                        .foregroundStyle(Farbe.text.wert)
-                        .multilineTextAlignment(.leading)
-                    Spacer(minLength: Abstand.mittel)
-                    Text(szene.dauerText)
-                        .font(Schrift.zeilenTitel.font)
-                        .monospacedDigit()
-                        .foregroundStyle(Farbe.text.wert)
-                        .fixedSize()
-                }
-                angaben(dran: dran)
-                if !szene.stichworte.isEmpty {
-                    Nebentext(szene.stichworte.joined(separator: " · "))
-                }
-                ForEach(Array(szene.saetze.enumerated()), id: \.offset) { _, satz in
-                    PlanSatz(satz: satz)
-                }
-                ForEach(szene.abschnitte, id: \.id) { abschnitt in
-                    PlanAbschnittBlock(abschnitt: abschnitt)
-                }
-            }
-        }
-        .padding(Abstand.mittel)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay {
-            if dran {
-                Rundung.rund(Radius.kachelBild)
-                    .strokeBorder(StandFarbe.dran.wert, lineWidth: Mass.auswahlRahmen)
-                    .allowsHitTesting(false)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(Bedienkennung.planSeite("szene_" + String(szene.nummer)))
-    }
-
-    /// von–bis, Art, Kamera-Wunsch und (wenn dran) das Wort des Stands.
-    private func angaben(dran: Bool) -> some View {
-        HStack(alignment: .center, spacing: Abstand.mittel) {
-            Text(szene.zeitText)
-                .font(Schrift.nebentext.font)
-                .monospacedDigit()
-                .foregroundStyle(Farbe.nebentext.wert)
-                .fixedSize()
-            KartenMarke(szene.artWort)
-            if let kamera = szene.kameraText {
-                KartenMarke(kamera)
-            }
-            if dran {
-                Text(szene.stand.wort)
-                    .font(Schrift.beschriftung.font)
-                    .foregroundStyle(StandFarbe.dran.wert)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-/// Ein Abschnitt (dritte Ebene) unter seiner Szene: Name, Dauer, Kamera-Wunsch und seine Sätze.
-struct PlanAbschnittBlock: View {
-    let abschnitt: PlanSeiteAbschnitt
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Abstand.winzig) {
-            HStack(alignment: .firstTextBaseline, spacing: Abstand.mittel) {
-                Text(abschnitt.name)
-                    .font(Schrift.text.font)
-                    .foregroundStyle(Farbe.text.wert)
-                    .multilineTextAlignment(.leading)
-                if let kamera = abschnitt.kameraText {
-                    KartenMarke(kamera)
-                }
-                Spacer(minLength: Abstand.mittel)
-                Text(abschnitt.dauerText)
-                    .font(Schrift.nebentext.font)
-                    .monospacedDigit()
-                    .foregroundStyle(Farbe.nebentext.wert)
-                    .fixedSize()
-            }
-            ForEach(Array(abschnitt.saetze.enumerated()), id: \.offset) { _, satz in
-                PlanSatz(satz: satz)
-            }
-        }
-        .padding(.top, Abstand.klein)
-    }
-}
-
-/// Ein Satz des Plan-Texts (zum Ablesen), in der Textschrift.
-struct PlanSatz: View {
-    let satz: String
-
-    var body: some View {
-        Text(satz)
-            .font(Schrift.text.font)
-            .foregroundStyle(Farbe.text.wert)
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
+// Auftrag D10, Video-Seite: „Plan erstellen“ lässt Claude planen und fragt die Sprech-Art. Die Plan-Seite selbst ist seit Auftrag PE
+// zum Anfassen (`PlanEditorAnsicht.swift`). Alle Texte und Stände kommen aus dem Kern (`PlanErstellen`, `PlanVergleich`); die Seite
+// zeichnet nur.
 
 // MARK: - Plan erstellen
 
@@ -237,7 +13,9 @@ struct PlanSatz: View {
 /// Dann steht ehrlich „Wartet auf Claude“ mit dem Satz zum Sagen, „Satz kopieren“ und „Abbrechen“. Hat Claude den Auftrag erledigt,
 /// zeigt die Seite seine Antwort (auch „kein Plan geschrieben, weil …“); steht der Plan, führt der Knopf zur Plan-Seite.
 /// Der Stand kommt aus den Daten des Abgleichs (`AppZustand.planErstellenStand`).
-/// „Von Hand planen“ fehlt mit Absicht: Einen Plan-Editor gibt es in der App noch nicht (kein Knopf ohne Wirkung).
+/// PE: Wartet ein Vorschlag von Claude, steht er hier lesbar wie ein Plan mit seinen Änderungen (neu · geändert · weg); Annehmen
+/// oder Verwerfen geht mit einem Tipp, danach ist der Plan normal bearbeitbar. „Selbst schreiben“ führt immer zur Plan-Seite:
+/// Schreiben geht auch ohne Claude.
 struct PlanErstellenSeite: View {
     @Environment(AppZustand.self) private var zustand
     let videoId: Kennung
@@ -252,6 +30,8 @@ struct PlanErstellenSeite: View {
     @State private var thema = ""
     /// G2 (A11): Ob der Satz gerade als kopiert gezeigt wird (zwei Sekunden lang).
     @State private var kopiert = false
+    /// PE: Die Frage vor dem Annehmen (der Vorschlag entfernt Stücke mit Aufnahmen).
+    @State private var annehmenFrage = false
 
     init(
         videoId: Kennung, stand: PlanErstellenStand? = nil, auftrag: ClaudeAuftrag? = nil,
@@ -279,11 +59,27 @@ struct PlanErstellenSeite: View {
     var body: some View {
         let auftrag = festerAuftrag ?? (festerStand == nil ? zustand.planAuftrag(videoId: videoId) : nil)
         let seite = PlanErstellen.bauen(stand: stand, modus: modus, auftrag: auftrag)
+        let vorschlag = zustand.planVorschlag(videoId: videoId)?.vergleich
         ScrollView {
             VStack(alignment: .leading, spacing: Abstand.box) {
                 kopf(seite)
                 if let antwort = seite.antwort {
                     claudeAntwort(antwort)
+                }
+                if case .vorschlag = seite.stand, let vorschlag {
+                    vorschlagKarte(vorschlag)
+                    Knopf(PlanVergleich.annehmenKnopf, symbol: "checkmark", art: .haupt) {
+                        if vorschlag.frage != nil {
+                            annehmenFrage = true
+                        } else {
+                            annehmen()
+                        }
+                    }
+                    .accessibilityIdentifier(Bedienkennung.planErstellen("annehmen"))
+                    Knopf(PlanVergleich.verwerfenKnopf, symbol: "xmark", art: .neben) {
+                        Task { await zustand.vorschlagVerwerfen(videoId: videoId) }
+                    }
+                    .accessibilityIdentifier(Bedienkennung.planErstellen("verwerfen"))
                 }
                 if seite.fragtThema {
                     themaFeld()
@@ -315,6 +111,10 @@ struct PlanErstellenSeite: View {
                     Knopf(titel, art: .neben) { planAbbrechen() }
                         .accessibilityIdentifier(Bedienkennung.planErstellen("abbrechen"))
                 }
+                if zeigtSelbstSchreiben(seite.stand) {
+                    Knopf(seite.vonHandKnopf, symbol: "square.and.pencil", art: .neben) { oeffne(.plan(videoId)) }
+                        .accessibilityIdentifier(Bedienkennung.planErstellen("selbst_schreiben"))
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Abstand.seite)
@@ -324,6 +124,40 @@ struct PlanErstellenSeite: View {
         .background(Farbe.hintergrund.wert)
         .navigationTitle("Plan erstellen")
         .navigationBarTitleDisplayMode(.inline)
+        .bestaetigung(
+            istOffen: $annehmenFrage, titel: vorschlag?.frage?.titel ?? "", text: vorschlag?.frage?.zeile ?? "",
+            bestaetigenTitel: vorschlag?.frage?.knopf ?? PlanVergleich.annehmenKnopf,
+            kennung: Bedienkennung.planErstellen("annehmen_ja"), bestaetigen: annehmen)
+    }
+
+    /// PE: Der Vorschlag, lesbar wie ein Plan: je Stück Art und Text; neue, geänderte und entfernte Stücke sind markiert.
+    private func vorschlagKarte(_ vergleich: PlanVergleich) -> some View {
+        Karte(PlanVergleich.titel, verweis: vergleich.zahlenText) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(vergleich.zeilen) { zeile in
+                    PlanVergleichZeilenAnsicht(zeile: zeile)
+                }
+            }
+        }
+        .accessibilityIdentifier(Bedienkennung.planErstellen("vorschlag"))
+    }
+
+    /// PE: „Annehmen“; danach geht es auf die Plan-Seite, dort ist der Plan normal bearbeitbar.
+    private func annehmen() {
+        Task {
+            await zustand.vorschlagAnnehmen(videoId: videoId)
+            if zustand.planVorschlag(videoId: videoId) == nil {
+                oeffne(.plan(videoId))
+            }
+        }
+    }
+
+    /// „Selbst schreiben“ steht, wo man sonst nur auf Claude warten oder ihn erst verbinden müsste.
+    private func zeigtSelbstSchreiben(_ stand: PlanErstellenStand) -> Bool {
+        switch stand {
+        case .keineKI, .bereit, .plant, .fehler, .keinPlanGeschrieben: return true
+        case .planDa, .vorschlag: return false
+        }
     }
 
     private func kopf(_ seite: PlanErstellen) -> some View {
@@ -405,7 +239,7 @@ struct PlanErstellenSeite: View {
         case .planDa:
             return { oeffne(.plan(videoId)) }
         case .plant, .vorschlag:
-            // „Vorschlag ansehen“ braucht die Ansicht des Vorschlags; die gibt es noch nicht.
+            // Beim Vorschlag stehen Annehmen und Verwerfen direkt unter ihm (PE).
             return nil
         }
     }
@@ -437,6 +271,77 @@ struct PlanErstellenSeite: View {
         Task {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             Bewegung.mit(.wechsel) { kopiert = false }
+        }
+    }
+}
+
+/// PE: Eine Zeile im Vorschlag von Claude: vorne ein Zeichen der Änderung (＋ neu, ● geändert, − weg), dann Art und Text.
+/// Entfernte Stücke sind durchgestrichen; hängen Aufnahmen daran, steht ein Warnzeichen dabei.
+struct PlanVergleichZeilenAnsicht: View {
+    let zeile: PlanVergleichZeile
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Abstand.klein) {
+            if let kapitel = zeile.kapitel {
+                Text(kapitel)
+                    .font(Schrift.zeilenTitel.font)
+                    .foregroundStyle(Farbe.text.wert)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, Abstand.mittel)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: Abstand.mittel) {
+                Image(systemName: zeichen)
+                    .font(Schrift.nebentext.font)
+                    .foregroundStyle(farbe)
+                    .frame(minWidth: Mass.planNummerBreite)
+                Image(systemName: zeile.artSymbol)
+                    .font(Schrift.nebentext.font)
+                    .foregroundStyle(Farbe.nebentext.wert)
+                Text(zeile.zeile.isEmpty ? zeile.titel : zeile.zeile)
+                    .font(Schrift.text.font)
+                    .foregroundStyle(zeile.art == .entfernt ? Farbe.nebentext.wert : Farbe.text.wert)
+                    .strikethrough(zeile.art == .entfernt)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if zeile.hatAufnahmen {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(Schrift.nebentext.font)
+                        .foregroundStyle(Farbe.orange.wert)
+                }
+            }
+        }
+        .padding(.horizontal, Abstand.rand)
+        .padding(.vertical, Abstand.mittel)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(vorlesen + ": " + (zeile.zeile.isEmpty ? zeile.titel : zeile.zeile))
+    }
+
+    private var zeichen: String {
+        switch zeile.art {
+        case .gleich: return "circle"
+        case .neu: return "plus.circle.fill"
+        case .geaendert: return "circle.fill"
+        case .entfernt: return "minus.circle.fill"
+        }
+    }
+
+    private var farbe: Color {
+        switch zeile.art {
+        case .gleich: return Farbe.trennlinie.wert
+        case .neu: return Farbe.akzent.wert
+        case .geaendert: return Farbe.orange.wert
+        case .entfernt: return Farbe.rot.wert
+        }
+    }
+
+    private var vorlesen: String {
+        switch zeile.art {
+        case .gleich: return "Gleich"
+        case .neu: return "Neu"
+        case .geaendert: return "Geändert"
+        case .entfernt: return "Weg"
         }
     }
 }

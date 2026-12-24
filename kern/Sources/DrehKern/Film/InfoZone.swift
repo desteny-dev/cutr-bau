@@ -242,36 +242,39 @@ public struct InfoZone: Hashable, Sendable {
         return (kreise, von > 0, bis < abschnitte.count - 1)
     }
 
-    /// Was an diesem Bereich anders ist als am kleinsten Bereich davor (Regel 6): Ort, Kamera, Art, je der wirksame Wert (`PlanErbe`).
-    /// Am ersten Bereich des Videos alles, was einen Wert hat. Ein unbekannter Ort oder keiner wird nicht genannt.
+    /// Was an diesem Bereich anders ist als im Kapitel darüber (Auftrag FP: „nur, was sich gegenüber dem Kapitel ändert“): Ort und
+    /// Kamera, je der wirksame Wert (`PlanErbe`), wenn er nicht der des Kapitels ist. Hat das Kapitel selbst keinen Wert, gilt der
+    /// am Anfang des Kapitels (sein erster kleinster Bereich). Die Art steht schon als eigenes Feld da. Ein unbekannter Ort oder
+    /// keiner wird nicht genannt.
     public static func neu(plan: Plan, bereichId: Kennung, orte: [Ort]) -> [InfoNeu] {
-        let bereiche = Erkennung.bereiche(plan: plan).map { $0.teilId }
-        guard let stelle = bereiche.firstIndex(of: bereichId) else { return [] }
-        let jetzt = werte(plan: plan, bereichId: bereichId)
-        let vorher = stelle > 0 ? werte(plan: plan, bereichId: bereiche[stelle - 1]) : nil
+        guard let stelle = erbe(plan: plan, bereichId: bereichId), let kapitel = stelle.kapitel else { return [] }
+        let imKapitel = ErbeStelle(kapitel: kapitel)
+        let anfang = kapitel.teile.first.map { szene in
+            ErbeStelle(kapitel: kapitel, szene: szene, abschnitt: PlanGliederung.gueltigeAbschnitte(von: szene).first)
+        }
         var liste: [InfoNeu] = []
-        if let ortId = jetzt.ort, ortId != vorher?.ort, let ort = orte.first(where: { $0.id == ortId }) {
+        let ortId = PlanErbe.ort(in: plan, stelle: stelle).ortId
+        let ortKapitel = PlanErbe.ort(in: plan, stelle: imKapitel).ortId ?? anfang.flatMap { PlanErbe.ort(in: plan, stelle: $0).ortId }
+        if let ortId, ortId != ortKapitel, let ort = orte.first(where: { $0.id == ortId }) {
             liste.append(InfoNeu(art: .ort, text: eineZeile(ort.name)))
         }
-        if let kamera = jetzt.kamera, kamera != vorher?.kamera, let text = PlanSeite.kameraText(kamera) {
+        let kamera = PlanErbe.kamera(in: plan, stelle: stelle).wert
+        let kameraKapitel = PlanErbe.kamera(in: plan, stelle: imKapitel).wert ?? anfang.flatMap { PlanErbe.kamera(in: plan, stelle: $0).wert }
+        if let kamera, kamera != kameraKapitel, let text = PlanSeite.kameraText(kamera) {
             liste.append(InfoNeu(art: .kamera, text: text))
-        }
-        if let art = jetzt.art, art != vorher?.art {
-            liste.append(InfoNeu(art: .art, text: PlanSeite.artWort(art)))
         }
         return liste
     }
 
-    /// Ort, Kamera und Art, die an einem kleinsten Bereich wirken.
-    static func werte(plan: Plan, bereichId: Kennung) -> (ort: Kennung?, kamera: KameraBuchstabe?, art: TeilArt?) {
+    /// Die Stelle eines kleinsten Bereichs (Szene oder Abschnitt) für `PlanErbe`; nil, wenn der Plan ihn nicht kennt.
+    static func erbe(plan: Plan, bereichId: Kennung) -> ErbeStelle? {
         for kapitel in plan.abschnitte {
             for szene in kapitel.teile {
                 let abschnitt = szene.abschnitte?.first { $0.id == bereichId }
                 guard szene.id == bereichId || abschnitt != nil else { continue }
-                let erbe = ErbeStelle(kapitel: kapitel, szene: szene, abschnitt: abschnitt)
-                return (PlanErbe.ort(in: plan, stelle: erbe).ortId, PlanErbe.kamera(in: plan, stelle: erbe).wert, szene.art)
+                return ErbeStelle(kapitel: kapitel, szene: szene, abschnitt: abschnitt)
             }
         }
-        return (nil, nil, nil)
+        return nil
     }
 }

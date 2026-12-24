@@ -143,18 +143,10 @@ public struct AufnahmeZonen: Hashable, Sendable {
         guard mitTimeline else {
             return Self.geklemmt(video: video + um, timeline: Self.ohneTimeline, gesamt: summe, mitTimeline: false)
         }
-        // Die zwei Grenzen von oben: unter dem Video und unter der Timeline.
-        var oben = video
-        var unten = video + timeline
-        switch griff {
-        case .videoTimeline:
-            oben = min(max(oben + um, Self.mindestVideo), summe - Self.mindestText - Self.mindestTimeline)
-            unten = max(unten, oben + Self.mindestTimeline)
-        case .timelineText:
-            unten = min(max(unten + um, Self.mindestVideo + Self.mindestTimeline), summe - Self.mindestText)
-            oben = min(oben, unten - Self.mindestTimeline)
-        }
-        return Self.geklemmt(video: oben, timeline: unten - oben, gesamt: summe, mitTimeline: true)
+        // Die Regel steht in `ZonenSchub` (Auftrag FP: dieselbe für die Film-Seite).
+        let neu = ZonenSchub.gezogen(hoehen: [video, timeline, text], mindest: [Self.mindestVideo, Self.mindestTimeline, Self.mindestText],
+                                     griff: griff == .videoTimeline ? 0 : 1, um: um)
+        return Self.geklemmt(video: neu[0], timeline: neu[1], gesamt: summe, mitTimeline: true)
     }
 
     /// Klemmt Video und Timeline so, dass alle drei mindestens ihre Mindestgröße haben (soweit die Höhe reicht); der Text ist

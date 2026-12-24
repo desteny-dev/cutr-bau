@@ -10,7 +10,8 @@ import DrehKern
 /// Die Seite rechnet nichts: Treffer, Orte, Ordner, Ebenen, Reihenfolge und Texte kommen aus dem Kern (`Archiv`, `ArchivDarstellung`).
 struct VideosSeite: View {
     @Environment(AppZustand.self) private var zustand
-    @State private var art: ArchivArt
+    /// Die gewählte Art; gezeigt wird `art` (fehlt die gewählte, weil sie leer ist, stehen die Videos da).
+    @State private var gewaehlteArt: ArchivArt
     @State private var suche: String
     /// Liste oder Kacheln: eine Einstellung für alle Arten (D10).
     @State private var darstellung: ArchivDarstellung
@@ -27,13 +28,18 @@ struct VideosSeite: View {
     ///   - anfang: Art, Suchtext, Ort, Ordner und Darstellung, mit denen die Seite startet (für die Bilder); normal Videos, ganz oben.
     ///   - oeffne: geht tiefer (Seite von rechts).
     init(anfang: ArchivStart = ArchivStart(), oeffne: @escaping (Ziel) -> Void) {
-        _art = State(initialValue: anfang.art)
+        _gewaehlteArt = State(initialValue: anfang.art)
         _suche = State(initialValue: anfang.suche)
         _darstellung = State(initialValue: anfang.darstellung)
         _ort = State(initialValue: anfang.ort)
         _ortOffen = State(initialValue: anfang.ortOffen)
         self.anfang = anfang
         self.oeffne = oeffne
+    }
+
+    /// Die gezeigte Art (Kern: Auftrag PE, leere Clips und Sounds fallen weg).
+    private var art: ArchivArt {
+        Archiv.gezeigteArt(gewaehlteArt, sichtbar: zustand.archivArten)
     }
 
     var body: some View {
@@ -112,7 +118,10 @@ struct VideosSeite: View {
                 Suchleiste(platzhalter: art.suchHinweis, text: $suche)
                 darstellungKnopf
             }
-            artWahl
+            // Auftrag PE: Gibt es nur Videos, fehlt die Wahl (leere Clips und Sounds wären eine Sackgasse).
+            if Archiv.zeigtArtWahl(zustand.archivArten) {
+                artWahl
+            }
         }
         .padding(.horizontal, Abstand.seite)
         .padding(.top, Abstand.box)
@@ -130,13 +139,13 @@ struct VideosSeite: View {
         }
     }
 
-    /// Videos · Clips · Sounds.
+    /// Videos · Clips · Sounds (nur die, in denen etwas liegt).
     private var artWahl: some View {
         GlasSchalter(
-            plaetze: ArchivArt.allCases.map { art in
+            plaetze: zustand.archivArten.map { art in
                 SchalterPlatz(art.titel, wert: art, symbol: nil, kennung: Bedienkennung.bibliothek(art.rawValue))
             },
-            gewaehlt: $art)
+            gewaehlt: $gewaehlteArt)
     }
 }
 
@@ -178,8 +187,11 @@ struct ArchivInhalt: View {
         let gewaehlterOrt = Archiv.gueltigerOrt(ort, art: art, eintraege: alle)
         VStack(alignment: .leading, spacing: Abstand.normal) {
             if alle.isEmpty {
-                Eingang("Neues Video", kennung: Bedienkennung.neuesVideoImKanal) {
-                    zustand.zeigeAnlegen(.video(formatId: nil))
+                // Auftrag PE: „Neues Video“ gehört nur zu den Videos (leere Clips und Sounds zeigt die Seite gar nicht).
+                if art == .videos {
+                    Eingang("Neues Video", kennung: Bedienkennung.neuesVideoImKanal) {
+                        zustand.zeigeAnlegen(.video(formatId: nil))
+                    }
                 }
             } else if Archiv.sucht(suche) {
                 trefferAnsicht(alle, ort: gewaehlterOrt)
@@ -192,6 +204,10 @@ struct ArchivInhalt: View {
         .animation(Bewegung.wechsel.animation, value: Archiv.sucht(suche))
         // Ein neuer Ort startet ganz oben: der Ordner von vorher hat dort vielleicht nichts.
         .onChange(of: ort) { pfad = [] }
+        // Auftrag PE: Die Leiste muss wissen, ob Ordner offen sind; ein erneuter Tipp auf den Archiv-Tab schließt sie.
+        .onAppear { zustand.archivOrdnerTiefe = pfad.count }
+        .onChange(of: pfad) { zustand.archivOrdnerTiefe = pfad.count }
+        .onChange(of: zustand.archivZurWurzel) { Bewegung.mit(.wechsel) { pfad = [] } }
     }
 
     // MARK: - Kopf

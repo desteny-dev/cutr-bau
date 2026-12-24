@@ -55,6 +55,8 @@ public enum TeilFeld: Codable, Hashable, Sendable {
     case marker([Marker])
     case imDrehZeigen(DrehAnzeige)
     case festeDauerMs(Int?)
+    /// Auftrag PE: der Ort eines Stücks (nil = es gilt der Ort darüber).
+    case ortId(Kennung?)
 }
 
 /// Was ein Schritt ändert. `nach: nil` heißt „ganz an den Anfang“.
@@ -299,6 +301,7 @@ extension Schritt {
             case .marker(let w): teil.marker = w
             case .imDrehZeigen(let w): teil.imDrehZeigen = w
             case .festeDauerMs(let w): teil.festeDauerMs = w
+            case .ortId(let w): teil.ortId = w
             }
             p.abschnitte[a].teile[t] = teil
             return .neu(.plan(p))

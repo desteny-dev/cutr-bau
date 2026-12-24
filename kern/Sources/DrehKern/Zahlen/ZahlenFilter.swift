@@ -107,6 +107,14 @@ extension UebersichtZahlen {
     public var auswahlOptionen: [ZahlenAuswahl] {
         ZahlenAuswahl.optionen(verbunden: plattformen)
     }
+
+    /// Auftrag PE: Ob es überhaupt eine Zahl gibt, die der Verlauf zeigen kann. Ohne sie fehlt der Knopf „Verlauf“ auf Start
+    /// (sonst öffnete er eine Seite voller „–“).
+    public var hatVerlauf: Bool {
+        !follower.isEmpty || !tage.isEmpty
+            || plattformTage.contains { !$0.tage.isEmpty }
+            || followerTage.contains { !$0.tage.isEmpty }
+    }
 }
 
 extension UebersichtZahlen {

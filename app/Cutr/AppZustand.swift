@@ -23,6 +23,8 @@ struct AppDaten: Sendable {
     var auftraege: [AuftragStand] = []
     /// Auftrag E06: Die Schnitt-Dokumente (Haupt-Kamera, Ton-Gerät, Korrekturen); aus ihnen und den Drehs rechnet der Kern den Film.
     var schnitte: [SchnittDokument] = []
+    /// Auftrag PE: die Orte (aus dem Abgleich); der Plan-Editor bietet sie je Stück an.
+    var orte: [Ort] = []
 
     static let leer = AppDaten(nutzer: nil, kanaele: [], formate: [], videos: [], plaene: [])
 
@@ -50,7 +52,8 @@ struct AppDaten: Sendable {
             case .plan(let plan): daten.plaene.append(plan)
             case .dreh(let dreh): daten.drehs.append(DrehMitEreignissen(dreh: dreh, ereignisse: []))
             case .schnitt(let schnitt): daten.schnitte.append(schnitt)
-            case .postblatt, .ort: break
+            case .ort(let ort): daten.orte.append(ort)
+            case .postblatt: break
             }
         }
         if let drehs { daten.drehs = drehs }
@@ -127,6 +130,11 @@ final class AppZustand {
     private(set) var rhythmusTaktWahl: Zeitraum?
     /// Welches Blatt zum Anlegen offen ist (Kanal, Format, Video); nil = keins. Die Blätter hängen am Gerüst.
     var anlegeBlatt: AnlegeBlatt?
+    /// Auftrag PE: Wie viele Ordner im Archiv offen sind. Die Ordner liegen in der Seite, nicht im Navigations-Stapel; ohne diese
+    /// Zahl wüsste die Leiste nicht, dass ein Tipp auf den Archiv-Tab zurück zur Grundansicht führen soll.
+    var archivOrdnerTiefe = 0
+    /// Auftrag PE: Steigt bei jedem Tipp auf den Archiv-Tab, der zurück zur Grundansicht führt; das Archiv schließt dann seine Ordner.
+    var archivZurWurzel = 0
     /// Auftrag E09: Der Hinweis „… liegt jetzt im Papierkorb“ mit „Rückgängig“ (5 s) und was „Rückgängig“ tut. Er hängt am Gerüst,
     /// weil die Seite des Videos danach schon zu ist.
     var papierkorbHinweis: RueckgaengigEintrag?

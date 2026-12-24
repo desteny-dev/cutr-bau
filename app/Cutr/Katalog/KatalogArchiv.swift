@@ -1,13 +1,13 @@
 import SwiftUI
 import DrehKern
 
-/// Katalog-Einträge Archiv (Auftrag D9, D10): Suche oben, Umschalter Liste · Kacheln, Ordner. Clips und Sounds sind leer (E09, Seiten dazu: `videos_clips`, `videos_sounds`).
+/// Katalog-Einträge Archiv (Auftrag D9, D10): Suche oben, Umschalter Liste · Kacheln, Ordner. Clips und Sounds sind leer (E09) und stehen darum nicht zur Wahl (PE; Seiten dazu: `videos_clips`, `videos_sounds`).
 /// Der erste Eintrag einer Seite zeigt sie so, wie man sie normal sieht.
 enum KatalogArchiv {
     @MainActor
     static var eintraege: [KatalogEintrag] {
         [
-            eintrag("archiv_suche", seite: "Archiv", zustand: "Suchleiste ganz oben über Videos · Clips · Sounds, darunter die Ordner der Formate", modus: .dunkel) {
+            eintrag("archiv_suche", seite: "Archiv", zustand: "Suchleiste ganz oben, darunter die Ordner der Formate (ohne Clips und Sounds keine Wahl der Art)", modus: .dunkel) {
                 Geruest(ort: .videos, videos: ArchivStart())
             },
             eintrag("archiv_suche_videos", seite: "Archiv", zustand: "Videos: Suche nach Titel, Treffer aus allen Formaten als flache Liste", modus: .dunkel) {

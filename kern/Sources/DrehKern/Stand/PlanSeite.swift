@@ -195,8 +195,8 @@ public struct PlanErstellen: Hashable, Sendable {
     /// Ein zweiter Weg, wenn der Hauptknopf zum Verbinden führt: den Auftrag trotzdem anlegen (er wartet, bis Claude verbunden ist).
     /// nil in allen anderen Ständen. Nichts wird gesperrt.
     public var trotzdemKnopf: String?
-    /// „Von Hand planen“ steht immer da (nichts wird gesperrt).
-    public var vonHandKnopf: String { "Von Hand planen" }
+    /// „Selbst schreiben“ führt zur Plan-Seite, die man von Hand bearbeitet (PE: nichts wird gesperrt, Claude ist kein Muss).
+    public var vonHandKnopf: String { "Selbst schreiben" }
     /// Die Sprech-Art kann man wählen, solange nicht geplant wird.
     public var modusWaehlbar: Bool
     /// G2 (A11): Das Feld „Worum geht's?“ steht auf der Seite (überall, wo man einen neuen Auftrag anlegen kann).

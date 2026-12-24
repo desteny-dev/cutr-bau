@@ -1,15 +1,20 @@
 import SwiftUI
 import DrehKern
 
-// Auftrag E04: der Dreh eines Videos auf der Aufnahme-Seite, mit einem iPhone. Hier wird nur verdrahtet: Die Dreh-Steuerung
-// (`DrehSteuerung`) bekommt Kamera und Zuhörer über den Aufnahme-Dienst (`AufnahmeAusruestung`, E03), die Knöpfe der Seite
-// gehen über `DrehSeite.befehl` an sie, und was die Seite zeigt, kommt aus `DrehSeite` (Kern). Jedes Ereignis geht sofort über
-// den Abgleich in die Ereignis-Datei des Drehs; nach einem Absturz oder Neustart findet `DrehSeite.offenerDreh` den Dreh wieder.
+// Auftrag E04: der Dreh eines Videos, mit einem iPhone. Hier wird nur verdrahtet: Die Dreh-Steuerung (`DrehSteuerung`) bekommt
+// Kamera und Zuhörer über den Aufnahme-Dienst (`AufnahmeAusruestung`, E03), die Knöpfe gehen über `FilmLeiste.befehl` und
+// `DrehSeite.befehl` an sie. Jedes Ereignis geht sofort über den Abgleich in die Ereignis-Datei des Drehs; nach einem Absturz oder
+// Neustart findet `DrehSeite.offenerDreh` den Dreh wieder.
 //
 // Auftrag E07: Ist dieses iPhone Regie und sind Kameras gekoppelt (`GeraeteDienst.drehBeginnen`), läuft der Dreh über die
 // `KopplungsSteuerung` (Start, Pause, Ende gehen an alle Kameras; ihre Clips kommen als Einträge an). `steuerung` ist dann deren
 // innere Dreh-Steuerung (Text, Merken, Ereignisse). Der Takt tickt den ganzen Dreh über, damit die Kameras auch in der Pause
 // ankommen; „Dreh beenden“ wartet, bis alle Kameras `ende` quittiert haben, dann gehört die Leitung wieder der Seite „Geräte“.
+//
+// Auftrag FP: Der Lauf bedient die Film-Seite (`FilmLaufSeite`). Was gewählt ist, hält die `FilmSitzung` (Kern): Die Aufnahme dreht
+// genau die Spanne (`DrehSteuerung.spanneSetzen`), nach dem Stopp rückt sie weiter, „Nochmal“ nimmt das zuletzt Gedrehte neu auf.
+// Abspielen zeigt den Take am Zeiger (`FilmSeite.spielTake`) im `FilmSpieler`. Schriftgröße, Kamera, Höhen und Bildhilfen merkt
+// sich der Lauf über Neustarts (`FilmMerker`). Ohne Plan wird losgefilmt (Auftrag OP): jede Aufnahme ein Stück.
 
 /// Was der Dreh-Lauf von der App braucht (der Zustand der App bleibt so außerhalb).
 struct DrehUmgebung {
@@ -35,12 +40,13 @@ final class DrehLauf {
     private let abgleich: AbgleichDienst
     private let einstellungen: SteuerungsEinstellungen
     @ObservationIgnored private let umgebung: DrehUmgebung
+    @ObservationIgnored private let speicher: UserDefaults
     /// Die Seite geht zu (Gerüst).
     @ObservationIgnored var schliessen: () -> Void = {}
 
     // Für die Seite
     private(set) var ausruestung: AufnahmeAusruestung?
-    private(set) var kameraSeite: KameraSeite = .vorn
+    private(set) var kameraSeite: KameraSeite
     /// Auftrag KE: das Kamera-Blatt der Kamera dieser Seite (wird in `kameraAufbauen` verbunden).
     let kameraBlatt = KameraBlattStand()
     /// Der Stand der Steuerung; nil = noch kein Dreh auf dieser Seite.
@@ -48,27 +54,45 @@ final class DrehLauf {
     private(set) var dreh: Dreh?
     /// Die Ereignisse des laufenden Drehs (neuer als die gespeicherten Drehs der App).
     private(set) var ereignisse: [Ereignis] = []
-    /// Die Seite kann gezeigt werden (Kamera vorbereitet, ein offener Dreh wiedergefunden).
+    /// Ein offener Dreh ist wiedergefunden (oder es gab keinen): Aufnahme geht.
     private(set) var bereit = false
-    private(set) var fehler: String?
     /// Ein Befehl läuft gerade: Die Knöpfe warten.
     private(set) var beschaeftigt = false
     /// Ablesen oder Frei: gilt im ganzen Dreh (Ereignis am Anfang) und steht am Video (`dreh_text`).
     private(set) var textModus: DrehTextModus
-    /// Schriftgröße in drei Stufen: 0, 1, 2 (`ProbeSeite.schriftGroessen`).
-    var schriftStufe = 1
     private(set) var geraetZustand: GeraetZustand?
-    /// DA12: „Takes von selbst erkennen“ (Standard: an beim Ablesen, aus bei Frei, bis der Nutzer es selbst schaltet).
-    private(set) var erkennung: ErkennungsSchalter
-    /// DA12: der Ablauf, die laufende Erkennung und der Bereich unter dem Zeiger des dynamischen Drehs (aus der Steuerung) und die
-    /// Dreh-Zeit; daraus baut der Kern die freie Timeline.
-    private var dynamischerAblauf: DrehAblauf?
-    private var laufenderStand: LaufenderStand?
+    /// Der Bereich unter dem Zeiger der Erkennung und die Dreh-Zeit (aus der Steuerung, während der Aufnahme).
     private var zeigerBereich: Kennung?
     private var drehZeitMs = 0
+    /// Die Dreh-Zeit, als die laufende Aufnahme begann (für die Zeit in der Info-Zone).
+    private var aufnahmeBeginnMs = 0
 
     /// Auftrag E07: die Punkte [A][B][C] aus der Kopplung (die Regie zuerst); nil = dieses iPhone dreht allein.
     private(set) var kameraGeraete: [AufnahmeGeraet]?
+
+    // Auftrag FP: die Film-Seite
+    /// Was gewählt ist (Spanne, Zeiger, Ansehen, zuletzt Gedrehtes).
+    private(set) var sitzung: FilmSitzung
+    /// Was sich die Seite über Neustarts merkt.
+    private(set) var merker: FilmMerker
+    /// Was nicht ging: ein kurzer Satz und der Knopf, der es behebt.
+    private(set) var problem: FilmProblem?
+    private(set) var kameraLage: FilmKameraLage = .startet
+    /// Ein Befehl dauert länger als 0,3 s (die Seite zeigt ein Zeichen).
+    private(set) var wartet = false
+    /// Ohne Plan: die Stichworte vom Stift (nur in diesem Dreh).
+    private(set) var freiStichworte: [String] = []
+    /// Im Dreh mit Kameras: das Bild dieser Kamera ist gewählt.
+    private(set) var bildKamera: KameraBuchstabe?
+    /// Der Spieler für den Film am Zeiger.
+    let spieler: FilmSpieler
+    @ObservationIgnored private var spielTask: Task<Void, Never>?
+    /// Der Take, der im Spieler liegt.
+    @ObservationIgnored private var geladenerTake: Take?
+    /// Was die nächste Aufnahme dreht (aus der Sitzung, beim Tipp auf Aufnahme).
+    @ObservationIgnored private var filmStart: SpannenStart?
+    @ObservationIgnored private var arbeitNummer = 0
+    @ObservationIgnored private var schliesst = false
 
     @ObservationIgnored private var steuerung: DrehSteuerung?
     @ObservationIgnored private var taktTask: Task<Void, Never>?
@@ -88,7 +112,7 @@ final class DrehLauf {
 
     init(videoId: Kennung, plan: Plan, tempo: Int?, format: Format?, abgleich: AbgleichDienst,
          einstellungen: SteuerungsEinstellungen, textModus: DrehTextModus, umgebung: DrehUmgebung,
-         geraete: GeraeteDienst? = nil, losfilmen: Bool = false) {
+         geraete: GeraeteDienst? = nil, losfilmen: Bool = false, speicher: UserDefaults = .standard) {
         self.geraete = geraete
         self.losfilmen = losfilmen
         self.videoId = videoId
@@ -98,12 +122,20 @@ final class DrehLauf {
         self.abgleich = abgleich
         self.einstellungen = einstellungen
         self.textModus = textModus
-        self.erkennung = ErkennungsSchalter(textModus: textModus)
         self.umgebung = umgebung
+        self.speicher = speicher
+        let gemerkt = FilmMerker.lesen(speicher.data(forKey: FilmMerker.speicherSchluessel))
+        merker = gemerkt
+        kameraSeite = gemerkt.kameraSeite
+        spieler = FilmSpieler()
+        let filmPlan: Plan? = losfilmen ? nil : plan
+        let eigene = umgebung.drehs().filter { $0.dreh.videoId == videoId }
+        sitzung = FilmSitzung(plan: filmPlan, tempo: tempo,
+                              stand: FilmSeite.takeStand(plan: filmPlan, tempo: tempo, drehs: eigene))
     }
 
     /// Der Dreh-Lauf zu einem Video; nil im Beispiel-Modus (kein Abgleich, also kein Aufnahme-Dienst).
-    /// G2 (A9): Ohne Plan wird nach dem Ersatz-Plan gedreht (Kern: `OhnePlanDrehen`), die Seite zeigt dann den Titel statt Text.
+    /// G2 (A9): Ohne Plan wird nach dem Ersatz-Plan gedreht (Kern: `OhnePlanDrehen`).
     /// Auftrag OP: Ohne Plan, mit einem gewachsenen Plan (`Losfilmen.filmtLos`) oder mit `dazu` („Stück dazufilmen“) wird losgefilmt: Jede Aufnahme wird ein Stück (`Losfilmen`).
     static func machen(videoId: Kennung, zustand: AppZustand, dazu: Bool = false) -> DrehLauf? {
         guard let anmeldung = zustand.anmeldung, let abgleich = anmeldung.takt?.dienst,
@@ -118,69 +150,80 @@ final class DrehLauf {
             video: { zustand.daten.videos.first { $0.id == videoId } },
             ausfuehren: { schritt in await anmeldung.ausfuehren(schritt) },
             jetzt: { zustand.jetzt })
-        let lauf = DrehLauf(
+        return DrehLauf(
             videoId: videoId, plan: plan, tempo: kanal?.tempoWoerterProMinute, format: format, abgleich: abgleich,
             einstellungen: DrehSeite.einstellungen(
                 video: video, kanaele: daten.kanaele, formate: daten.formate, videos: daten.videos),
             textModus: zustand.planModus(videoId: videoId), umgebung: umgebung, geraete: zustand.geraete,
             losfilmen: dazu || Losfilmen.filmtLos(plan: gespeichert))
-        if OhnePlanDrehen.istOhnePlan(gespeichert: gespeichert) {
-            lauf.freiZeile = OhnePlanDrehen.zeile(videoTitel: video.titel)
-        }
-        return lauf
     }
-
-    /// G2 (A9): Gesetzt, wenn das Video keinen Plan hat: die Zeile (Titel des Videos oder „frei“), die statt des Texts steht.
-    private(set) var freiZeile: String?
 
     // MARK: Werte für die Seite (aus dem Kern)
 
     /// Die Phase der Steuerung; nil = noch kein Dreh.
     var phase: SteuerungsPhase? { steuerung == nil ? nil : stand?.phase }
 
-    /// Die Takes je Teil: gespeicherte Drehs und der laufende mit seinen neuesten Ereignissen.
-    var takes: [Kennung: [AufnahmeTakeEingabe]] {
+    /// Mit Plan: Info-Zone, Text, Timeline. Beim Losfilmen: das große Bild und die Reihe der Stücke.
+    var mitPlan: Bool { !losfilmen }
+
+    /// Der Plan, wie ihn die Film-Seite sieht; nil beim Losfilmen.
+    private var filmPlan: Plan? { losfilmen ? nil : plan }
+
+    /// Die Drehs dieses Videos, der laufende mit seinen neuesten Ereignissen.
+    private var eigeneDrehs: [DrehMitEreignissen] {
         var laufend: DrehMitEreignissen?
         if let dreh { laufend = DrehMitEreignissen(dreh: dreh, ereignisse: ereignisse) }
-        return DrehSeite.takes(DrehSeite.mitLaufendem(umgebung.drehs(), laufend: laufend), laufend: stand)
+        return DrehSeite.mitLaufendem(umgebung.drehs(), laufend: laufend).filter { $0.dreh.videoId == videoId }
     }
 
-    /// Was die Seite zeigt (dieselbe Eingabe zeichnen die Bilder im Katalog).
-    var eingabe: DrehSeitenEingabe {
-        var neu = DrehSeitenEingabe(
-            stand: phase == nil ? nil : stand, plan: plan, tempo: tempo, takes: takes, startAuswahl: startAuswahl,
-            textModus: textModus, schriftStufe: schriftStufe, kameraSeite: kameraSeite, geraetZustand: geraetZustand,
-            meldung: meldung, beschaeftigt: beschaeftigt, kameraBereit: ausruestung != nil, geraete: kameraGeraete,
-            timeline: freieTimeline, erkennungAn: erkennung.an, erkennungSichtbar: erkennungSichtbar, freiZeile: freiZeile)
-        neu.bildHilfen = ausruestung?.vorschau.bildHilfen
-        // Auftrag KE: Das Blatt erst, wenn die Kamera ihre Fähigkeiten kennt; bis dahin bleibt das Menü wie bisher.
-        neu.kameraBlatt = kameraBlatt.ansicht == nil ? nil : kameraBlatt
-        return neu
+    /// Wie weit jeder Bereich gedreht ist.
+    private var takeStand: FilmTakeStand { FilmSeite.takeStand(plan: filmPlan, tempo: tempo, drehs: eigeneDrehs) }
+
+    var schriftStufe: Int { merker.schriftStufe }
+
+    /// Was die Seite zeigt (dieselbe Eingabe zeichnen die Bilder im Katalog); nil, wenn es das Video nicht mehr gibt.
+    var eingabe: FilmSeitenEingabe? {
+        guard let video = umgebung.video() else { return nil }
+        let drehs = eigeneDrehs
+        let laeuft = FilmLeiste.laeuft(phase)
+        let geraete = geraeteFuerSeite
+        var live: FilmLive?
+        if laeuft {
+            live = FilmLive(bereichId: zeigerBereich, satz: stand?.satz, gelaufenMs: max(0, drehZeitMs - aufnahmeBeginnMs))
+        }
+        return FilmSeitenEingabe(
+            plan: filmPlan, video: video, tempo: tempo,
+            stand: FilmSeite.takeStand(plan: filmPlan, tempo: tempo, drehs: drehs), sitzung: sitzung, phase: phase,
+            live: live, kamera: bereit || kameraLage == .fehlt ? kameraLage : .startet, problem: problem, geraete: geraete,
+            bildKamera: bildKamera, filmDa: Set(geraete.map { $0.buchstabe }), spielt: spieler.laeuft, textModus: textModus,
+            freiStuecke: losfilmen ? FilmSeite.losStuecke(plan: plan, takes: TakeAbleitung.takes(drehs)) : [],
+            freiStichworte: freiStichworte)
     }
+
+    /// Die Kameras für die Seite: im Dreh mit Kameras die Punkte der Kopplung, sonst dieses iPhone (für seine Warnungen).
+    private var geraeteFuerSeite: [AufnahmeGeraet] {
+        if let kameraGeraete { return kameraGeraete }
+        return [AufnahmeGeraet(buchstabe: .a, name: "Dieses iPhone", istRegie: true,
+                               stand: FilmLeiste.laeuft(phase) ? .nimmtAuf : .bereit, zustand: geraetZustand, bildGewaehlt: true)]
+    }
+
+    /// Die Zeilen im Blatt „Takes“: die Takes am Zeiger.
+    var takeZeilen: [FilmTakeZeile] {
+        FilmSeite.takesAmZeiger(sitzung, takes: TakeAbleitung.takes(eigeneDrehs)).map { take in
+            FilmTakeZeile(id: Self.zeilenId(take), titel: FilmSeite.takeTitel(take), dauer: FilmSeite.takeDauer(take),
+                          gut: take.urteil == .gut)
+        }
+    }
+
+    private static func zeilenId(_ take: Take) -> String {
+        take.drehId.description + "-" + String(take.clip) + "-" + String(take.vonMs)
+    }
+
+    /// Vorn/hinten geht vor jeder Aufnahme (nicht während einer läuft).
+    var kameraWechselMoeglich: Bool { DrehSeite.kameraWechselMoeglich(phase: phase) }
 
     /// DA12: Die Erkennung gibt es im Dreh mit einem iPhone; mit gekoppelten Kameras dreht die Seite wie bisher.
     private var mitKameras: Bool { kopplung != nil || (geraete?.drehMitKameras() ?? false) }
-
-    var erkennungSichtbar: Bool { DrehSeite.erkennungMoeglich(mitKameras: mitKameras) }
-
-    /// DA12: Die freie Timeline mit dem laufenden Dreh an seiner Stelle (Kern); nil im Dreh mit Kameras.
-    private var freieTimeline: DrehTimelineStand? {
-        guard erkennungSichtbar else { return nil }
-        return DrehSeite.timelineStand(
-            plan: plan, tempo: tempo, drehs: umgebung.drehs(), laufend: dynamischerAblauf, stand: laufenderStand,
-            zeigerBereich: zeigerBereich, jetztMs: drehZeitMs, aufnahmeLaeuft: phase == .aufnahme)
-    }
-
-    /// Die Auswahl an der Pille beim Öffnen: die des wiedergefundenen Drehs, sonst alles.
-    var startAuswahl: AufnahmeAuswahl {
-        guard let dreh else { return .alles }
-        return DrehSeite.auswahl(dreh: dreh, plan: plan, ereignisse: ereignisse)
-    }
-
-    var kameraWechselMoeglich: Bool { DrehSeite.kameraWechselMoeglich(phase: phase) }
-
-    /// Der Satz über den Knöpfen vor dem Start (Fehler oder Hinweis der Steuerung).
-    var meldung: String? { DrehKern.DrehSeite.meldung(fehler: fehler, stand: stand) }
 
     // MARK: Öffnen
 
@@ -201,24 +244,25 @@ final class DrehLauf {
                     let wieder = try await DrehSeite.steuerungWiederaufnehmen(
                         dienst: ausruestung.dienst, dreh: offen, plan: plan, drehs: drehs, einstellungen: einstellungen)
                     steuerung = wieder
-                    if offen.art == .dynamisch { await wieder.erkennungSchalten(erkennung.an && !losfilmen) }
+                    if offen.art == .dynamisch { await wieder.erkennungSchalten(!losfilmen) }
                 }
                 dreh = offen
                 await auffrischen()
-                if let stand {
-                    textModus = stand.textModus
-                    erkennung.textModusGewechselt(textModus)
-                    await erkennungAnSteuerung()
-                }
+                if let stand { textModus = stand.textModus }
+                // Nachtrag 3: Die App wurde beim Drehen beendet; was aufgenommen war, ist behalten, und das wird gesagt.
+                problem = FilmProblem.wiederaufgenommen
+                Protokoll.schreib("Dreh", "Offener Dreh wiederaufgenommen")
             } catch {
-                fehler = ProbeAblauf.text(error)
+                problem = FilmProblem.aus(error)
             }
         }
         geraetZustand = Self.messen(nimmtAuf: false)
         bereit = true
+        vorgemerkteStarten()
     }
 
     private func kameraAufbauen() async {
+        kameraLage = .startet
         do {
             let neu = try AufnahmeAusruestung.standard(abgleich: abgleich, format: format, seite: kameraSeite)
             ausruestung = neu
@@ -234,41 +278,150 @@ final class DrehLauf {
             })
             try await neu.bereitmachen()
             kameraBlatt.kameraBereit()
-            fehler = nil
+            kameraLage = .bereit
+            problem = nil
             // G1 (A3): Erlaubnis, Sprachpaket und Erkenner jetzt vorbereiten, nicht erst beim Tipp auf Start.
             let zuhoerer = neu.zuhoerer
             let sprache = einstellungen.sprache
             Task.detached { await zuhoerer.vorbereiten(sprache: sprache) }
         } catch {
-            fehler = ProbeAblauf.text(error)
+            kameraLage = .fehlt
+            sitzung.vormerkungAufheben()
+            problem = FilmProblem.aus(error) ?? FilmProblem.kameraKommtNicht
+            Protokoll.schreib("Kamera", "Kamera startet nicht: " + FilmProblem.satz(error))
         }
     }
 
-    // MARK: Knöpfe
+    /// „Nochmal versuchen“ nach einem Kamera-Fehler: die Kamera neu aufbauen.
+    private func kameraNeu() async {
+        if let alt = ausruestung { await alt.schliessen() }
+        ausruestung = nil
+        await kameraAufbauen()
+        vorgemerkteStarten()
+    }
 
-    /// Ein Tipp auf einen Knopf der Seite; `wahl` ist, was gedreht wird (Pille, nach dem Durchlauf die schlechten Teile).
-    func knopf(_ knopf: AufnahmeKnopf, wahl: AufnahmeAuswahl) {
+    /// Wurde Aufnahme getippt, während die Kamera noch startete, beginnt sie jetzt.
+    private func vorgemerkteStarten() {
+        guard sitzung.vorgemerkt, bereit, kameraLage == .bereit else { return }
+        filmKnopf(.aufnahme)
+    }
+
+    // MARK: Knöpfe der Film-Seite
+
+    /// Was die nächste Aufnahme dreht: nichts Neues (`keine`), die gewählte Spanne ab dem Zeiger (`neu`), das zuletzt Gedrehte
+    /// (`nochmal`).
+    private enum SpannenWahl {
+        case keine
+        case neu
+        case nochmal
+    }
+
+    /// Der große Knopf: Aufnahme oder Stopp; startet die Kamera noch, wird die Aufnahme vorgemerkt.
+    func mitte(_ mitte: FilmMitte) {
+        switch FilmSeite.mitteTippen(mitte) {
+        case .befehl(let knopf): filmKnopf(knopf)
+        case .vormerken: sitzung.vormerken()
+        case .vormerkungAufheben: sitzung.vormerkungAufheben()
+        }
+    }
+
+    /// Ein Knopf der Leiste (Kern: `FilmLeiste.befehl`).
+    func filmKnopf(_ knopf: FilmKnopf) {
+        switch FilmLeiste.befehl(knopf, phase: phase) {
+        case .steuerung:
+            if knopf == .aufnahme, kameraLage == .fehlt {
+                problem = problem ?? FilmProblem.kameraKommtNicht
+                return
+            }
+            if knopf == .aufnahme, !bereit || kameraLage != .bereit {
+                sitzung.vormerken()
+                return
+            }
+            guard let aufnahme = Self.aufnahmeKnopf(knopf) else { return }
+            wiedergabeBeenden()
+            self.knopf(aufnahme, spanne: knopf == .aufnahme ? .neu : .keine)
+        case .nachlaufBeenden:
+            arbeit { lauf in
+                guard let steuerung = lauf.steuerung else { return }
+                do {
+                    if let kopplung = lauf.kopplung { _ = try await kopplung.fertig() } else { _ = try await steuerung.fertig() }
+                } catch {
+                    lauf.problem = FilmProblem.aus(error)
+                }
+                await lauf.auffrischen()
+            }
+        case .nochmalLetzte:
+            wiedergabeBeenden()
+            // Beim Losfilmen filmt „Nochmal“ dasselbe Stück noch einmal (Kern: `Losfilmen.befehl`).
+            if losfilmen { self.knopf(.nochmal, spanne: .neu) } else { self.knopf(.start, spanne: .nochmal) }
+        case .abspielen:
+            abspielen()
+        case .anhalten:
+            anhalten()
+        case .werkzeug, .keiner:
+            break
+        }
+    }
+
+    private static func aufnahmeKnopf(_ knopf: FilmKnopf) -> AufnahmeKnopf? {
+        switch knopf {
+        case .aufnahme: return .start
+        case .stopp: return .stopp
+        case .nochmal: return .nochmal
+        case .weiter: return .weiter
+        default: return nil
+        }
+    }
+
+    /// Ein Befehl an die Steuerung; die Spanne der Sitzung gilt sofort (der Zeiger springt), die Steuerung bekommt sie vor dem Start.
+    private func knopf(_ knopf: AufnahmeKnopf, spanne: SpannenWahl) {
+        guard !beschaeftigt else { return }
+        switch spanne {
+        case .keine:
+            break
+        case .neu:
+            filmStart = sitzung.aufnahmeBeginnt(stand: takeStand)
+        case .nochmal:
+            guard let start = sitzung.nochmal(stand: takeStand) else { return }
+            filmStart = start
+        }
+        arbeit { lauf in await lauf.knopfAusfuehren(knopf, mitSpanne: spanne != .keine) }
+    }
+
+    /// Eine Arbeit, auf die die Knöpfe warten; dauert sie länger als 0,3 s, zeigt die Seite ein Zeichen.
+    private func arbeit(_ tun: @escaping @MainActor (DrehLauf) async -> Void) {
         guard !beschaeftigt else { return }
         beschaeftigt = true
+        arbeitNummer &+= 1
+        let nummer = arbeitNummer
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard let self, self.beschaeftigt, self.arbeitNummer == nummer else { return }
+            self.wartet = true
+        }
         Task {
-            await knopfAusfuehren(knopf, wahl: wahl)
+            await tun(self)
             beschaeftigt = false
+            wartet = false
         }
     }
 
-    private func knopfAusfuehren(_ knopf: AufnahmeKnopf, wahl: AufnahmeAuswahl) async {
+    private func knopfAusfuehren(_ knopf: AufnahmeKnopf, mitSpanne: Bool) async {
         // Auftrag OP: Beim Losfilmen legt Start vorher ein neues Stück an; „Nochmal“ in der Pause filmt dasselbe noch einmal.
         let los = losfilmen && !mitKameras ? Losfilmen.befehl(knopf: knopf, phase: phase) : nil
         let befehl = los?.befehl ?? DrehSeite.befehl(knopf: knopf, phase: phase)
         if let los, befehl == .starten || befehl == .neuerDreh {
             guard await stueckVorbereiten(neu: los.neuesStueck) else {
-                fehler = DrehSeite.nichtGespeichert
+                problem = FilmProblem.nichtGespeichert
                 return
             }
+        } else if mitSpanne, befehl == .starten, let steuerung, dreh?.art == .dynamisch {
+            // Auftrag FP: Die Aufnahme dreht genau die Spanne der Sitzung.
+            await steuerung.spanneSetzen(filmStart)
         }
         switch befehl {
         case .neuerDreh:
-            await neuerDreh(los == nil ? wahl : .alles)
+            await neuerDreh()
         case .schliessen:
             await aufraeumen()
             schliessen()
@@ -283,28 +436,28 @@ final class DrehLauf {
                 } else {
                     try await DrehSeite.ausfuehren(befehl, an: steuerung)
                 }
-                fehler = nil
+                problem = nil
             } catch {
-                fehler = ProbeAblauf.text(error)
+                problem = FilmProblem.aus(error)
             }
         }
         await auffrischen()
     }
 
-    /// Ein neuer Dreh mit der Auswahl: Der bisherige wird beendet, der neue gespeichert, seine Steuerung gebaut und gestartet.
-    private func neuerDreh(_ wahl: AufnahmeAuswahl) async {
+    /// Ein neuer Dreh: Der bisherige wird beendet, der neue gespeichert, seine Steuerung gebaut und gestartet.
+    private func neuerDreh() async {
         guard let ausruestung else { return }
         await bisherigenBeenden()
         let drehs = umgebung.drehs()
-        // DA12: Mit einem iPhone ist der Dreh dynamisch (Takes entstehen aus Tipps und, wenn an, aus der Erkennung).
+        // DA12: Mit einem iPhone ist der Dreh dynamisch (Takes entstehen aus Tipps und aus der Erkennung).
         guard let neu = DrehSeite.drehAnlegen(
-            videoId: videoId, plan: plan, auswahl: wahl, bisherige: drehs.map(\.dreh), start: umgebung.jetzt(),
+            videoId: videoId, plan: plan, auswahl: .alles, bisherige: drehs.map { $0.dreh }, start: umgebung.jetzt(),
             dynamisch: DrehSeite.erkennungMoeglich(mitKameras: mitKameras)) else {
-            fehler = DrehSeite.nichtsZuDrehen
+            problem = FilmProblem.nichtsZuDrehen
             return
         }
         guard await umgebung.ausfuehren(Schritt(.drehSpeichern(neu))) == .vorgemerkt else {
-            fehler = DrehSeite.nichtGespeichert
+            problem = FilmProblem.nichtGespeichert
             return
         }
         do {
@@ -318,17 +471,17 @@ final class DrehLauf {
             steuerung = neueSteuerung
             dreh = neu
             ereignisse = []
-            fehler = nil
+            problem = nil
             if neu.art == .dynamisch, losfilmen {
                 await stueckAnSteuerung(neueSteuerung)
             } else if neu.art == .dynamisch {
-                let start = DrehSeite.start(auswahl: wahl, plan: plan)
-                await neueSteuerung.startSetzen(bereichId: start.bereichId, abHier: start.abHier)
-                await neueSteuerung.erkennungSchalten(erkennung.an)
+                // Auftrag FP: genau die Spanne der Sitzung; Takes erkennen ist immer an, wo es geht (Nachtrag 1).
+                await neueSteuerung.spanneSetzen(filmStart)
+                await neueSteuerung.erkennungSchalten(true)
             }
             _ = try await neueSteuerung.teilStarten()
         } catch {
-            fehler = ProbeAblauf.text(error)
+            problem = FilmProblem.aus(error)
         }
     }
 
@@ -356,7 +509,7 @@ final class DrehLauf {
         steuerung = await k.steuerung()
         dreh = neu
         ereignisse = []
-        fehler = nil
+        problem = nil
         var gewartet = 0
         while true {
             let ansicht = await k.ansicht()
@@ -428,8 +581,6 @@ final class DrehLauf {
         }
         steuerung = nil
         stand = nil
-        dynamischerAblauf = nil
-        laufenderStand = nil
         zeigerBereich = nil
         drehZeitMs = 0
     }
@@ -442,29 +593,157 @@ final class DrehLauf {
         _ = await umgebung.ausfuehren(Schritt(.drehSpeichern(fertig)))
     }
 
-    /// „Merken“ während des Takes: ein Marker an dieser Stelle.
-    func merken() {
-        guard let steuerung else { return }
-        let kopplung = kopplung
-        Task {
-            do {
-                if let kopplung { _ = try await kopplung.merken() } else { _ = try await steuerung.merken() }
-            } catch { fehler = ProbeAblauf.text(error) }
-            await auffrischen()
+    // MARK: Timeline und Ansehen (Auftrag FP)
+
+    /// Mit Plan: Bereich wählen (weitere Tipps lassen ihn wachsen). Ohne Plan: das Stück ansehen; das nächste kommt dahinter.
+    func antippen(_ id: Kennung) {
+        wiedergabeBeenden()
+        if losfilmen {
+            sitzung.stueckAntippen(id)
+            stueckWaehlen(id)
+            takeSpielen(FilmSeite.stueckTake(id, takes: TakeAbleitung.takes(eigeneDrehs)))
+        } else {
+            sitzung.antippen(id)
         }
     }
 
-    // MARK: Optionen
+    func strichZiehen(_ strich: SpannenStrich, zuMs ms: Int) {
+        wiedergabeBeenden()
+        sitzung.strichZiehen(strich, zuMs: ms)
+    }
+
+    /// Der Zeiger wird gezogen: Das heißt ansehen; das Bild zeigt den Take dort.
+    func zeigerZiehen(zuMs ms: Int) {
+        sitzung.zeigerZiehen(zuMs: ms)
+        if spieler.laeuft { spieler.anhalten() }
+        let take = FilmSeite.spielTake(sitzung, takes: TakeAbleitung.takes(eigeneDrehs))
+        if take != geladenerTake { takeSpielen(take, abspielen: false) }
+    }
+
+    /// Ohne Plan: „Neu“ – zurück zur Kamera, das nächste Stück kommt ans Ende.
+    func neuesStueck() {
+        wiedergabeBeenden()
+        stueckWaehlen(nil)
+        sitzung.zurKamera()
+    }
+
+    /// Ein Take im Blatt „Takes“: ansehen.
+    func takeAnsehen(_ zeile: String) {
+        guard let take = FilmSeite.takesAmZeiger(sitzung, takes: TakeAbleitung.takes(eigeneDrehs))
+            .first(where: { Self.zeilenId($0) == zeile }) else { return }
+        wiedergabeBeenden()
+        sitzung.abspielen(filmAmZeiger: true)
+        takeSpielen(take)
+    }
+
+    func modusWechseln(_ modus: FilmModus) {
+        guard !FilmLeiste.laeuft(phase) else { return }
+        wiedergabeBeenden()
+        sitzung.modusWechseln(modus)
+    }
+
+    func infoUmschalten() { sitzung.infoUmschalten() }
+
+    /// Abspielen: mit Plan der Take am Zeiger (liegt dort keiner, das zuletzt Gedrehte), ohne Plan das Stück.
+    private func abspielen() {
+        wiedergabeBeenden()
+        let takes = TakeAbleitung.takes(eigeneDrehs)
+        if losfilmen {
+            guard let stueck = sitzung.stueck ?? gewaehltesStueck ?? plan.alleTeile.last?.id else { return }
+            sitzung.stueckAntippen(stueck)
+            takeSpielen(FilmSeite.stueckTake(stueck, takes: takes))
+            return
+        }
+        let amZeiger = sitzung.bereichAmZeiger.map { takeStand.hatTake($0) } ?? false
+        sitzung.abspielen(filmAmZeiger: amZeiger)
+        takeSpielen(FilmSeite.spielTake(sitzung, takes: takes))
+    }
+
+    /// Anhalten: Das Bild bleibt stehen, dort beginnt die nächste Aufnahme.
+    private func anhalten() {
+        spielTask?.cancel()
+        spielTask = nil
+        spieler.anhalten()
+        sitzung.abspielenEndet(beiMs: sitzung.zeigerMs)
+    }
+
+    /// Ein Tipp, der etwas anderes will: Der Film hält an (das Bild folgt dann der Sitzung).
+    private func wiedergabeBeenden() {
+        spielTask?.cancel()
+        spielTask = nil
+        if spieler.laeuft { spieler.anhalten() }
+    }
+
+    /// Legt den Take in den Spieler (die Dateien werden abseits des Haupt-Fadens gelesen) und spielt ihn ab.
+    private func takeSpielen(_ take: Take?, abspielen: Bool = true) {
+        spielTask?.cancel()
+        // Nach ✕ nichts mehr laden (der Schnitt meldet seine Stelle noch beim Verlassen).
+        guard !schliesst, let take, let drehMit = eigeneDrehs.first(where: { $0.dreh.id == take.drehId }) else {
+            spielTask = nil
+            return
+        }
+        let ordner = AufnahmeAusruestung.ordner()
+        let spieler = spieler
+        spielTask = Task { [weak self] in
+            let quelle = await Task.detached(priority: .userInitiated) {
+                FilmQuelle.take(take, dreh: drehMit, ordner: ordner)
+            }.value
+            guard let self, !Task.isCancelled else { return }
+            guard let quelle else {
+                self.problem = FilmProblem.filmNichtDa
+                self.sitzung.zurKamera()
+                return
+            }
+            if self.geladenerTake != take {
+                await spieler.laden(quelle)
+                self.geladenerTake = take
+            }
+            guard abspielen, !Task.isCancelled else { return }
+            spieler.abspielen()
+            await self.wiedergabeBeobachten()
+        }
+    }
+
+    /// Wartet, bis der Take zu Ende gelaufen ist (läuft er nach 3 s nicht an, gilt er als zu Ende), dann wie am Ende der Spanne.
+    private func wiedergabeBeobachten() async {
+        var lief = false
+        var gewartet = 0
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            gewartet += 100
+            if spieler.laeuft {
+                lief = true
+                continue
+            }
+            if lief || gewartet >= 3000 { break }
+        }
+        guard !Task.isCancelled else { return }
+        sitzung.abspielenEndet(beiMs: sitzung.spielBisMs ?? sitzung.zeigerMs)
+    }
+
+    // MARK: Schnitt (Auftrag FP mit SN)
+
+    /// Beim Umschalten in den Schnitt: die Stelle im Film zum Zeiger; nil = am Anfang.
+    func filmStelle(_ film: Film) -> Int? {
+        guard !losfilmen else { return nil }
+        return FilmBruecke.filmMs(planMs: sitzung.zeigerMs, plan: plan, tempo: tempo, film: film)
+    }
+
+    /// Zurück aus dem Schnitt: Der Zeiger steht an derselben Stelle im Plan.
+    func schnittVerlassen(_ film: Film, beiMs ms: Int) {
+        guard !losfilmen, let planMs = FilmBruecke.planMs(filmMs: ms, plan: plan, tempo: tempo, film: film) else { return }
+        zeigerZiehen(zuMs: planMs)
+    }
+
+    // MARK: Einstellungen der Seite
 
     /// Ablesen oder Frei: gilt im laufenden Dreh sofort (Ereignis) und bleibt am Video (`dreh_text`).
     func textModusSetzen(_ modus: DrehTextModus) {
         guard modus != textModus else { return }
         textModus = modus
-        erkennung.textModusGewechselt(modus)
         Task {
-            await erkennungAnSteuerung()
             if let steuerung, phase != .fertig {
-                do { _ = try await steuerung.textModusWechseln(modus) } catch { fehler = ProbeAblauf.text(error) }
+                do { _ = try await steuerung.textModusWechseln(modus) } catch { problem = FilmProblem.aus(error) }
                 await auffrischen()
             }
             if let video = umgebung.video(), let schritt = PlanErstellen.modusSchritt(video: video, modus: modus) {
@@ -473,52 +752,64 @@ final class DrehLauf {
         }
     }
 
-    /// DA12: „Takes von selbst erkennen“ an oder aus. Es gilt ab der nächsten Aufnahme (Kern: `DrehSteuerung.erkennungSchalten`).
-    func erkennungSetzen(_ an: Bool) {
-        guard erkennungSichtbar, an != erkennung.an else { return }
-        erkennung.setzen(an)
-        Task { await erkennungAnSteuerung() }
+    func schriftSetzen(_ stufe: Int) { merkerAendern { $0.schriftStufe = min(max(stufe, 0), 2) } }
+
+    func hoehenSetzen(_ zonen: FilmZonen) { merkerAendern { $0.zonen = zonen } }
+
+    func bildHilfenSetzen(_ hilfen: Set<AufnahmeBildHilfe>) {
+        merkerAendern { $0.bildHilfen = hilfen.sorted { $0.rawValue < $1.rawValue } }
     }
 
-    /// Gibt den Schalter an die Steuerung des dynamischen Drehs weiter.
-    private func erkennungAnSteuerung() async {
-        // Auftrag OP: Beim Losfilmen bleibt die Erkennung aus: Die Takes entstehen aus den Tipps, die Stücke haben keinen Text zum Ablesen.
-        guard let steuerung, dreh?.art == .dynamisch, !losfilmen else { return }
-        await steuerung.erkennungSchalten(erkennung.an)
+    func stichworteSetzen(_ zeilen: [String]) {
+        freiStichworte = zeilen.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
-    /// DA12: Ein Tipp auf eine Pille während der Aufnahme: Es geht dort weiter (die Steuerung setzt den Zeiger). Vor dem Start wählt
-    /// die Seite selbst die Szene, mit der es beginnt.
-    func pille(_ pille: GrossePille) {
-        guard let steuerung, dreh?.art == .dynamisch, phase == .aufnahme,
-              let id = DrehSeite.szeneId(pille: pille, plan: plan) else { return }
-        Task {
-            do { _ = try await steuerung.pille(id) } catch { fehler = ProbeAblauf.text(error) }
-            await auffrischen()
+    func kameraWaehlen(_ buchstabe: KameraBuchstabe) { bildKamera = buchstabe }
+
+    /// Der Knopf beim Problem: verstanden (weg), nochmal versuchen (die Kamera neu), Einstellungen (öffnet die Seite selbst; danach
+    /// kann man es nochmal versuchen).
+    func loesung(_ loesung: FilmLoesung) {
+        switch loesung {
+        case .verstanden:
+            problem = nil
+        case .nochmalVersuchen:
+            problem = nil
+            if kameraLage == .fehlt { Task { await kameraNeu() } }
+        case .einstellungen:
+            if let satz = problem?.satz { problem = FilmProblem(satz: satz, loesung: .nochmalVersuchen) }
         }
     }
 
-    /// Vordere oder hintere Kamera: nur vor dem Start eines Drehs (Kern: `DrehSeite.kameraWechselMoeglich`).
+    private func merkerAendern(_ aendern: (inout FilmMerker) -> Void) {
+        var neu = merker
+        aendern(&neu)
+        guard neu != merker else { return }
+        merker = neu
+        speicher.set(neu.daten, forKey: FilmMerker.speicherSchluessel)
+    }
+
+    /// Vordere oder hintere Kamera: vor jeder Aufnahme (Kern: `DrehSeite.kameraWechselMoeglich`).
     /// Nachtrag KE: Die Sitzung bleibt; die Kamera tauscht nur ihren Bild-Eingang (Ton, Zuhörer, Dreh-Dienst und Vorschau
     /// bleiben stehen). Der Wechsel sperrt nicht die Seite: Ein Start wartet in der Kamera, bis der Wechsel durch ist.
     func kameraWechseln(_ seite: KameraSeite) {
-        guard seite != kameraSeite, kameraWechselMoeglich, !beschaeftigt, !kameraWechselt else { return }
+        guard seite != kameraSeite, kameraWechselMoeglich, !kameraWechselt else { return }
         let vorher = kameraSeite
         kameraSeite = seite
         kameraWechselt = true
         Task {
             defer { kameraWechselt = false }
-            guard let ausruestung else {
+            guard let ausruestung, kameraLage != .fehlt else {
                 // Noch keine Kamera (sie ließ sich nicht vorbereiten): jetzt mit der neuen Seite aufbauen.
-                await kameraAufbauen()
+                await kameraNeu()
+                if kameraLage == .bereit { merkerAendern { $0.kameraSeite = seite } }
                 return
             }
             do {
                 kameraSeite = try await ausruestung.seiteWechseln(seite)
-                fehler = nil
+                merkerAendern { $0.kameraSeite = kameraSeite }
             } catch {
                 kameraSeite = vorher
-                fehler = ProbeAblauf.text(error)
+                problem = FilmProblem.aus(error)
             }
         }
     }
@@ -526,20 +817,46 @@ final class DrehLauf {
     /// Nachtrag KE: Ein Wechsel vorn/hinten läuft (nur der nächste Wechsel wartet darauf).
     @ObservationIgnored private var kameraWechselt = false
 
-    /// „Dreh beenden“: Take abgebrochen, Dreh fertig, Ende eingetragen, Kamera aus, Seite zu.
+    /// ✕: wirkt immer (Nachtrag 3). Läuft eine Aufnahme, wird sie gestoppt und behalten (die Seite hat vorher gefragt); dann Dreh
+    /// fertig, Ende eingetragen, Kamera aus, Seite zu. Ein Befehl, der gerade läuft, hält ✕ nicht auf.
     func beenden() {
-        guard !beschaeftigt else { return }
-        beschaeftigt = true
+        guard !schliesst else { return }
+        schliesst = true
+        wiedergabeBeenden()
         Task {
+            await aufnahmeBehalten()
             await aufraeumen()
-            beschaeftigt = false
             schliessen()
+        }
+    }
+
+    /// Stoppt eine laufende Aufnahme wie der Stopp-Knopf (Countdown: abbrechen), damit sie gespeichert ist.
+    private func aufnahmeBehalten() async {
+        guard let steuerung, FilmLeiste.laeuft(phase) else { return }
+        do {
+            switch FilmLeiste.befehl(.stopp, phase: phase) {
+            case .steuerung(let befehl):
+                if let kopplung {
+                    try await DrehSeite.ausfuehren(befehl, an: kopplung)
+                } else {
+                    try await DrehSeite.ausfuehren(befehl, an: steuerung)
+                }
+            case .nachlaufBeenden:
+                if let kopplung { _ = try await kopplung.fertig() } else { _ = try await steuerung.fertig() }
+            default:
+                break
+            }
+        } catch {
+            Protokoll.schreib("Dreh", "Stopp beim Schließen ging nicht: " + FilmProblem.satz(error))
         }
     }
 
     private func aufraeumen() async {
         taktTask?.cancel()
         taktTask = nil
+        spielTask?.cancel()
+        spielTask = nil
+        spieler.anhalten()
         await bisherigenBeenden()
         if let ausruestung { await ausruestung.schliessen() }
     }
@@ -564,16 +881,21 @@ final class DrehLauf {
             // DA12: Im dynamischen Dreh kennt die Steuerung keinen Teil; Nummer und Text liefert die Szene unter dem Zeiger.
             let ansicht = await steuerung.ansicht()
             zeigerBereich = await steuerung.bereichZeiger()
-            laufenderStand = await steuerung.laufenderStand()
-            dynamischerAblauf = await steuerung.ablaufStand()
             drehZeitMs = ansicht.zeitMs
             neu = DrehSeite.dynamischerStand(ansicht, zeigerBereich: zeigerBereich, plan: plan)
         } else {
-            neu = DrehSeitenStand(await steuerung.ansicht())
+            let ansicht = await steuerung.ansicht()
+            drehZeitMs = ansicht.zeitMs
+            neu = DrehSeitenStand(ansicht)
         }
         ereignisse = await steuerung.ereignisse()
         let vorher = stand?.phase
         stand = neu
+        if neu.phase == .aufnahme, vorher != .aufnahme, vorher != .nachlauf { aufnahmeBeginnMs = drehZeitMs }
+        // Auftrag FP: nach dem Stopp rückt die Spanne weiter (die Ereignisse sind schon die neuesten).
+        if vorher == .aufnahme || vorher == .nachlauf, !FilmLeiste.laeuft(neu.phase) {
+            sitzung.nachStopp(stand: takeStand)
+        }
         await offenesStueckPruefen(neu.phase)
         if vorher != neu.phase {
             geraetZustand = Self.messen(nimmtAuf: neu.phase == .aufnahme || neu.phase == .nachlauf)
@@ -637,7 +959,7 @@ final class DrehLauf {
         return true
     }
 
-    /// Die Steuerung dreht das Stück der nächsten Aufnahme, ohne Erkennung (sie gilt ab der nächsten Aufnahme).
+    /// Die Steuerung dreht das Stück der nächsten Aufnahme, ohne Erkennung (die Stücke haben keinen Text zum Ablesen).
     private func stueckAnSteuerung(_ steuerung: DrehSteuerung) async {
         guard let id = offenesStueck?.teil.id ?? gewaehltesStueck else { return }
         await steuerung.planErsetzen(plan)
@@ -654,7 +976,7 @@ final class DrehLauf {
             for schritt in offen.schritte {
                 let ausgang = await umgebung.ausfuehren(schritt)
                 guard ausgang == .vorgemerkt else {
-                    fehler = DrehSeite.nichtGespeichert
+                    problem = FilmProblem.nichtGespeichert
                     return
                 }
             }
@@ -717,24 +1039,20 @@ final class DrehLauf {
     }
 
     /// Eine Änderung an den Stücken; die Knöpfe warten so lange. Nicht, solange ein neues Stück auf seine erste Aufnahme wartet.
-    private func stueckArbeit(_ arbeit: @escaping @MainActor (DrehLauf) async -> Void) {
-        guard !beschaeftigt, offenesStueck == nil else { return }
-        beschaeftigt = true
-        Task {
-            await arbeit(self)
-            beschaeftigt = false
-        }
+    private func stueckArbeit(_ tun: @escaping @MainActor (DrehLauf) async -> Void) {
+        guard offenesStueck == nil else { return }
+        arbeit(tun)
     }
 
     /// Speichert den Schritt und gibt den neuen Plan an die Steuerung (während einer Aufnahme erst vor der nächsten).
     private func stueckSpeichern(_ neu: Plan, _ schritt: Schritt) async -> Bool {
         let ausgang = await umgebung.ausfuehren(schritt)
         guard ausgang == .vorgemerkt else {
-            fehler = DrehSeite.nichtGespeichert
+            problem = FilmProblem.nichtGespeichert
             return false
         }
         await planSetzen(neu)
-        fehler = nil
+        problem = nil
         return true
     }
 

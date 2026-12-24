@@ -215,7 +215,7 @@ case "${1:-}" in
         if [ "$BLOECKE" -lt 1 ]; then BLOECKE=1; fi
         if [ "$BLOCK" -ge "$BLOECKE" ]; then echo "Teil $TEIL: Block $BLOCK liegt hinter dem letzten Block ($BLOECKE), nichts zu zeichnen"; fi
       else
-        echo "WARNUNG: Block $BLOCK meldete keine Zeile „CUTR_BILDER block=$BLOCK“; die Zahl der Blöcke bleibt $BLOECKE"
+        echo "WARNUNG: Block $BLOCK meldete keine Zeile „CUTR_BILDER block=${BLOCK}“; die Zahl der Blöcke bleibt $BLOECKE"
         GESCHEITERT="$GESCHEITERT block_${BLOCK}-ohne-Meldung"
       fi
       LETZTER_BLOCK=$((SECONDS - BLOCK_START))
@@ -431,16 +431,16 @@ case "${1:-}" in
     GEFUNDEN=""
     for merkmal in "${MERKMALE[@]}"; do
       if grep -r -a -l -F -- "$merkmal" "$RELEASE" > /dev/null 2>&1; then
-        echo "FEHLER: „$merkmal“ steht im Release-Bau: $(grep -r -a -l -F -- "$merkmal" "$RELEASE" | head -n 3 | tr '\n' ' ')"
+        echo "FEHLER: „${merkmal}“ steht im Release-Bau: $(grep -r -a -l -F -- "$merkmal" "$RELEASE" | head -n 3 | tr '\n' ' ')"
         GEFUNDEN=ja
       else
-        echo "ok: „$merkmal“ fehlt im Release-Bau"
+        echo "ok: „${merkmal}“ fehlt im Release-Bau"
       fi
       if [ -d "$DEBUG_APP" ]; then
         if grep -r -a -l -F -- "$merkmal" "$DEBUG_APP" > /dev/null 2>&1; then
           echo "   Gegenprobe ok: steht im Debug-Bau"
         else
-          echo "WARNUNG: Gegenprobe: „$merkmal“ fehlt auch im Debug-Bau (Merkmal veraltet?)"
+          echo "WARNUNG: Gegenprobe: „${merkmal}“ fehlt auch im Debug-Bau (Merkmal veraltet?)"
         fi
       fi
     done

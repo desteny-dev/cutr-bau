@@ -48,6 +48,7 @@ struct KontoSeite: View {
                         })
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier(Bedienkennung.kontoFehlerbericht)
                 }
                 if let anmeldung {
                     Knopf("Server ändern", art: .neben) {

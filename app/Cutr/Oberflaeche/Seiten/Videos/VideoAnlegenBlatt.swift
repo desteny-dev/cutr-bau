@@ -9,14 +9,17 @@ struct VideoAnlegenBlatt: View {
     let formatId: Kennung?
     /// Auftrag E01: „Direkt drehen“ oder „Erst planen“; nil = nach dem Anlegen die Seite des Videos.
     let weg: NeuesVideoWeg?
+    /// Auftrag PE: der Tag, für den das Video angelegt wird („Video für diesen Tag“); nil = ohne Termin.
+    let termin: Kalendertag?
     @State private var titel = ""
     @State private var saetze: [String] = []
     @State private var laeuft = false
 
     /// `anfangSaetze`: Sätze, die schon beim Erscheinen dastehen (für den Katalog: der Zustand „Eingabe gilt nicht“).
-    init(formatId: Kennung?, weg: NeuesVideoWeg? = nil, anfangSaetze: [String] = []) {
+    init(formatId: Kennung?, weg: NeuesVideoWeg? = nil, termin: Kalendertag? = nil, anfangSaetze: [String] = []) {
         self.formatId = formatId
         self.weg = weg
+        self.termin = termin
         _saetze = State(initialValue: anfangSaetze)
     }
 
@@ -65,7 +68,7 @@ struct VideoAnlegenBlatt: View {
         guard !laeuft else { return }
         laeuft = true
         Task {
-            let ergebnis = await zustand.legeVideoAn(titel: titel, formatId: formatId, weg: weg)
+            let ergebnis = await zustand.legeVideoAn(titel: titel, formatId: formatId, weg: weg, termin: termin)
             laeuft = false
             switch ergebnis {
             case .angelegt: zustand.anlegeBlatt = nil

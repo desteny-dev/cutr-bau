@@ -111,6 +111,18 @@ struct KanalAnlegenSeite: View {
                         "W", text: bindung(index, \.kuerzel), art: .kuerzel, vorlesen: "Kürzel des Formats",
                         kennung: Bedienkennung.kanalFormatKuerzel(index), abschicken: { if !laeuft { anlegen() } })
                         .frame(width: Mass.kuerzelFeldBreite)
+                    // Auftrag PE: Eine Zeile zu viel lässt sich wieder entfernen (eine bleibt immer stehen).
+                    if formate.count > 1 {
+                        Taste(haptik: .leicht, aktion: { formatEntfernen(index) }) {
+                            Image(systemName: "xmark")
+                                .font(Schrift.nebentext.font)
+                                .foregroundStyle(Farbe.nebentext.wert)
+                                .frame(width: Mass.tippMin, height: Mass.tippMin)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Format entfernen")
+                        .accessibilityIdentifier(Bedienkennung.kanalFormatWeg(index))
+                    }
                 }
             }
             if formate.count < Mass.ersteFormateMax {
@@ -120,6 +132,11 @@ struct KanalAnlegenSeite: View {
                 .padding(Abstand.mittel)
             }
         }
+    }
+
+    private func formatEntfernen(_ index: Int) {
+        guard formate.count > 1, formate.indices.contains(index) else { return }
+        Bewegung.mit(.wechsel) { _ = formate.remove(at: index) }
     }
 
     private func bindung(_ index: Int, _ pfad: WritableKeyPath<FormatEingabe, String>) -> Binding<String> {

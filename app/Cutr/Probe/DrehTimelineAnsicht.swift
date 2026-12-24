@@ -11,7 +11,7 @@ import DrehKern
 
 /// Was die freie Timeline zum Zeichnen braucht.
 struct DrehTimelineDaten {
-    /// Die Timeline mit Zeiger und den Chips der Erkennung (Kern: `DrehSeite.timelineStand`).
+    /// Die Timeline mit Zeiger und den Chips der Erkennung (Kern: `ProbePlan.timeline`).
     var stand: DrehTimelineStand
     /// Es wird aufgenommen: Der Ausschnitt läuft mit.
     var aufnahmeLaeuft: Bool

@@ -17,4 +17,10 @@ extension AppZustand {
     func archivEintraege(_ art: ArchivArt) -> [ArchivEintrag] {
         art == .videos ? archivVideos : []
     }
+
+    /// Auftrag PE: Die Arten, die das Archiv zur Wahl stellt (Kern: Videos immer, Clips und Sounds nur mit Inhalt).
+    var archivArten: [ArchivArt] {
+        let mitInhalt = Set(ArchivArt.allCases.filter { $0 != .videos && !archivEintraege($0).isEmpty })
+        return Archiv.sichtbareArten(mitInhalt: mitInhalt)
+    }
 }

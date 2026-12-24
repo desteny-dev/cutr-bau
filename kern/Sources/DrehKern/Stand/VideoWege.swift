@@ -55,6 +55,39 @@ public enum DrehEinstieg {
     public static func tag(video: Video, heute: Kalendertag) -> Kalendertag {
         video.termin ?? heute
     }
+
+    /// Auftrag PE: Was fehlt, wenn „Drehen“ die Dreh-Seite nicht öffnen kann; nil = nichts fehlt. Statt still nichts zu tun, sagt
+    /// die App diesen Satz und bietet einen Knopf, der es behebt. Fehlt das Video, zählt das zuerst (dann hilft kein Konto).
+    /// - Parameters:
+    ///   - angemeldet: Ein Konto ist angemeldet und der Abgleich läuft (ohne ihn speichert der Dreh nichts).
+    ///   - videoDa: Das Video steht noch in den Daten.
+    public static func hindernis(angemeldet: Bool, videoDa: Bool) -> DrehHindernis? {
+        if !videoDa { return .videoFehlt }
+        if !angemeldet { return .ohneKonto }
+        return nil
+    }
+}
+
+/// Auftrag PE: Warum „Drehen“ nicht aufgeht, mit einem Satz und dem Knopf, der es behebt.
+public enum DrehHindernis: Hashable, Sendable {
+    /// Ohne Konto (oder solange die Verbindung zum Konto fehlt) speichert der Dreh nichts: Der Knopf führt zum Konto.
+    case ohneKonto
+    /// Das Video gibt es nicht mehr (gelöscht, auf einem anderen Gerät): Der Knopf führt zu den Videos.
+    case videoFehlt
+
+    public var satz: String {
+        switch self {
+        case .ohneKonto: return "Zum Drehen musst du angemeldet sein."
+        case .videoFehlt: return "Dieses Video gibt es nicht mehr."
+        }
+    }
+
+    public var knopf: String {
+        switch self {
+        case .ohneKonto: return "Zum Konto"
+        case .videoFehlt: return "Zu den Videos"
+        }
+    }
 }
 
 // MARK: - Sprech-Art am Video

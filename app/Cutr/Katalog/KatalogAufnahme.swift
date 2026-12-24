@@ -236,7 +236,7 @@ enum KatalogAufnahme {
 
     // MARK: - Beispiel-Plan (erfunden)
 
-    /// Ein kleiner Plan mit festen Kennungen, damit die Bilder jedes Mal gleich aussehen (auch für die Dreh-Seite, `KatalogE04`).
+    /// Ein kleiner Plan mit festen Kennungen, damit die Bilder jedes Mal gleich aussehen (auch für die Film-Seite, `KatalogFP`).
     enum Beispiel {
         static func kennung(_ nummer: Int) -> Kennung {
             let ende = (nummer < 10 ? "0" : "") + String(nummer)

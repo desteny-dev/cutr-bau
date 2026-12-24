@@ -2,7 +2,7 @@ import Foundation
 
 // Auftrag FS1 (Konzept 13, 3.2–3.5): die Leiste unten auf der Film-Seite und was das Bild zeigt. Die Leiste zeigt nur, was jetzt geht.
 // Stopp sitzt immer unten in der Mitte, genau an der Stelle des Aufnahme-Knopfs; ein eigenes „Pause“ gibt es nicht. Weiter ist ein
-// eigener Knopf und ersetzt Stopp nie. Nach Stopp zeigt die Leiste Abspielen und Aufnahme.
+// eigener Knopf und ersetzt Stopp nie. Nach Stopp zeigt die Leiste Abspielen, Aufnahme und Nochmal (Auftrag FP).
 // Stopp ist der Befehl `DrehBefehl.pause` (die Aufnahme endet, die Kamera stoppt; die nächste Aufnahme geht wieder, `DrehSeite.befehl`).
 
 /// Die Knöpfe der Leiste.
@@ -32,6 +32,8 @@ public enum FilmBefehl: Hashable, Sendable {
     case steuerung(DrehBefehl)
     /// Stopp im Nachlauf: die Aufnahme sofort beenden (`DrehSteuerung.fertig`).
     case nachlaufBeenden
+    /// Nochmal nach dem Stopp: das zuletzt Gedrehte neu aufnehmen (`FilmSitzung.nochmal`, dann Aufnahme).
+    case nochmalLetzte
     /// Den Film am Zeiger abspielen bzw. anhalten (macht die Seite).
     case abspielen
     case anhalten
@@ -66,7 +68,9 @@ public struct FilmLeiste: Hashable, Sendable {
     ///   - phase: der Zustand der Steuerung (nil = noch kein Dreh).
     ///   - filmAmZeiger: am Zeiger liegt ein Take.
     ///   - spielt: der Film läuft gerade ab.
-    public static func fuer(modus: FilmModus, phase: SteuerungsPhase?, filmAmZeiger: Bool, spielt: Bool) -> FilmLeiste {
+    ///   - nochmal: es gibt etwas eben Gedrehtes, das man neu aufnehmen kann (Auftrag FP: nach Stopp Abspielen · Aufnahme · Nochmal).
+    public static func fuer(modus: FilmModus, phase: SteuerungsPhase?, filmAmZeiger: Bool, spielt: Bool,
+                            nochmal: Bool = false) -> FilmLeiste {
         let abspielen: FilmKnopf = spielt ? .anhalten : .abspielen
         if modus == .schnitt {
             return FilmLeiste(links: abspielen, mitte: [.take, .uebergang, .bRoll, .tempo])
@@ -77,7 +81,7 @@ public struct FilmLeiste: Hashable, Sendable {
         case .aufnahme, .nachlauf:
             return FilmLeiste(links: .nochmal, mitte: [.stopp], rechts: .weiter)
         case .bereit, .pause, .fertig, .alleBestaetigen, nil:
-            return FilmLeiste(links: filmAmZeiger ? abspielen : nil, mitte: [.aufnahme])
+            return FilmLeiste(links: filmAmZeiger ? abspielen : nil, mitte: [.aufnahme], rechts: nochmal ? .nochmal : nil)
         }
     }
 
@@ -93,6 +97,7 @@ public struct FilmLeiste: Hashable, Sendable {
             if phase == .nachlauf { return .nachlaufBeenden }
             return .steuerung(DrehSeite.befehl(knopf: .stopp, phase: phase))
         case .nochmal:
+            if !laeuft(phase) { return .nochmalLetzte }
             return .steuerung(DrehSeite.befehl(knopf: .nochmal, phase: phase))
         case .weiter:
             return .steuerung(DrehSeite.befehl(knopf: .weiter, phase: phase))

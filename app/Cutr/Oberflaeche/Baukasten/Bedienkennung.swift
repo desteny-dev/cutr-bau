@@ -93,6 +93,8 @@ enum Bedienkennung {
     static func kanalFormatName(_ index: Int) -> String { "kanal_format_name_\(index)" }
     static func kanalFormatKuerzel(_ index: Int) -> String { "kanal_format_kuerzel_\(index)" }
     static let kanalFormatNeu = "kanal_format_neu"
+    /// Auftrag PE: eine Zeile bei „Erste Formate“ wieder entfernen.
+    static func kanalFormatWeg(_ index: Int) -> String { "kanal_format_weg_\(index)" }
     /// Der Eingang „Kanal anlegen“ auf den Seiten, wenn es noch keinen Kanal gibt (er öffnet das Blatt; der Hauptknopf im Blatt ist `kanalAnlegen`).
     static let kanalNeu = "kanal_neu"
     /// Das Blatt „Neues Format“: Name, Kürzel, Hauptknopf.
@@ -167,6 +169,8 @@ enum Bedienkennung {
     /// So bleibt jede Kennung an einer Stelle erklärt, und die Seiten stoßen sich nicht an dieser Datei.
     static func videoSeite(_ stelle: String) -> String { "video_seite_" + stelle }
     static func aufnahme(_ stelle: String) -> String { "aufnahme_" + stelle }
+    /// Auftrag FP: die Film-Seite (Dreh und Schnitt).
+    static func film(_ stelle: String) -> String { "film_" + stelle }
     static func drehTab(_ stelle: String) -> String { "dreh_tab_" + stelle }
     static func kanalTab(_ stelle: String) -> String { "kanal_tab_" + stelle }
     static func bibliothek(_ stelle: String) -> String { "bibliothek_" + stelle }
@@ -207,6 +211,8 @@ enum Bedienkennung {
     /// Der Eintrag „Claude verbinden“ und der Knopf „Server ändern“ auf der Konto-Seite.
     static let kontoClaude = "konto_claude"
     static let kontoServerAendern = "konto_server_aendern"
+    /// Auftrag PE: „Fehlerbericht teilen“ im Konto.
+    static let kontoFehlerbericht = "konto_fehlerbericht"
     /// Im Schritt Server: die vorgegebene Adresse einsetzen.
     static let anmeldenServerVorgabe = "anmelden_server_vorgabe"
     /// Die Seite „Claude verbinden“; die Stelle schreibt die Seite selbst („adresse“, „kopieren“, „liste“, „trennen_<id>“).

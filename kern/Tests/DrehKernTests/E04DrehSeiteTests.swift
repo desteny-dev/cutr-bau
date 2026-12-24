@@ -97,7 +97,8 @@ struct E04DrehSeiteTests {
         let a4 = await s.ansicht()
         #expect(a4.phase == .pause)
         #expect(a4.teilId == zweiter)
-        #expect(!DrehSeite.kameraWechselMoeglich(phase: a4.phase))
+        // Nachtrag 3 zu FP: Zwischen zwei Takes lässt sich die Kamera wechseln.
+        #expect(DrehSeite.kameraWechselMoeglich(phase: a4.phase))
         let ereignisseVorher = await s.ereignisse()
         let takesVorher = DrehSeite.takes(DrehSeite.mitLaufendem(
             gespeichert, laufend: DrehMitEreignissen(dreh: dreh, ereignisse: ereignisseVorher)))
@@ -185,8 +186,10 @@ struct E04DrehSeiteTests {
         #expect(befehle == [.neuerDreh, .neuerDreh, .schliessen])
         #expect(DrehSeite.befehl(knopf: .vonVorn, phase: .nachlauf) == .neuerDreh)
         #expect(DrehSeite.kameraWechselMoeglich(phase: .fertig))
-        #expect(!DrehSeite.kameraWechselMoeglich(phase: .pause))
+        #expect(DrehSeite.kameraWechselMoeglich(phase: .pause))
+        #expect(DrehSeite.kameraWechselMoeglich(phase: .bereit))
         #expect(!DrehSeite.kameraWechselMoeglich(phase: .aufnahme))
+        #expect(!DrehSeite.kameraWechselMoeglich(phase: .nachlauf))
         #expect(!DrehSeite.kameraWechselMoeglich(phase: .countdown))
         #expect(DrehSeite.kameraWechselMoeglich(phase: nil))
     }

@@ -12,13 +12,20 @@ enum AnlegeBlatt: Hashable, Identifiable, Sendable {
     case kanal
     case format
     /// Ein neues Video im Format (`nil` = Einzeln). `weg`: „Direkt drehen“ oder „Erst planen“ (Auftrag E01); nil = die Seite des Videos.
-    case video(formatId: Kennung?, weg: NeuesVideoWeg? = nil)
+    /// `termin`: der Tag, für den es angelegt wird (Auftrag PE: „Video für diesen Tag“ im Dreh-Tab); nil = ohne Termin.
+    case video(formatId: Kennung?, weg: NeuesVideoWeg? = nil, termin: Kalendertag? = nil)
     /// Auftrag E09: Kanal, Format oder Video ändern (Name, Sprache, Takt, Länge, Termin …).
     case kanalAendern(Kennung)
     case formatAendern(Kennung)
     case videoAendern(Kennung)
 
     var id: Self { self }
+
+    /// Auftrag PE: dasselbe Blatt mit diesem Termin (nur „Neues Video“ hat einen).
+    func mitTermin(_ termin: Kalendertag?) -> AnlegeBlatt {
+        guard case .video(let formatId, let weg, _) = self else { return self }
+        return .video(formatId: formatId, weg: weg, termin: termin)
+    }
 
     /// Der Titel des Blatts.
     var titel: String {
@@ -133,12 +140,15 @@ extension AppZustand {
 
     /// Legt ein Video im gewählten Kanal an (Titel; Folge-Nummer, Art und Ziel-Länge bestimmt der Kern: `NeuesVideo`).
     /// Bei Erfolg steht die Kennung in `angelegtesVideo`; das Gerüst öffnet die Seite, die `angelegtesVideoWeg` nennt
-    /// (ohne Wahl die Seite des Videos).
-    func legeVideoAn(titel: String, formatId: Kennung?, weg: NeuesVideoWeg? = nil) async -> AnlegeErgebnis {
+    /// (ohne Wahl die Seite des Videos). `termin`: der Tag, für den es angelegt wird (Auftrag PE); nil = ohne Termin.
+    func legeVideoAn(
+        titel: String, formatId: Kennung?, weg: NeuesVideoWeg? = nil, termin: Kalendertag? = nil
+    ) async -> AnlegeErgebnis {
         guard let kanalId = gewaehlteKanalId else { return .saetze([AnlegeSaetze.allgemein]) }
         let format = formate.first { $0.id == formatId }
         var video = NeuesVideo.anlegen(format: format, kanalId: kanalId, videos: daten.videos, jetzt: jetzt)
         video.titel = Self.getrimmt(titel)
+        if let termin { video.termin = termin }
         switch await fuehreAus(Schritt(.videoAnlegen(video))) {
         case .vorgemerkt:
             angelegtesVideoWeg = weg?.nachAnlegen ?? .videoSeite
@@ -261,7 +271,8 @@ extension AppZustand {
         case .schnitt(let schnitt):
             // SN: Eine Korrektur ändert das Schnitt-Dokument des Videos; es wird ersetzt, nicht noch einmal angehängt.
             Self.setze(schnitt, in: &neu.schnitte) { $0.videoId == schnitt.videoId && $0.geloeschtAm == nil }
-        case .postblatt, .ort: break
+        case .ort(let ort): Self.setze(ort, in: &neu.orte) { $0.id == ort.id }
+        case .postblatt: break
         }
         uebernehmen(neu)
         return .vorgemerkt

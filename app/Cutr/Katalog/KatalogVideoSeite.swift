@@ -33,11 +33,28 @@ enum KatalogVideoSeite {
             eintrag("video_seite_ohne_plan", seite: "Video-Seite", zustand: "geplant ohne Plan: Eingang „Plan erstellen“ statt der Plan-Karte", modus: .dunkel) {
                 Geruest(ort: .videos, pfad: [.video(geplantesVideo(quer: true))]).environment(ohnePlan(geplantesVideo(quer: true)))
             },
-            eintrag("plan_seite", seite: "Plan", zustand: "Kapitel → Szene → Abschnitt mit Text, Dauer, Kamera-Wunsch und Stand; oben Länge und Stand", modus: .dunkel) {
+            eintrag("plan_seite", seite: "Plan", zustand: "PE: großer Plan zum Anfassen: Kapitel als Kopfzeilen, jedes Stück eine Zeile mit Text, Angaben-Symbolen und Griff; gedreht ✓; unten die leere Zeile zum Weiterschreiben", modus: .dunkel) {
                 Geruest(ort: .videos, pfad: [.video(teilsGedrehtesVideo()), .plan(teilsGedrehtesVideo())])
             },
-            eintrag("plan_seite_hell", seite: "Plan", zustand: "Plan, hell", modus: .hell) {
+            eintrag("plan_seite_hell", seite: "Plan", zustand: "großer Plan, hell", modus: .hell) {
                 Geruest(ort: .videos, pfad: [.video(teilsGedrehtesVideo()), .plan(teilsGedrehtesVideo())])
+            },
+            eintrag("plan_seite_leer", seite: "Plan", zustand: "PE: noch kein Plan: nur die leere Zeile zum Schreiben, unten „Claude planen lassen“", modus: .dunkel) {
+                Geruest(ort: .videos, pfad: [.video(geplantesVideo(quer: true)), .plan(geplantesVideo(quer: true))])
+                    .environment(ohnePlan(geplantesVideo(quer: true)))
+            },
+            eintrag("plan_seite_drei_zeilen", seite: "Plan", zustand: "PE: drei geschriebene Zeilen sind ein vollständiger Plan: drei Stücke ohne Kapitel, darunter die leere Zeile", modus: .dunkel) {
+                Geruest(ort: .videos, pfad: [.video(geplantesVideo(quer: true)), .plan(geplantesVideo(quer: true))])
+                    .environment(dreiZeilen(geplantesVideo(quer: true)))
+            },
+            eintrag("plan_seite_stueck_offen", seite: "Plan", zustand: "PE: ein Stück aufgeklappt: Art, Kamera, Dauer, Ort und die Symbole zum Verschieben, Zusammenlegen, neuen Kapitel und Löschen", modus: .dunkel) {
+                NavigationStack {
+                    PlanSeiteAnsicht(videoId: teilsGedrehtesVideo(), offen: erstesStueck(teilsGedrehtesVideo()))
+                }
+            },
+            eintrag("plan_vorschlag", seite: "Plan erstellen", zustand: "PE: Vorschlag von Claude lesbar wie ein Plan: neu (+), geändert (•), weg (durchgestrichen); Annehmen und Verwerfen", modus: .dunkel) {
+                NavigationStack { PlanErstellenSeite(videoId: teilsGedrehtesVideo()) }
+                    .environment(mitVorschlag(teilsGedrehtesVideo()))
             },
             eintrag("plan_erstellen", seite: "Plan erstellen", zustand: "keine KI verbunden: was fehlt, Sprech-Art, „Claude verbinden“", modus: .dunkel) {
                 NavigationStack { PlanErstellenSeite(videoId: geplantesVideo(quer: true), stand: .keineKI) }
@@ -125,6 +142,45 @@ enum KatalogVideoSeite {
     private static func ohnePlan(_ videoId: Kennung) -> AppZustand {
         var daten = BeispielDaten.laden(bundle: .main)
         daten.plaene.removeAll { $0.videoId == videoId }
+        return AppZustand(daten: daten, festesJetzt: BeispielDaten.jetzt, mitBeispielZahlen: true)
+    }
+
+    /// PE: Das Video mit einem Plan aus drei geschriebenen Zeilen („Die Lampe“), geschrieben über dieselbe Regel wie in der App.
+    @MainActor
+    private static func dreiZeilen(_ videoId: Kennung) -> AppZustand {
+        var daten = BeispielDaten.laden(bundle: .main)
+        daten.plaene.removeAll { $0.videoId == videoId }
+        let text = "Heute baue ich eine Lampe aus einem alten Glas.\nZuerst bohre ich das Loch für das Kabel.\nZum Schluss leuchtet sie."
+        let schritte = PlanEditor.einfuegen(text, an: .ende, plan: nil, video: videoId).schritte
+        if let plan = PlanEditor.angewandt(schritte, auf: nil) {
+            daten.plaene.append(plan)
+        }
+        return AppZustand(daten: daten, festesJetzt: BeispielDaten.jetzt, mitBeispielZahlen: true)
+    }
+
+    /// PE: Das erste Stück im Plan dieses Videos (für das Bild mit aufgeklapptem Stück).
+    @MainActor
+    private static func erstesStueck(_ videoId: Kennung) -> Kennung? {
+        AppZustand.beispiel().planZumBearbeiten(videoId: videoId)?.alleTeile.first?.id
+    }
+
+    /// PE: Ein erledigter Auftrag von Claude mit einem Vorschlag, der ein Stück ändert, eins entfernt und eins anhängt.
+    @MainActor
+    private static func mitVorschlag(_ videoId: Kennung) -> AppZustand {
+        var daten = BeispielDaten.laden(bundle: .main)
+        daten.auftraege.removeAll { $0.auftrag.videoId == videoId }
+        if var vorschlag = daten.plaene.first(where: { $0.videoId == videoId && $0.geloeschtAm == nil }),
+           let kapitel = vorschlag.abschnitte.indices.first(where: { vorschlag.abschnitte[$0].teile.count > 1 }) {
+            vorschlag.abschnitte[kapitel].teile[0].text = ["Erst zeige ich das fertige Stück, dann wie es entsteht."]
+            vorschlag.abschnitte[kapitel].teile.remove(at: 1)
+            vorschlag.abschnitte[vorschlag.abschnitte.count - 1].teile.append(
+                Teil(titel: "Schluss", art: .sprechen, text: ["Schreib mir, was ich als Nächstes bauen soll."]))
+            var auftrag = PlanErstellen.auftrag(
+                videoId: videoId, modus: .frei, thema: "Wie eine Glocke gegossen wird", jetzt: BeispielDaten.jetzt)
+            auftrag.status = .erledigt
+            auftrag.vorschlag = vorschlag
+            daten.auftraege.append(AuftragStand(version: 1, auftrag: auftrag))
+        }
         return AppZustand(daten: daten, festesJetzt: BeispielDaten.jetzt, mitBeispielZahlen: true)
     }
 

@@ -555,6 +555,7 @@ final class AnmeldeZustand {
             if claudeVerbindungen == nil {
                 claudeFehler = ClaudeVerbinden.fehlerSatz(Self.netzFehler(error))
             }
+            abmeldenBeiAblauf(error)
         }
     }
 
@@ -588,6 +589,7 @@ final class AnmeldeZustand {
             claudeVerbindungen?.removeAll { $0.id == id }
         } catch {
             trennenFehler = ClaudeVerbinden.fehlerSatz(Self.netzFehler(error))
+            abmeldenBeiAblauf(error)
         }
         trennenVorgemerkt.remove(id)
     }
@@ -610,6 +612,7 @@ final class AnmeldeZustand {
             takt?.vordergrund()
         } catch {
             planFehler[videoId] = PlanFehler(Self.netzFehler(error))
+            abmeldenBeiAblauf(error)
         }
     }
 
@@ -622,11 +625,48 @@ final class AnmeldeZustand {
             await datenUebernehmen()
         } catch {
             planFehler[videoId] = PlanFehler(Self.netzFehler(error))
+            abmeldenBeiAblauf(error)
+        }
+    }
+
+    /// Auftrag PE: Claudes Vorschlag annehmen. Er ersetzt die Kapitel des Plans als ein Schritt (gespeichert, auch ohne Netz) und geht
+    /// danach im Hintergrund zum Server; danach ist der Plan normal bearbeitbar.
+    func vorschlagAnnehmen(videoId: Kennung, auftragId: Kennung) async {
+        guard let dienst else { return }
+        planFehler[videoId] = nil
+        do {
+            let vormerkung = try await dienst.vorschlagUebernehmen(auftragId)
+            await datenUebernehmen()
+            if case .angewendet(_)? = vormerkung { sendeImHintergrund() }
+        } catch {
+            planFehler[videoId] = PlanFehler(Self.netzFehler(error))
+            abmeldenBeiAblauf(error)
+        }
+    }
+
+    /// Auftrag PE: Claudes Vorschlag verwerfen (braucht Netz); der Plan bleibt, wie er ist.
+    func vorschlagVerwerfen(videoId: Kennung, auftragId: Kennung) async {
+        guard let dienst else { return }
+        planFehler[videoId] = nil
+        do {
+            _ = try await dienst.vorschlagVerwerfen(auftragId)
+            await datenUebernehmen()
+        } catch {
+            planFehler[videoId] = PlanFehler(Self.netzFehler(error))
+            abmeldenBeiAblauf(error)
         }
     }
 
     private static func netzFehler(_ fehler: any Error) -> NetzFehler {
         (fehler as? NetzFehler) ?? NetzFehler.keinNetz("unbekannt")
+    }
+
+    /// Auftrag PE: Sagt der Server bei einer Anfrage außerhalb des Abgleichs (Planen, Claude) 401, ist die Sitzung abgelaufen und das
+    /// Token schon vergessen. Statt mit Daten weiterzulaufen, die nichts mehr senden, zeigt die App sofort die Anmeldung mit dem Satz
+    /// „Du bist abgemeldet. Melde dich neu an.“ (wie nach einem 401 im Abgleich).
+    private func abmeldenBeiAblauf(_ fehler: any Error) {
+        guard phase == .app, case .abgemeldet? = fehler as? NetzFehler else { return }
+        vomServerAbgemeldet()
     }
 
     /// Alles, was zu Claude gehört, vergessen (beim Abmelden).
