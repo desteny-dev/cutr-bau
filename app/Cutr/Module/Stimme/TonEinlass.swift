@@ -57,12 +57,26 @@ final class TonEinlass: @unchecked Sendable {
     private var wandler: TonWandler?
     private var gezaehlt = 0
     private var ersterTon: Int?
+    private var aufnahmeBeginn: Int?
 
     /// Wie viele Puffer angekommen sind (zum Anzeigen: kommt überhaupt Ton an?).
     var puffer: Int { sperre.withLock { gezaehlt } }
 
     /// G1 (A3, Messung): Uhr (ms), zu der nach dem Öffnen der erste Ton in die Erkennung lief.
     var ersterTonUhrMs: Int? { sperre.withLock { ersterTon } }
+
+    /// Uhr (ms), zu der die Aufnahme begann (Kamera). Wörter zählen ab hier, auch wenn die Erkennung erst später dazukam.
+    func aufnahmeBeganUm(_ ms: Int) {
+        sperre.withLock { aufnahmeBeginn = ms }
+    }
+
+    /// Um so viel begann der Ton der Erkennung nach der Aufnahme (ms).
+    var versatzMs: Int {
+        sperre.withLock {
+            guard let beginn = aufnahmeBeginn, let ton = ersterTon, ton > beginn else { return 0 }
+            return ton - beginn
+        }
+    }
 
     func oeffnen(fortsetzung neu: AsyncStream<AnalyzerInput>.Continuation, zielFormat: AVAudioFormat) {
         sperre.withLock {

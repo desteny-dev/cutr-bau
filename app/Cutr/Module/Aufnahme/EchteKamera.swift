@@ -58,8 +58,20 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
     private var beobachter: [any NSObjectProtocol] = []
     /// G1 (A2): die Kamera nach `bereitmachen()` (die Vorschau baut damit den RotationCoordinator).
     private var geraetWert: AVCaptureDevice?
-    /// G1 (A2): Winkel des Geräts für die Aufnahme, wie ihn der RotationCoordinator der Vorschau zuletzt meldete; nil = unbekannt.
+    /// Winkel, mit dem das Bild der Datei aufrecht steht (RotationCoordinator der Vorschau); nil = unbekannt.
     private var geraetWinkelWert: Double?
+    /// Die Sitzung soll laufen (zwischen `bereitmachen()` und `beenden()`); nach Unterbrechung oder Fehler startet sie neu.
+    private var sollLaufen = false
+    /// Quadratischer Sensor (Frontkamera ab iPhone 17): der zuletzt gesetzte Ausschnitt; nil = noch keiner.
+    private var ausschnittGesetzt: KameraLage?
+    private var ausschnittLaeuft = false
+    /// Uhr (ms), zu der der Ausschnitt gesetzt wurde: Erst etwas später zeigen die Bilder sicher den neuen.
+    private var ausschnittUm = 0
+    /// Der Sensor versteht „hoch/quer“ andersherum als gedacht (gemessen am echten Bild, `ausschnittAnpassen`).
+    private var ausschnittVertauscht = false
+    private var ausschnittGeprueft = false
+    /// Wer die Uhr des ersten Bildes wissen will (die Erkennung legt ihre Wörter danach).
+    private var beginnMelder: (@Sendable (Int) -> Void)?
 
     /// - Parameters:
     ///   - ordner: wohin die Aufnahme geschrieben wird (muss es geben).
@@ -95,7 +107,7 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
     }
 
     /// G1 (A2): Die Vorschau meldet den Winkel des Geräts für die Aufnahme (`videoRotationAngleForHorizonLevelCapture`).
-    /// Kurz vor jedem Start entscheidet der Kern daraus den Winkel der Datei (`KameraAusrichtung.aufnahmeWinkel`).
+    /// Mit diesem Winkel steht das Bild der Datei aufrecht; er gilt immer (kein fester Winkel je Lage, siehe `KameraAusrichtung`).
     func geraetWinkelSetzen(_ winkel: Double?) {
         sperre.withLock { geraetWinkelWert = winkel }
     }
@@ -103,6 +115,72 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
     /// Wer den Ton der Aufnahme bekommt (Weg A). Wird nur während einer Aufnahme gerufen, auf der Ton-Warteschlange.
     func tonEmpfaengerSetzen(_ empfaenger: (@Sendable (CMSampleBuffer) -> Void)?) {
         sperre.withLock { tonWeiter = empfaenger }
+    }
+
+    /// Bekommt die Uhr (ms), zu der eine Aufnahme wirklich begann.
+    func beginnMelderSetzen(_ melder: (@Sendable (Int) -> Void)?) {
+        sperre.withLock { beginnMelder = melder }
+    }
+
+    // MARK: Hoch oder quer
+
+    /// Der Satz zur Haltung, gerechnet aus den echten Maßen des Bildes; nil, wenn die Datei die Lage des Videos bekommt.
+    func haltungHinweis() -> String? {
+        guard let winkel = sperre.withLock({ geraetWinkelWert }), let bild = bildHilfen.masse() else { return nil }
+        let lage = KameraAusrichtung.bildLage(breite: bild.breite, hoehe: bild.hoehe, winkel: KameraAusrichtung.einrasten(winkel))
+        return KameraAusrichtung.hinweis(ziel: vorgabe.lage, bild: lage)
+    }
+
+    /// Kameras mit quadratischem Sensor schneiden hoch oder quer selbst aus. So entsteht ein Quer-Video, während das iPhone
+    /// aufrecht steht (und der Text lesbar bleibt). Andere Kameras: tut nichts. Nie während einer Aufnahme (sie würde enden).
+    func ausschnittAnpassen() {
+        guard let geraet = sperre.withLock({ geraetWert }), Self.kannAusschnitt(geraet.activeFormat) else { return }
+        let winkel = KameraAusrichtung.einrasten(sperre.withLock { geraetWinkelWert } ?? 0)
+        let ziel = KameraAusrichtung.ausschnittLage(ziel: vorgabe.lage, winkel: winkel)
+        // Messen statt annehmen: Steht nach dem ersten Setzen das Bild falsch, versteht der Sensor die Lagen andersherum.
+        let gemessen = bildHilfen.masse().map { KameraAusrichtung.bildLage(breite: $0.breite, hoehe: $0.hoehe, winkel: 0) }
+        let neu: KameraLage? = sperre.withLock {
+            guard lauf == nil, !ausschnittLaeuft else { return nil }
+            if let gesetzt = ausschnittGesetzt, let gemessen, !ausschnittGeprueft, uhrMs() - ausschnittUm > 800 {
+                ausschnittGeprueft = true
+                if gemessen != gesetzt {
+                    ausschnittVertauscht = true
+                    ausschnittGesetzt = nil
+                }
+            }
+            guard ausschnittGesetzt != ziel else { return nil }
+            ausschnittLaeuft = true
+            return ziel
+        }
+        guard let neu else { return }
+        let vertauscht = sperre.withLock { ausschnittVertauscht }
+        let quer = (neu == .quer) != vertauscht
+        Task.detached(priority: .userInitiated) { [self] in
+            do {
+                try geraet.lockForConfiguration()
+                // Auch nach einem Fehler wieder freigeben, sonst kann niemand mehr etwas einstellen.
+                defer { geraet.unlockForConfiguration() }
+                _ = try await geraet.setDynamicAspectRatio(quer ? .ratio16x9 : .ratio9x16)
+                bildHilfen.masseVergessen()
+                sperre.withLock {
+                    ausschnittGesetzt = neu
+                    ausschnittUm = uhrMs()
+                    ausschnittLaeuft = false
+                }
+                Protokoll.schreib("kamera", "Ausschnitt \(quer ? "16:9" : "9:16"), Winkel \(winkel), vertauscht \(vertauscht)")
+            } catch {
+                sperre.withLock {
+                    ausschnittGesetzt = neu
+                    ausschnittLaeuft = false
+                }
+                Protokoll.schreib("kamera", "Ausschnitt ging nicht: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private static func kannAusschnitt(_ format: AVCaptureDevice.Format) -> Bool {
+        let kann = format.supportedDynamicAspectRatios
+        return kann.contains(.ratio16x9) && kann.contains(.ratio9x16)
     }
 
     // MARK: Bereitmachen
@@ -118,16 +196,33 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         } catch {
             throw KameraFehlerMeldung.sonstiges("Der Ton ließ sich nicht vorbereiten: \(error.localizedDescription)")
         }
-        let wahl = try await aufWarteschlange { [self] in try konfigurieren() }
-        sperre.withLock {
-            gewaehlt = wahl.format
-            moeglichkeitenText = wahl.moeglichkeiten
+        let beginn = uhrMs()
+        do {
+            let wahl = try await aufWarteschlange { [self] in try konfigurieren() }
+            sperre.withLock {
+                gewaehlt = wahl.format
+                moeglichkeitenText = wahl.moeglichkeiten
+            }
+            Protokoll.schreib("kamera", "bereit in \(uhrMs() - beginn) ms · \(wahl.format.breite)×\(wahl.format.hoehe) · \(wahl.format.bildrate) B/s")
+        } catch {
+            Protokoll.schreib("kamera", "nicht bereit: \(ProbeAblauf.text(error))")
+            throw error
+        }
+    }
+
+    /// Startet die Sitzung wieder, wenn sie laufen soll und steht (nach Anruf, Hintergrund oder einem Fehler der Kamera).
+    private func wiederStarten(_ grund: String) {
+        warteschlange.async { [self] in
+            guard sperre.withLock({ sollLaufen }), !sitzung.isRunning else { return }
+            sitzung.startRunning()
+            Protokoll.schreib("kamera", "neu gestartet (\(grund)), läuft: \(sitzung.isRunning)")
         }
     }
 
     /// Hält die Sitzung an (E04: vor dem Wechsel vorn/hinten und wenn die Dreh-Seite zugeht). Danach braucht es ein neues
     /// `bereitmachen()`; eine laufende Aufnahme stoppt vorher die Dreh-Steuerung.
     func beenden() async {
+        sperre.withLock { sollLaufen = false }
         _ = try? await aufWarteschlange { [self] in
             if sitzung.isRunning { sitzung.stopRunning() }
         }
@@ -152,8 +247,7 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
 
     /// Läuft auf der Warteschlange der Sitzung.
     private func konfigurieren() throws -> Gewaehlt {
-        let seite: AVCaptureDevice.Position = vorgabe.seite == .vorn ? .front : .back
-        guard let geraet = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: seite) else {
+        guard let geraet = Self.kamera(vorgabe.seite) else {
             throw KameraFehlerMeldung.keineKamera
         }
         guard let mikrofon = AVCaptureDevice.default(for: .audio) else {
@@ -170,6 +264,9 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
 
         sitzung.beginConfiguration()
         sitzung.automaticallyConfiguresApplicationAudioSession = false
+        // Ein zweites `bereitmachen()` baut neu auf (vorher scheiterte es, weil die alten Eingänge noch steckten).
+        for eingang in sitzung.inputs { sitzung.removeInput(eingang) }
+        for ausgang in sitzung.outputs { sitzung.removeOutput(ausgang) }
         guard sitzung.canAddInput(bildEingang), sitzung.canAddInput(tonEingang),
               sitzung.canAddOutput(filmAusgabe), sitzung.canAddOutput(tonAusgabe) else {
             sitzung.commitConfiguration()
@@ -187,14 +284,14 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         }
         sitzung.commitConfiguration()
 
-        // Format wählen: das größte, das 25 Bilder/s kann.
+        // Format wählen: ein Film-Format (16:9 oder mit wählbarem Ausschnitt), das 25 Bilder/s kann.
         let formate = geraet.formats
         let kandidaten: [FormatKandidat] = formate.map { f in
             let groesse = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
             let raten = f.videoSupportedFrameRateRanges.map {
                 BildrateBereich(von: $0.minFrameRate, bis: $0.maxFrameRate)
             }
-            return FormatKandidat(breite: Int(groesse.width), hoehe: Int(groesse.height), raten: raten)
+            return FormatKandidat(breite: Int(groesse.width), hoehe: Int(groesse.height), raten: raten, ausschnitt: Self.kannAusschnitt(f))
         }
         guard let wahl = FormatWahl.beste(kandidaten) else {
             throw KameraFehlerMeldung.sonstiges("Die Kamera meldet keine Formate.")
@@ -222,11 +319,7 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
             } else {
                 codec = "h264"
             }
-            // Erst einmal der feste Winkel der Lage; kurz vor jedem Start gilt die Haltung des Geräts (G1, A2, `starten`).
-            let drehung = CGFloat(vorgabe.drehungGrad)
-            if verbindung.isVideoRotationAngleSupported(drehung) {
-                verbindung.videoRotationAngle = drehung
-            }
+            // Der Winkel kommt kurz vor jedem Start vom Gerät (`starten`); hier gibt es keinen festen Winkel.
         }
 
         let breite = kandidaten[wahl.index].breite
@@ -235,12 +328,35 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
             breite: breite, hoehe: hoehe, bildrate: wahl.bildrate, codec: codec,
             istZiel: FormatWahl.istZiel(breite: breite, hoehe: hoehe, bildrate: wahl.bildrate, codec: codec))
         bildHilfen.formatSetzen(kamFormat)
-        sperre.withLock { geraetWert = geraet }
+        sperre.withLock {
+            geraetWert = geraet
+            sollLaufen = true
+            ausschnittGesetzt = nil
+            ausschnittVertauscht = false
+            ausschnittGeprueft = false
+        }
         if !sitzung.isRunning { sitzung.startRunning() }
+        Protokoll.schreib("kamera", "\(geraet.localizedName) · Ausschnitt wählbar: \(Self.kannAusschnitt(format)) · Ziel \(vorgabe.lage.rawValue) · läuft: \(sitzung.isRunning)")
+        Protokoll.schreib("kamera", "Formate: " + FormatWahl.beschreibung(kandidaten, anzahl: 12).replacingOccurrences(of: "\n", with: " | "))
         return Gewaehlt(format: kamFormat, moeglichkeiten: FormatWahl.beschreibung(kandidaten))
     }
 
+    /// Vorn zuerst die Kamera mit dem quadratischen Sensor (ab iPhone 17, Apple führt sie als Ultraweitwinkel), sonst die normale.
+    private static func kamera(_ seite: KameraSeite) -> AVCaptureDevice? {
+        switch seite {
+        case .vorn:
+            return AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .front)
+                ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
+        case .hinten:
+            return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+        }
+    }
+
     // MARK: Kamera
+
+    /// So lange wartet „Start“ auf das erste Bild und „Stopp“ auf die fertige Datei (ms).
+    private static let startFristMs = 5000
+    private static let stoppFristMs = 8000
 
     func format() async -> KameraFormat {
         sperre.withLock {
@@ -264,21 +380,38 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
             return false
         }
         if belegt { throw KameraFehlerMeldung.laeuftSchon }
-        // G1 (A2): Winkel der Datei aus der Haltung jetzt; das Format des Videos entscheidet (Kern).
-        let winkel = CGFloat(KameraAusrichtung.aufnahmeWinkel(lage: vorgabe.lage, geraetWinkel: sperre.withLock { geraetWinkelWert }))
+        let getippt = uhrMs()
+        let geraetWinkel = sperre.withLock { geraetWinkelWert }
         warteschlange.async { [self] in
-            if let verbindung = filmAusgabe.connection(with: .video), verbindung.isVideoRotationAngleSupported(winkel) {
-                verbindung.videoRotationAngle = winkel
+            if !sitzung.isRunning { sitzung.startRunning() }
+            // Ohne laufende Verbindung würde `startRecording` die App beenden: lieber ein Fehler mit Satz.
+            guard sitzung.isRunning, let verbindung = filmAusgabe.connection(with: .video), verbindung.isActive, verbindung.isEnabled else {
+                neu.beginn.setzen(nil)
+                neu.ende.setzen(Ende(datei: ziel, fehler: KameraFehlerMeldung.sonstiges("Die Kamera läuft gerade nicht.")))
+                return
+            }
+            if let geraetWinkel {
+                let winkel = CGFloat(KameraAusrichtung.einrasten(geraetWinkel))
+                if verbindung.isVideoRotationAngleSupported(winkel) { verbindung.videoRotationAngle = winkel }
             }
             filmAusgabe.startRecording(to: ziel, recordingDelegate: self)
         }
-        let beginn = await neu.beginn.warten()
-        guard beginn != nil else {
-            let ende = await neu.ende.warten()
-            sperre.withLock { lauf = nil }
-            let grund = ende.fehler?.localizedDescription ?? "unbekannt"
-            throw KameraFehlerMeldung.sonstiges("Die Aufnahme ließ sich nicht starten: \(grund)")
+        let beginn = await neu.beginn.warten(hoechstensMs: Self.startFristMs)
+        if case .some(.some) = beginn {
+            Protokoll.schreib("aufnahme", "läuft nach \(uhrMs() - getippt) ms · Winkel \(geraetWinkel.map { String(Int($0)) } ?? "?") · Bild \(bildHilfen.masse().map { "\($0.breite)×\($0.hoehe)" } ?? "?")")
+            return
         }
+        var grund = "Die Kamera hat nicht geantwortet."
+        if beginn != nil, let ende = await neu.ende.warten(hoechstensMs: 1000), let fehler = ende.fehler {
+            grund = ProbeAblauf.text(fehler)
+        }
+        warteschlange.async { [self] in
+            if filmAusgabe.isRecording { filmAusgabe.stopRecording() }
+        }
+        sperre.withLock { if lauf === neu { lauf = nil } }
+        Protokoll.schreib("aufnahme", "Start gescheitert nach \(uhrMs() - getippt) ms: \(grund)")
+        wiederStarten("nach gescheitertem Start")
+        throw KameraFehlerMeldung.sonstiges("Die Aufnahme ließ sich nicht starten: \(grund)")
     }
 
     func stoppen() async throws -> KameraClip {
@@ -287,11 +420,17 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         warteschlange.async { [self] in
             if filmAusgabe.isRecording { filmAusgabe.stopRecording() }
         }
-        let ende = await aktuell.ende.warten()
+        let getippt = uhrMs()
+        let antwort = await aktuell.ende.warten(hoechstensMs: Self.stoppFristMs)
         sperre.withLock {
             lauf = nil
             tonLeitetWeiter = false
         }
+        guard let ende = antwort else {
+            Protokoll.schreib("aufnahme", "Stopp ohne Antwort nach \(Self.stoppFristMs) ms")
+            throw KameraFehlerMeldung.sonstiges("Die Kamera hat das Ende der Aufnahme nicht gemeldet.")
+        }
+        Protokoll.schreib("aufnahme", "Stopp nach \(uhrMs() - getippt) ms · Fehler: \(ende.fehler.map { $0.localizedDescription } ?? "keiner")")
         if let fehler = ende.fehler, !Self.trotzdemFertig(fehler) {
             throw KameraFehlerMeldung.sonstiges("Die Aufnahme endete mit einem Fehler: \(fehler.localizedDescription)")
         }
@@ -332,9 +471,23 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
             forName: AVCaptureSession.wasInterruptedNotification, object: sitzung, queue: nil
         ) { [weak self] meldung in
             let roh = meldung.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int
+            Protokoll.schreib("kamera", "unterbrochen, Grund \(roh.map(String.init) ?? "?")")
             self?.unterbrochen(grundRoh: roh)
         }
-        beobachter = [unterbrochen]
+        // Danach kommt die Kamera von selbst wieder (vorher blieb sie nach Anruf oder Fehler stehen).
+        let vorbei = zentrale.addObserver(
+            forName: AVCaptureSession.interruptionEndedNotification, object: sitzung, queue: nil
+        ) { [weak self] _ in
+            self?.wiederStarten("Unterbrechung vorbei")
+        }
+        let fehler = zentrale.addObserver(
+            forName: AVCaptureSession.runtimeErrorNotification, object: sitzung, queue: nil
+        ) { [weak self] meldung in
+            let grund = (meldung.userInfo?[AVCaptureSessionErrorKey] as? any Error)?.localizedDescription ?? "unbekannt"
+            Protokoll.schreib("kamera", "Fehler der Sitzung: \(grund)")
+            self?.wiederStarten("nach Fehler")
+        }
+        beobachter = [unterbrochen, vorbei, fehler]
     }
 
     /// Apple-Grund → Abbruch-Grund (Kern).
@@ -383,6 +536,7 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         guard let aktuell else { return }
         aktuell.erstesBildMs = uhrMs()
         aktuell.startZeit = Zeitpunkt(Date())
+        sperre.withLock { beginnMelder }?(aktuell.erstesBildMs)
         aktuell.beginn.setzen(aktuell.erstesBildMs)
     }
 

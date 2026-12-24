@@ -59,6 +59,7 @@ struct AufnahmeAusruestung {
         let zuhoerer = EchterZuhoerer(weg: .a)
         let einlass = zuhoerer.einlass
         kamera.tonEmpfaengerSetzen { puffer in einlass.einspeisen(puffer) }
+        kamera.beginnMelderSetzen { einlass.aufnahmeBeganUm($0) }
         let dienst = AufnahmeDienst(ablage: ablage, kamera: kamera, zuhoerer: zuhoerer, abgleich: abgleich,
                                     geraetId: geraetId())
         return AufnahmeAusruestung(

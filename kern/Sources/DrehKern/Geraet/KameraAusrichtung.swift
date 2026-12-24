@@ -1,10 +1,14 @@
 import Foundation
 
-// Auftrag G1 (A2): Wie Vorschau und Aufnahme gedreht werden. Das iPhone meldet seine Lage als Winkel
-// (`AVCaptureDevice.RotationCoordinator`: 0, 90, 180, 270 Grad, im Uhrzeigersinn). Die Aufnahme folgt dem Gerät, solange es
-// zum Format des Videos passt; das Format entscheidet (hoch oder quer, `AufnahmeVorgabe.lage`). Passt die Haltung nicht,
-// bleibt die Lage des Formats und ein Satz sagt, wie das iPhone zu halten ist. Die Vorschau zeigt immer, was aufgenommen
-// wird: Passt die Haltung, steht sie waagrecht zum Horizont; sonst liegt sie wie die Datei. Die Regel steht nur hier.
+// Wie Vorschau und Aufnahme gedreht werden (neu 24.12.).
+//
+// Zwei Fragen, die man nicht vermischen darf:
+// 1. Steht das Bild aufrecht? Das weiß nur das iPhone (`AVCaptureDevice.RotationCoordinator`). Sein Winkel gilt immer.
+// 2. Ist das fertige Bild hoch oder quer? Das folgt aus den echten Maßen des Bildes (bei 0 Grad) und diesem Winkel.
+//
+// Ursache des gedrehten Bildes (20.–24.12.): Hier stand „90 Grad = hochkant, 0 Grad = quer“. Das galt bis iPhone 16. Ab
+// iPhone 17 ist der Sensor der Frontkamera anders eingebaut: aufrecht gehalten meldet sie 0 Grad. Die alte Regel hielt das für
+// „falsch gehalten“ und drehte das Bild um 90 Grad. Darum gibt es hier keinen festen Winkel mehr für „hoch“ oder „quer“.
 
 public enum KameraAusrichtung {
     /// Der Winkel auf das nächste Vielfache von 90 Grad gerundet, im Bereich 0 … 270.
@@ -15,41 +19,30 @@ public enum KameraAusrichtung {
         return rest * 90
     }
 
-    /// In welcher Lage ein Bild mit diesem Drehwinkel steht: 90 und 270 Grad hoch, 0 und 180 Grad quer.
-    public static func lage(winkel: Double) -> KameraLage {
-        let w = einrasten(winkel)
-        return w == 90 || w == 270 ? .hoch : .quer
+    /// Ob dieser Winkel Breite und Höhe tauscht.
+    public static func tauschtSeiten(winkel: Int) -> Bool {
+        winkel == 90 || winkel == 270
     }
 
-    /// Passt die Haltung des Geräts (`geraetWinkel`) zur Lage des Formats?
-    public static func passt(lage: KameraLage, geraetWinkel: Double) -> Bool {
-        Self.lage(winkel: geraetWinkel) == lage
+    /// Hoch oder quer: das Bild mit den Maßen `breite` × `hoehe` (so liefert es die Kamera bei 0 Grad), um `winkel` gedreht.
+    public static func bildLage(breite: Int, hoehe: Int, winkel: Int) -> KameraLage {
+        let tauscht = tauschtSeiten(winkel: winkel)
+        let b = tauscht ? hoehe : breite
+        let h = tauscht ? breite : hoehe
+        return b > h ? .quer : .hoch
     }
 
-    /// Der Winkel für die Aufnahme (`videoRotationAngle` der Film-Verbindung), gelesen kurz vor dem Start.
-    /// - Ohne Winkel des Geräts: der feste Winkel der Lage (`AufnahmeVorgabe.drehungGrad`).
-    /// - Passt die Haltung zur Lage: der Winkel des Geräts (auch 180 und 270 Grad: das Bild steht nie auf dem Kopf).
-    /// - Sonst: der feste Winkel der Lage (das Format entscheidet).
-    public static func aufnahmeWinkel(lage: KameraLage, geraetWinkel: Double?) -> Int {
-        let fest = AufnahmeVorgabe(lage: lage).drehungGrad
-        guard let geraetWinkel else { return fest }
-        return passt(lage: lage, geraetWinkel: geraetWinkel) ? einrasten(geraetWinkel) : fest
+    /// Wie der Ausschnitt auf dem Sensor liegen muss, damit das fertige Bild die Lage `ziel` hat (nur Kameras mit quadratischem
+    /// Sensor können das wählen: Sie filmen quer, obwohl man das iPhone aufrecht hält).
+    public static func ausschnittLage(ziel: KameraLage, winkel: Int) -> KameraLage {
+        guard tauschtSeiten(winkel: winkel) else { return ziel }
+        return ziel == .hoch ? .quer : .hoch
     }
 
-    /// Der Winkel für die Vorschau (`videoRotationAngle` der Verbindung zur Vorschau-Ebene). `geraetWinkel` ist der Winkel des
-    /// Geräts für die Aufnahme, `vorschauGeraetWinkel` der für die Vorschau (beide vom RotationCoordinator).
-    /// - Passt die Haltung zur Lage: der Winkel des Geräts für die Vorschau (das Bild steht waagrecht).
-    /// - Sonst oder ohne Winkel: der feste Winkel der Lage, so wie die Datei wird.
-    public static func vorschauWinkel(lage: KameraLage, geraetWinkel: Double?, vorschauGeraetWinkel: Double?) -> Int {
-        let fest = AufnahmeVorgabe(lage: lage).drehungGrad
-        guard let geraetWinkel, let vorschauGeraetWinkel, passt(lage: lage, geraetWinkel: geraetWinkel) else { return fest }
-        return einrasten(vorschauGeraetWinkel)
-    }
-
-    /// Der Satz, wenn die Haltung nicht zum Format passt; nil, wenn sie passt oder der Winkel fehlt.
-    public static func hinweis(lage: KameraLage, geraetWinkel: Double?) -> String? {
-        guard let geraetWinkel, !passt(lage: lage, geraetWinkel: geraetWinkel) else { return nil }
-        switch lage {
+    /// Der Satz, wenn das fertige Bild nicht die Lage des Videos hat; nil, wenn sie passt.
+    public static func hinweis(ziel: KameraLage, bild: KameraLage) -> String? {
+        guard ziel != bild else { return nil }
+        switch ziel {
         case .quer: return AusrichtungSaetze.querHalten
         case .hoch: return AusrichtungSaetze.hochHalten
         }

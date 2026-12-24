@@ -51,6 +51,10 @@ actor EchterZuhoerer: Zuhoerer {
     private var messwerte = ErkennungsMessung()
     /// Uhr, zu der der Einlass geöffnet wurde (Ersatz, falls noch kein Ton kam).
     private var einlassUhr = 0
+    /// Zählt jedes Zuhören; ein Anlauf, der zu spät fertig wird, erkennt daran, dass er nicht mehr gilt.
+    private var nummer = 0
+    /// So lange wartet „Stopp“ höchstens auf die letzten Wörter (ms).
+    private static let endeFristMs = 2000
 
     init(weg: ZuhoerWeg, uhrMs: @escaping @Sendable () -> Int = GeraetWerte.uhrMs) {
         self.weg = weg
@@ -128,17 +132,48 @@ actor EchterZuhoerer: Zuhoerer {
 
     // MARK: Start und Stopp
 
+    /// Beginnt zuzuhören. Ist der Erkenner vorbereitet, hört er sofort; sonst läuft die Aufnahme schon, und die Erkennung kommt
+    /// dazu, sobald sie bereit ist (24.12.: vorher wartete „Start“ auf das Sprachmodell, und die Seite stand).
     func starten(sprache: String) async throws -> AsyncStream<Wort> {
         if wortFortsetzung != nil { throw ZuhoererFehler.hoertSchon }
         let startUhr = uhrMs()
-        let warBereit = bereit?.sprache == sprache
-        let fertig = try await bereitHolen(sprache: sprache)
-        // Der Erkenner dient nur diesem Zuhören.
-        bereit = nil
         letzteSprache = sprache
-
+        nummer += 1
+        let meine = nummer
         messwerte = ErkennungsMessung()
         messwerte.merken(.startGetippt, uhrMs: startUhr)
+        endgueltig = []
+        let woerter = AsyncStream.makeStream(of: Wort.self)
+        wortFortsetzung = woerter.continuation
+        if bereit?.sprache == sprache {
+            do {
+                try await anlaufen(sprache: sprache, startUhr: startUhr, nummer: meine, ausgabe: woerter.continuation)
+            } catch {
+                wortFortsetzung = nil
+                throw error
+            }
+        } else {
+            Protokoll.schreib("stimme", "noch nicht vorbereitet, kommt dazu")
+            Task {
+                do {
+                    try await self.anlaufen(sprache: sprache, startUhr: startUhr, nummer: meine, ausgabe: woerter.continuation)
+                } catch {
+                    Protokoll.schreib("stimme", "hört nicht mit: \(ProbeAblauf.text(error))")
+                    woerter.continuation.finish()
+                }
+            }
+        }
+        return woerter.stream
+    }
+
+    /// Holt den Erkenner (wartet auf eine laufende Vorbereitung), öffnet den Einlass und schickt die Wörter in `ausgabe`.
+    private func anlaufen(sprache: String, startUhr: Int, nummer meine: Int, ausgabe: AsyncStream<Wort>.Continuation) async throws {
+        let warBereit = bereit?.sprache == sprache
+        let fertig = try await bereitHolen(sprache: sprache)
+        // Inzwischen gestoppt: Der Erkenner bleibt für den nächsten Take.
+        guard meine == nummer else { return }
+        // Der Erkenner dient nur diesem Zuhören.
+        bereit = nil
         // Musste der Start auf die Vorbereitung warten, zeigt die Messung, welcher Schritt ihn aufhielt.
         if !warBereit {
             for (schritt, uhr) in fertig.punkte where uhr >= startUhr { messwerte.merken(schritt, uhrMs: uhr) }
@@ -153,16 +188,19 @@ actor EchterZuhoerer: Zuhoerer {
             einlass.schliessen()
             throw ZuhoererFehler.sonstiges("Die Spracherkennung ließ sich nicht starten: \(error.localizedDescription)")
         }
+        // Während des Startens gestoppt: Der Einlass ist schon zu, dieser Erkenner wird nicht mehr gebraucht.
+        guard meine == nummer else {
+            await fertig.analysator.cancelAndFinishNow()
+            return
+        }
         self.analysator = fertig.analysator
         einlassUhr = uhrMs()
         messwerte.merken(.einlass, uhrMs: einlassUhr)
+        Protokoll.schreib("stimme", "hört zu nach \(einlassUhr - startUhr) ms (vorbereitet: \(warBereit))")
 
         // Wörter
-        let woerter = AsyncStream.makeStream(of: Wort.self)
-        wortFortsetzung = woerter.continuation
-        let ausgabe = woerter.continuation
         let erkenner = fertig.erkenner
-        endgueltig = []
+        let einlass = self.einlass
         aufgabe = Task {
             var sammler = HoerSammler()
             do {
@@ -170,15 +208,17 @@ actor EchterZuhoerer: Zuhoerer {
                     let jetzt = self.uhrMs()
                     if !ergebnis.isFinal { self.messwerte.merken(.erstesVorlaeufig, uhrMs: jetzt) }
                     let roh = Self.woerter(aus: ergebnis.text, bereich: ergebnis.range)
+                    let versatz = einlass.versatzMs
                     for wort in sammler.neu(roh, endgueltig: ergebnis.isFinal) {
-                        ausgabe.yield(wort)
+                        ausgabe.yield(Self.verschoben(wort, um: versatz))
                         self.gemeldet(wort, uhrMs: jetzt)
                     }
                     // E02: Das Transkript bekommt nur, was die Erkennung endgültig gemeldet hat.
-                    self.endgueltig = sammler.endgueltigeWoerter
+                    self.endgueltig = sammler.endgueltigeWoerter.map { Self.verschoben($0, um: versatz) }
                 }
             } catch {
                 // Das Ende der Erkennung (auch durch einen Fehler) beendet den Strom unten.
+                Protokoll.schreib("stimme", "Erkennung endete: \(error.localizedDescription)")
             }
             ausgabe.finish()
         }
@@ -192,10 +232,20 @@ actor EchterZuhoerer: Zuhoerer {
                 throw ZuhoererFehler.sonstiges("Das Mikrofon ließ sich nicht öffnen: \(error.localizedDescription)")
             }
         }
-        return woerter.stream
+    }
+
+    /// Ein Wort, dessen Zeit ab dem Anfang der Aufnahme zählt.
+    private nonisolated static func verschoben(_ wort: Wort, um ms: Int) -> Wort {
+        guard ms > 0 else { return wort }
+        var neu = wort
+        neu.vonMs += ms
+        neu.bisMs += ms
+        return neu
     }
 
     func stoppen() async {
+        nummer += 1
+        let getippt = uhrMs()
         if let maschine {
             maschine.inputNode.removeTap(onBus: 0)
             maschine.stop()
@@ -203,15 +253,20 @@ actor EchterZuhoerer: Zuhoerer {
         }
         if let ton = einlass.ersterTonUhrMs { messwerte.merken(.ersterTon, uhrMs: ton) }
         einlass.schliessen()
-        if let analysator {
-            try? await analysator.finalizeAndFinishThroughEndOfInput()
-            self.analysator = nil
+        // Die letzten Wörter dürfen kurz nachkommen; „Stopp“ wartet nie länger als die Frist.
+        let analysator = self.analysator
+        let aufgabe = self.aufgabe
+        self.analysator = nil
+        self.aufgabe = nil
+        let rechtzeitig = await mitFrist(Self.endeFristMs) {
+            if let analysator { try? await analysator.finalizeAndFinishThroughEndOfInput() }
+            if let aufgabe { await aufgabe.value }
         }
-        // Die Aufgabe beendet den Strom, sobald die Erkennung fertig ist; hier warten wir darauf.
-        if let aufgabe {
-            await aufgabe.value
-            self.aufgabe = nil
+        if !rechtzeitig {
+            aufgabe?.cancel()
+            Task.detached { await analysator?.cancelAndFinishNow() }
         }
+        Protokoll.schreib("stimme", "Stopp nach \(uhrMs() - getippt) ms, rechtzeitig: \(rechtzeitig)")
         wortFortsetzung?.finish()
         wortFortsetzung = nil
         // Den nächsten Take schon vorbereiten (ohne darauf zu warten).

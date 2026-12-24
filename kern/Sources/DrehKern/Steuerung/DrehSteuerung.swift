@@ -772,12 +772,13 @@ public actor DrehSteuerung {
         defer { kameraArbeit = false }
         zuhoererAngehalten = true
         zuhoerAufgabe = nil
-        await zuhoerer.stoppen()
+        // Erst die Kamera (24.12.): Der Film endet beim Tipp, nicht erst, wenn die Erkennung ihre letzten Wörter fertig hat.
         do {
             clips.append(try await kamera.stoppen())
         } catch {
             if hinweisText == nil { hinweisText = SteuerungsSaetze.clipNichtBeendet }
         }
+        await zuhoerer.stoppen()
         await transkriptAbgeben()
         vorschlaegeSetzen()
     }

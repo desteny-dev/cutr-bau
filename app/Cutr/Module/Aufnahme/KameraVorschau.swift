@@ -4,10 +4,8 @@ import UIKit
 import DrehKern
 
 /// Das Live-Bild der echten Kamera (Auftrag VG1). Eine Ansicht der App, nicht Teil des Kerns.
-/// G1 (A2): Die Drehung kommt aus dem `AVCaptureDevice.RotationCoordinator` (hoch und quer, auch auf dem Kopf), nicht mehr fest
-/// 90 Grad. Der Kern entscheidet (`KameraAusrichtung`): Passt die Haltung zum Format des Videos, steht die Vorschau waagrecht;
-/// sonst liegt sie wie die Datei und ein Satz sagt, wie das iPhone zu halten ist. Den Winkel für die Aufnahme bekommt die
-/// Kamera (`geraetWinkelSetzen`), Winkel und Satz für die Seite die `BildHilfenQuelle`.
+/// Die Drehung kommt immer aus dem `AVCaptureDevice.RotationCoordinator`; es gibt keinen festen Winkel (`KameraAusrichtung`).
+/// Den Winkel für die Aufnahme bekommt die Kamera (`geraetWinkelSetzen`), Winkel und Satz für die Seite die `BildHilfenQuelle`.
 struct KameraVorschau: UIViewRepresentable {
     let kamera: EchteKamera
 
@@ -72,21 +70,18 @@ struct KameraVorschau: UIViewRepresentable {
             if let geraet = kamera.geraet, koordinator?.device !== geraet {
                 koordinator = AVCaptureDevice.RotationCoordinator(device: geraet, previewLayer: ebene)
             }
-            let lage = kamera.vorgabe.lage
-            var aufnahme: Double?
-            var vorschau: Double?
-            if let koordinator {
-                aufnahme = Double(koordinator.videoRotationAngleForHorizonLevelCapture)
-                vorschau = Double(koordinator.videoRotationAngleForHorizonLevelPreview)
-            }
-            kamera.geraetWinkelSetzen(aufnahme)
-            let winkel = KameraAusrichtung.vorschauWinkel(lage: lage, geraetWinkel: aufnahme, vorschauGeraetWinkel: vorschau)
-            kamera.bildHilfen.vorschauSetzen(winkel: winkel, hinweis: KameraAusrichtung.hinweis(lage: lage, geraetWinkel: aufnahme))
+            guard let koordinator else { return }
+            // Beide Winkel kommen vom iPhone und gelten immer: So steht das Bild aufrecht, egal wie der Sensor eingebaut ist.
+            kamera.geraetWinkelSetzen(Double(koordinator.videoRotationAngleForHorizonLevelCapture))
+            kamera.ausschnittAnpassen()
+            let winkel = KameraAusrichtung.einrasten(Double(koordinator.videoRotationAngleForHorizonLevelPreview))
+            kamera.bildHilfen.vorschauSetzen(winkel: winkel, hinweis: kamera.haltungHinweis())
             guard let verbindung = ebene.connection else { return }
             let grad = CGFloat(winkel)
             if gesetzt != winkel || verbindung.videoRotationAngle != grad, verbindung.isVideoRotationAngleSupported(grad) {
                 verbindung.videoRotationAngle = grad
                 gesetzt = winkel
+                Protokoll.schreib("vorschau", "Winkel \(winkel) · Aufnahme \(Int(koordinator.videoRotationAngleForHorizonLevelCapture))")
             }
         }
     }

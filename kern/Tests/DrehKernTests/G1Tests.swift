@@ -99,28 +99,39 @@ struct G1Tests {
         for (roh, erwartet) in faelle {
             #expect(KameraAusrichtung.einrasten(roh) == erwartet, "\(roh)")
         }
-        #expect(KameraAusrichtung.lage(winkel: 90) == .hoch)
-        #expect(KameraAusrichtung.lage(winkel: 270) == .hoch)
-        #expect(KameraAusrichtung.lage(winkel: 0) == .quer)
-        #expect(KameraAusrichtung.lage(winkel: 180) == .quer)
     }
 
-    @Test("Ausrichtung: Das Format entscheidet die Aufnahme; die Haltung zählt, wenn sie passt")
-    func ausrichtungAufnahme() {
-        // ohne Winkel des Geräts: fester Winkel der Lage
-        #expect(KameraAusrichtung.aufnahmeWinkel(lage: .hoch, geraetWinkel: nil) == AufnahmeVorgabe(lage: .hoch).drehungGrad)
-        #expect(KameraAusrichtung.aufnahmeWinkel(lage: .quer, geraetWinkel: nil) == AufnahmeVorgabe(lage: .quer).drehungGrad)
-        // Haltung passt: Winkel des Geräts (auch auf dem Kopf)
-        #expect(KameraAusrichtung.aufnahmeWinkel(lage: .hoch, geraetWinkel: 270) == 270)
-        #expect(KameraAusrichtung.aufnahmeWinkel(lage: .quer, geraetWinkel: 180) == 180)
-        #expect(KameraAusrichtung.aufnahmeWinkel(lage: .quer, geraetWinkel: 0) == 0)
-        // Haltung passt nicht: die Lage des Formats bleibt, ein Satz sagt es
-        #expect(KameraAusrichtung.aufnahmeWinkel(lage: .quer, geraetWinkel: 90) == AufnahmeVorgabe(lage: .quer).drehungGrad)
-        #expect(KameraAusrichtung.aufnahmeWinkel(lage: .hoch, geraetWinkel: 0) == AufnahmeVorgabe(lage: .hoch).drehungGrad)
-        #expect(KameraAusrichtung.hinweis(lage: .quer, geraetWinkel: 90) == AusrichtungSaetze.querHalten)
-        #expect(KameraAusrichtung.hinweis(lage: .hoch, geraetWinkel: 180) == AusrichtungSaetze.hochHalten)
-        #expect(KameraAusrichtung.hinweis(lage: .hoch, geraetWinkel: 90) == nil)
-        #expect(KameraAusrichtung.hinweis(lage: .quer, geraetWinkel: nil) == nil)
+    @Test("Ausrichtung: Hoch oder quer folgt aus den Maßen des Bildes und dem Winkel, nie aus dem Winkel allein")
+    func ausrichtungBildLage() {
+        // Rückkamera und Frontkamera bis iPhone 16: Sensor quer eingebaut, aufrecht gehalten = 90 Grad
+        #expect(KameraAusrichtung.bildLage(breite: 3840, hoehe: 2160, winkel: 90) == .hoch)
+        #expect(KameraAusrichtung.bildLage(breite: 3840, hoehe: 2160, winkel: 0) == .quer)
+        #expect(KameraAusrichtung.bildLage(breite: 3840, hoehe: 2160, winkel: 180) == .quer)
+        // Frontkamera ab iPhone 17: Sensor hoch eingebaut, aufrecht gehalten = 0 Grad (der Fehler vom 20.12.)
+        #expect(KameraAusrichtung.bildLage(breite: 2160, hoehe: 3840, winkel: 0) == .hoch)
+        #expect(KameraAusrichtung.bildLage(breite: 2160, hoehe: 3840, winkel: 90) == .quer)
+        // dieselbe Kamera mit Ausschnitt 16:9: quer filmen, während das iPhone aufrecht steht
+        #expect(KameraAusrichtung.bildLage(breite: 3840, hoehe: 2160, winkel: 0) == .quer)
+    }
+
+    @Test("Ausrichtung: Der gewählte Ausschnitt gibt nach der Drehung immer die Lage des Videos")
+    func ausrichtungAusschnitt() {
+        for ziel in KameraLage.allCases {
+            for winkel in [0, 90, 180, 270] {
+                let auf = KameraAusrichtung.ausschnittLage(ziel: ziel, winkel: winkel)
+                let b = auf == .quer ? 1600 : 900
+                let h = auf == .quer ? 900 : 1600
+                #expect(KameraAusrichtung.bildLage(breite: b, hoehe: h, winkel: winkel) == ziel, "\(ziel) \(winkel)")
+            }
+        }
+    }
+
+    @Test("Ausrichtung: Ein Satz nur, wenn die Datei nicht die Lage des Videos bekäme")
+    func ausrichtungHinweis() {
+        #expect(KameraAusrichtung.hinweis(ziel: .quer, bild: .hoch) == AusrichtungSaetze.querHalten)
+        #expect(KameraAusrichtung.hinweis(ziel: .hoch, bild: .quer) == AusrichtungSaetze.hochHalten)
+        #expect(KameraAusrichtung.hinweis(ziel: .hoch, bild: .hoch) == nil)
+        #expect(KameraAusrichtung.hinweis(ziel: .quer, bild: .quer) == nil)
         // Lage aus dem Format des Videos (bestehende Regel)
         #expect(AufnahmeVorgabe.lage(.quer) == .quer)
         #expect(AufnahmeVorgabe.lage(.hoch) == .hoch)
@@ -269,27 +280,6 @@ struct G1Tests {
         #expect(m.gedreht(grad: 180).an(2, 1))
         #expect(m.gespiegelt().an(2, 0))
         #expect(m.gespiegelt().gespiegelt() == m)
-    }
-
-    @Test("Vorschau-Winkel: folgt dem Gerät, wenn die Haltung passt; sonst liegt sie wie die Datei")
-    func vorschauWinkel() {
-        let hochFest = AufnahmeVorgabe(lage: .hoch).drehungGrad
-        let querFest = AufnahmeVorgabe(lage: .quer).drehungGrad
-        #expect(KameraAusrichtung.vorschauWinkel(lage: .hoch, geraetWinkel: nil, vorschauGeraetWinkel: nil) == hochFest)
-        #expect(KameraAusrichtung.vorschauWinkel(lage: .quer, geraetWinkel: 0, vorschauGeraetWinkel: nil) == querFest)
-        #expect(KameraAusrichtung.vorschauWinkel(lage: .hoch, geraetWinkel: 270, vorschauGeraetWinkel: 270) == 270)
-        #expect(KameraAusrichtung.vorschauWinkel(lage: .quer, geraetWinkel: 180, vorschauGeraetWinkel: 180) == 180)
-        // Haltung passt nicht: wie die Datei
-        #expect(KameraAusrichtung.vorschauWinkel(lage: .quer, geraetWinkel: 90, vorschauGeraetWinkel: 90) == querFest)
-        #expect(KameraAusrichtung.vorschauWinkel(lage: .hoch, geraetWinkel: 0, vorschauGeraetWinkel: 0) == hochFest)
-        // Vorschau und Aufnahme stimmen überein, wenn beide Winkel gleich sind
-        for winkel in [0.0, 90, 180, 270] {
-            for lage in KameraLage.allCases {
-                let v = KameraAusrichtung.vorschauWinkel(lage: lage, geraetWinkel: winkel, vorschauGeraetWinkel: winkel)
-                let a = KameraAusrichtung.aufnahmeWinkel(lage: lage, geraetWinkel: winkel)
-                #expect(v == a)
-            }
-        }
     }
 
     @Test("Bildhilfen-Stand: Masken in der Lage der Vorschau, Zellen im Bild-Rechteck")

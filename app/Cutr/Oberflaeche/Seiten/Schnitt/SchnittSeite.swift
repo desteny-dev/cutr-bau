@@ -4,7 +4,9 @@ import DrehKern
 // Auftrag D11: die Seite „Schneiden“ (Konzept DA 4.12, Plan SC1–SC3). Oben der Film (der Spieler aus E06), darunter die Reihen
 // Kapitel · Stücke · Kamera mit dem Zeiger, darunter das gewählte Stück mit seinen Knöpfen. Jede Änderung rechnet den Film neu
 // und ist 5 s rückgängig (dazu der Knopf ↶ oben an den Reihen, solange es etwas zurückzunehmen gibt). Unten fest: „Film sichern“.
-// PLATZHALTER: Die Rechnung steht bis SC1 im `SchnittModell` der App; gespeichert wird nichts (siehe dort).
+// In der App (24.12.): der echte Rohschnitt zum Ansehen, die Takes und „Film sichern“ in Fotos (`rohschnittInhalt`).
+// PLATZHALTER: Das Bearbeiten (Reihen, Blätter) zeigt nur der Katalog. Es rechnet im `SchnittModell` und speichert nichts;
+// in die App kommt es, wenn es wirklich speichert.
 
 /// Die Blätter der Schnitt-Seite.
 enum SchnittBlatt: String, Identifiable, Hashable {
@@ -87,6 +89,8 @@ struct SchnittSeite: View {
     @State private var hinweis: RueckgaengigEintrag?
     @State private var blatt: SchnittBlatt?
     @State private var spanne: RausSpanne?
+    @State private var sicherer = FilmSicherer()
+    @Environment(\.openURL) private var oeffneAdresse
 
     /// So viel der Seite bleibt über einem fest gezeichneten Blatt sichtbar (Katalog).
     private static let blattAbstandOben: CGFloat = 120
@@ -120,6 +124,8 @@ struct SchnittSeite: View {
                 if let modell {
                     if modell.stuecke.isEmpty {
                         leer
+                    } else if vorgabe == nil {
+                        rohschnittInhalt
                     } else {
                         inhalt(modell)
                     }
@@ -145,13 +151,16 @@ struct SchnittSeite: View {
     // MARK: Laden
 
     private func laden() {
-        guard vorgabe == nil, modell == nil else { return }
+        // Jedes Mal neu, wenn die Seite kommt: Auf „Takes“ kann sich geändert haben, welcher Take gilt.
+        guard vorgabe == nil else { return }
         guard let video = zustand.video(kennung: videoId) else {
             modell = SchnittModell.aus(film: .leer)
             return
         }
         let geladen = zustand.filmQuelle(von: video)
+        guard geladen.film != quelle?.film else { return }
         quelle = geladen
+        sicherer.zuruecksetzen()
         modell = SchnittModell.aus(film: geladen.film)
     }
 
@@ -196,6 +205,55 @@ struct SchnittSeite: View {
             }
             Nebentext(SchneidenInhalt.leerWort)
                 .accessibilityIdentifier(Bedienkennung.schneiden("leer"))
+        }
+    }
+
+    // MARK: Der Rohschnitt in der App
+
+    /// Der Film, wie er gesichert wird, und der Weg zu den Takes.
+    @ViewBuilder
+    private var rohschnittInhalt: some View {
+        if let quelle {
+            Karte {
+                WiedergabeAnsicht(quelle: quelle, seitenverhaeltnis: verhaeltnis)
+                    .id(quelle.film)
+                    .padding(Abstand.normal)
+            }
+            .accessibilityIdentifier(Bedienkennung.schneiden("film"))
+            if !quelle.film.fehlende.isEmpty {
+                WarnZeile(FilmSichernText.fehlen(quelle.film.fehlende.count))
+            }
+            Knopf(SchnittText.alleTakes, symbol: "rectangle.stack", art: .neben) { oeffne(.takes(videoId)) }
+                .accessibilityIdentifier(Bedienkennung.schneiden("alle_takes"))
+        }
+    }
+
+    /// Unten: sichern, der Fortschritt, dann der Weg in Fotos.
+    private func sichernLeiste(_ quelle: FilmQuelle) -> some View {
+        FussLeiste {
+            VStack(alignment: .leading, spacing: Abstand.mittel) {
+                switch sicherer.stand {
+                case .bereit:
+                    Knopf(SchnittText.filmSichern, symbol: "square.and.arrow.down") { sicherer.sichern(quelle) }
+                        .accessibilityIdentifier(Bedienkennung.schneiden("sichern"))
+                case .baut:
+                    ProgressView(value: sicherer.fortschritt)
+                        .tint(Farbe.akzent.wert)
+                    Nebentext(FilmSichernText.bildschirmBleibt)
+                    Knopf(FilmSichernText.abbrechen, art: .neben) { sicherer.abbrechen() }
+                        .accessibilityIdentifier(Bedienkennung.filmSichern("abbrechen"))
+                case .fertig:
+                    Nebentext(FilmSichernText.fertigSatz)
+                    Knopf(FilmSichernText.inFotos, symbol: "photo.on.rectangle") {
+                        if let adresse = URL(string: FilmSichernText.fotosAdresse) { oeffneAdresse(adresse) }
+                    }
+                    .accessibilityIdentifier(Bedienkennung.filmSichern("fotos"))
+                case .fehler(let satz):
+                    WarnZeile(satz)
+                    Knopf(FilmSichernText.nochmal) { sicherer.sichern(quelle) }
+                        .accessibilityIdentifier(Bedienkennung.filmSichern("nochmal"))
+                }
+            }
         }
     }
 
@@ -337,7 +395,9 @@ struct SchnittSeite: View {
 
     @ViewBuilder
     private var unten: some View {
-        if let modell, !modell.stuecke.isEmpty, spanne == nil {
+        if vorgabe == nil {
+            if let quelle, !quelle.film.istLeer { sichernLeiste(quelle) }
+        } else if let modell, !modell.stuecke.isEmpty, spanne == nil {
             FussLeiste {
                 Knopf(SchnittText.filmSichern, symbol: "square.and.arrow.down") { oeffne(.filmSichern(videoId)) }
                     .accessibilityIdentifier(Bedienkennung.schneiden("sichern"))

@@ -39,6 +39,16 @@ struct KontoSeite: View {
                     }
                     .accessibilityIdentifier(Bedienkennung.kontoClaude)
                 }
+                Karte {
+                    ShareLink(item: Protokoll.geteilt.datei) {
+                        Zeile("Fehlerbericht teilen", unten: {
+                            Nebentext("Nur Technik, kein Bild, kein Ton")
+                        }, hinten: {
+                            ZeilenPfeil()
+                        })
+                    }
+                    .buttonStyle(.plain)
+                }
                 if let anmeldung {
                     Knopf("Server ändern", art: .neben) {
                         Task { await anmeldung.serverAendernVorbereiten() }

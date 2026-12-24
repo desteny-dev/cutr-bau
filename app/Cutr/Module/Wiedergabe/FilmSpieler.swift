@@ -61,40 +61,10 @@ final class FilmSpieler {
             return
         }
         guard !film.istLeer else { return }
-        let komposition = AVMutableComposition()
-        let bildSpur = komposition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
-        let tonSpur = komposition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
-        var drehung: CGAffineTransform?
-        for stueck in film.stuecke {
-            let an = Self.zeit(stueck.filmVonMs)
-            if let bild = stueck.bild, let spur = bildSpur {
-                let transform = await Self.einlegen(bild, art: .video, in: spur, an: an, ordner: ordner)
-                if drehung == nil { drehung = transform }
-            }
-            if let ton = stueck.ton, let spur = tonSpur {
-                _ = await Self.einlegen(ton, art: .audio, in: spur, an: an, ordner: ordner)
-            }
-        }
-        if let drehung { bildSpur?.preferredTransform = drehung }
+        let komposition = await FilmKomposition.bauen(film: film, ordner: ordner)
         player.replaceCurrentItem(with: AVPlayerItem(asset: komposition))
         hatBild = true
         bereit = true
-    }
-
-    private static func zeit(_ ms: Int) -> CMTime {
-        CMTime(value: CMTimeValue(ms), timescale: 1000)
-    }
-
-    /// Legt eine Stelle einer Datei an `an` in die Spur. Gibt bei Bild die Drehung der Datei zurück.
-    private static func einlegen(
-        _ stelle: DateiStelle, art: AVMediaType, in spur: AVMutableCompositionTrack, an: CMTime, ordner: URL
-    ) async -> CGAffineTransform? {
-        let asset = AVURLAsset(url: ordner.appendingPathComponent(stelle.dateiname))
-        guard let quelle = try? await asset.loadTracks(withMediaType: art).first else { return nil }
-        let bereich = CMTimeRange(start: zeit(stelle.vonMs), duration: zeit(stelle.dauerMs))
-        guard (try? spur.insertTimeRange(bereich, of: quelle, at: an)) != nil else { return nil }
-        guard art == .video else { return nil }
-        return try? await quelle.load(.preferredTransform)
     }
 
     // MARK: Bedienen
@@ -125,7 +95,7 @@ final class FilmSpieler {
     func springen(zuMs ms: Int) {
         let stelle = film.geklemmt(ms)
         positionMs = stelle
-        player?.seek(to: Self.zeit(stelle), toleranceBefore: .zero, toleranceAfter: .zero)
+        player?.seek(to: FilmKomposition.zeit(stelle), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     func zumNaechstenSchnitt() {

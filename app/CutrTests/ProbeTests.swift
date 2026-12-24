@@ -191,6 +191,17 @@ final class ProbeTests: XCTestCase {
 
     // MARK: Format-Wahl und Bilder
 
+    /// 24.12.: Neue Frontkamera (quadratischer Sensor) und Foto-Formate: gewählt wird ein Film-Format, nie „die meisten Punkte“.
+    func testFormatWahlFilmStattFoto() {
+        let foto = FormatKandidat(breite: 4032, hoehe: 3024, raten: [BildrateBereich(von: 1, bis: 30)])
+        let quadrat = FormatKandidat(breite: 3840, hoehe: 3840, raten: [BildrateBereich(von: 1, bis: 30)])
+        let film = FormatKandidat(breite: 3840, hoehe: 2160, raten: [BildrateBereich(von: 1, bis: 60)])
+        let waehlbar = FormatKandidat(breite: 3840, hoehe: 3840, raten: [BildrateBereich(von: 1, bis: 30)], ausschnitt: true)
+        XCTAssertEqual(FormatWahl.beste([foto, quadrat, film])?.index, 2)
+        XCTAssertEqual(FormatWahl.beste([foto, film, waehlbar])?.index, 2)
+        XCTAssertEqual(FormatWahl.beste([foto])?.index, 0)
+    }
+
     func testFormatWahlNimmtGroessteMitZielRate() {
         let kandidaten = [
             FormatKandidat(breite: 1920, hoehe: 1080, raten: [BildrateBereich(von: 1, bis: 60)]),

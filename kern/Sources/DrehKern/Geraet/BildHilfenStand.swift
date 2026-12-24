@@ -30,8 +30,10 @@ public struct BildHilfenStand: Hashable, Sendable {
     /// danach links und rechts getauscht, wenn die Vorschau gespiegelt ist (Frontkamera).
     public static func vorschau(format: KameraFormat?, vorschauWinkel: Int, spiegeln: Bool, zebraRoh: BildHilfenMaske,
                                 schaerfeRoh: BildHilfenMaske, hinweis: String?) -> BildHilfenStand {
-        BildHilfenStand(
-            format: format, lage: KameraAusrichtung.lage(winkel: Double(vorschauWinkel)),
+        let masse = format.flatMap { $0.breite > 0 && $0.hoehe > 0 ? $0 : nil } ?? BildRechteck.standardFormat
+        return BildHilfenStand(
+            format: format,
+            lage: KameraAusrichtung.bildLage(breite: masse.breite, hoehe: masse.hoehe, winkel: vorschauWinkel),
             zebra: fuerVorschau(zebraRoh, winkel: vorschauWinkel, spiegeln: spiegeln),
             schaerfe: fuerVorschau(schaerfeRoh, winkel: vorschauWinkel, spiegeln: spiegeln),
             hinweis: hinweis)

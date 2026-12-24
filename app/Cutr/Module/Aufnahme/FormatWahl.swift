@@ -15,6 +15,16 @@ struct FormatKandidat: Hashable, Sendable {
     var breite: Int
     var hoehe: Int
     var raten: [BildrateBereich]
+    /// Quadratischer Sensor: hoch (9:16) und quer (16:9) sind wählbar, ohne das iPhone zu drehen.
+    var ausschnitt = false
+
+    var langeSeite: Int { max(breite, hoehe) }
+
+    /// Film-Format: 16:9 (hoch oder quer eingebaut) oder ein wählbarer Ausschnitt; höchstens 4K, mindestens Full HD.
+    var istFilm: Bool {
+        guard langeSeite >= 1920, langeSeite <= KameraFormat.zielBreite else { return false }
+        return ausschnitt || langeSeite * 9 == min(breite, hoehe) * 16
+    }
 
     var bildpunkte: Int { breite * hoehe }
 
@@ -28,9 +38,26 @@ struct FormatKandidat: Hashable, Sendable {
 }
 
 enum FormatWahl {
-    /// Das beste Format und die Bildrate dazu: erst alle, die `zielRate` können (davon das mit den meisten Bildpunkten, bei
-    /// Gleichstand das erste), sonst das mit den meisten Bildpunkten überhaupt und die Rate seiner Grenzen, die dem Ziel am nächsten liegt.
+    /// Das beste Film-Format mit der `zielRate`: zuerst die längste Seite (4K vor Full HD), dann eines mit wählbarem Ausschnitt,
+    /// bei Gleichstand das erste. Gibt es keines, gilt die alte Regel (`groesste`).
+    /// Ursache (24.12.): „die meisten Bildpunkte“ wählte auf neuen iPhones ein Foto-Format (4:3 oder quadratisch) statt 16:9.
     static func beste(_ kandidaten: [FormatKandidat], zielRate: Int = KameraFormat.zielBildrate) -> (index: Int, bildrate: Int)? {
+        var bester: Int?
+        for (i, k) in kandidaten.enumerated() where k.istFilm && k.kann(zielRate) {
+            guard let b = bester else {
+                bester = i
+                continue
+            }
+            let alt = kandidaten[b]
+            if k.langeSeite > alt.langeSeite || (k.langeSeite == alt.langeSeite && k.ausschnitt && !alt.ausschnitt) { bester = i }
+        }
+        if let bester { return (bester, zielRate) }
+        return groesste(kandidaten, zielRate: zielRate)
+    }
+
+    /// Erst alle, die `zielRate` können (davon das mit den meisten Bildpunkten, bei Gleichstand das erste), sonst das mit den
+    /// meisten Bildpunkten überhaupt und die Rate seiner Grenzen, die dem Ziel am nächsten liegt.
+    private static func groesste(_ kandidaten: [FormatKandidat], zielRate: Int) -> (index: Int, bildrate: Int)? {
         guard !kandidaten.isEmpty else { return nil }
         var besterIndex: Int?
         for (i, k) in kandidaten.enumerated() where k.kann(zielRate) {

@@ -11,6 +11,7 @@ struct CutrApp: App {
 
     init() {
         NSLog("%@", "CUTR_START ok \(AppVersion.text)")
+        Protokoll.geteilt.beginnen()
     }
 
     var body: some Scene {

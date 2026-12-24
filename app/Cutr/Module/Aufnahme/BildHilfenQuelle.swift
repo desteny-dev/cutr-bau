@@ -10,6 +10,7 @@ import DrehKern
 final class BildHilfenQuelle: @unchecked Sendable {
     private let sperre = NSLock()
     private var formatWert: KameraFormat?
+    private var gemessen: (breite: Int, hoehe: Int)?
     private var winkelWert: Int
     private var hinweisWert: String?
     private var zebraRoh = BildHilfenMaske.leer
@@ -61,6 +62,25 @@ final class BildHilfenQuelle: @unchecked Sendable {
         sperre.withLock { formatWert = format }
     }
 
+    /// Die echten Maße des Bildes bei 0 Grad, gemessen an den Bildern der Kamera; nil, bis das erste Bild kam.
+    func masse() -> (breite: Int, hoehe: Int)? {
+        sperre.withLock { gemessen }
+    }
+
+    /// Gemessen am Bild selbst: Das gemeldete Format nennt bei quadratischen Sensoren nicht, was wirklich ankommt.
+    func masseSetzen(breite: Int, hoehe: Int) {
+        sperre.withLock {
+            gemessen = (breite, hoehe)
+            formatWert?.breite = breite
+            formatWert?.hoehe = hoehe
+        }
+    }
+
+    /// Nach einem neuen Ausschnitt gelten die alten Maße nicht mehr.
+    func masseVergessen() {
+        sperre.withLock { gemessen = nil }
+    }
+
     func vorschauSetzen(winkel: Int, hinweis: String?) {
         sperre.withLock {
             winkelWert = winkel
@@ -106,6 +126,9 @@ final class BildHilfenAbtaster: NSObject, AVCaptureVideoDataOutputSampleBufferDe
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        if let bild = CMSampleBufferGetImageBuffer(sampleBuffer) {
+            quelle.masseSetzen(breite: CVPixelBufferGetWidth(bild), hoehe: CVPixelBufferGetHeight(bild))
+        }
         guard quelle.aktiv else { return }
         let zeit = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
         let abstand = 1.0 / Double(BildHilfenAnalyse.bilderJeSekunde)

@@ -58,6 +58,7 @@ targets:
         INFOPLIST_KEY_NSCameraUsageDescription: Cutr nimmt mit der Frontkamera dein Video auf.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Cutr nimmt beim Drehen deine Stimme auf.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Cutr hört beim Drehen mit, damit der Text mit deiner Stimme weiterläuft.
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Cutr legt deinen fertigen Film in Fotos.
         # Auftrag VG2: zwei iPhones finden sich im lokalen Netz (Dienst „_cutr-regie._tcp“ steht in Info-Zusatz.plist)
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Cutr verbindet dein Regie-iPhone mit deinem Kamera-iPhone im selben Raum.
         INFOPLIST_KEY_UIFileSharingEnabled: YES

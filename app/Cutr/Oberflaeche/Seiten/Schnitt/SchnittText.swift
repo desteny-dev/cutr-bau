@@ -157,6 +157,13 @@ enum FilmSichernText {
     static let nochmal = "Nochmal versuchen"
     static let inFotos = "In Fotos ansehen"
     static let zurueck = "Zurück zum Schnitt"
+    static let fotosNichtErlaubt = "Cutr darf nichts in Fotos legen. Erlaub es in den Einstellungen."
+    static let bauGingNicht = "Der Film ließ sich nicht sichern."
+    static let bildschirmBleibt = "Lass Cutr offen, bis der Film fertig ist."
+    static func fehlen(_ anzahl: Int) -> String {
+        anzahl == 1 ? "1 Stück liegt nicht auf diesem iPhone und bleibt schwarz."
+            : String(anzahl) + " Stücke liegen nicht auf diesem iPhone und bleiben schwarz."
+    }
 
     static let schrittHolen = "Stücke holen"
     static let schrittBauen = "Film bauen"
