@@ -43,6 +43,23 @@ public enum PlanNamen {
     public static func abschnitt(_ abschnitt: TeilAbschnitt, nummer: Int) -> String {
         name(abschnitt.titel, ebene: .abschnitt, nummer: nummer)
     }
+
+    /// Die Kurznummer einer Stelle (die einzige Stelle dieser Regel): Kapitel „2“, Szene „2.1“ (die Nummer der Szene im
+    /// Kapitel), Abschnitt „2.1 b“. Die Stellen zählen ab 0 (`kapitel` im Plan, `szene` im Kapitel, `abschnitt` in
+    /// `PlanGliederung.gueltigeAbschnitte`).
+    public static func kurzname(kapitel: Int, szene: Int? = nil, abschnitt: Int? = nil) -> String {
+        var text = String(kapitel + 1)
+        guard let szene else { return text }
+        text += "." + String(szene + 1)
+        guard let abschnitt else { return text }
+        return text + " " + buchstabe(abschnitt)
+    }
+
+    /// Der Buchstabe eines Abschnitts in seiner Szene: „a“, „b“ … (Stelle ab 0); nach „z“ die Nummer.
+    public static func buchstabe(_ stelle: Int) -> String {
+        guard stelle >= 0, stelle < 26, let zeichen = UnicodeScalar(97 + stelle) else { return String(stelle + 1) }
+        return String(Character(zeichen))
+    }
 }
 
 /// Eine Stelle der Gliederung: ein Kapitel, eine Szene oder ein Abschnitt, mit Name, Nummer und Zeit im ganzen Video.

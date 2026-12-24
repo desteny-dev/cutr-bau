@@ -211,10 +211,16 @@ public struct VideoSeiteTimeline: Hashable, Sendable {
     /// Nur Szenen, die gesprochen werden, haben einen (`PlanRechnung.wirdGesprochen`).
     static func liedtext(_ szene: Teil) -> String? {
         guard PlanRechnung.wirdGesprochen(szene) else { return nil }
-        let saetze = szene.text
+        return textAnfang(szene.text)
+    }
+
+    /// Sätze (ohne leere) hintereinander, auf `liedtextLaenge` Zeichen gekürzt; nil ohne Text. Auch für die Abschnitte im
+    /// Plan-Baum (PL1).
+    static func textAnfang(_ saetze: [String]) -> String? {
+        let ganz = saetze
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-        let ganz = saetze.joined(separator: " ")
+            .joined(separator: " ")
         if ganz.isEmpty { return nil }
         if ganz.count <= liedtextLaenge { return ganz }
         return String(ganz.prefix(liedtextLaenge)) + "…"

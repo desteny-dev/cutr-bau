@@ -25,7 +25,7 @@ public struct TakeKnoten: Hashable, Sendable {
     public var bereiche: [Kennung]
     /// Die Sätze des Knotens (Abschnitt: seine; Szene: alle der Szene; Kapitel: keine).
     public var saetze: [String]
-    /// Kamera-Wunsch, wörtlich wie im Plan: beim Abschnitt der eigene, sonst der der Szene.
+    /// Der wirksame Kamera-Wunsch an dieser Stelle (`PlanErbe.kamera`: Video → Kapitel → Szene → Abschnitt); nil = kein Wunsch.
     public var kameraWunsch: KameraBuchstabe?
 
     /// Ein kleinster Bereich: keine Kinder, der Knoten ist selbst sein einziger Bereich.
@@ -283,34 +283,35 @@ public struct TakeLage: Sendable {
             let sauber = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return sauber.isEmpty ? nil : sauber
         }
-        func buchstabe(_ stelle: Int) -> String {
-            guard stelle < 26, let s = UnicodeScalar(97 + stelle) else { return String(stelle + 1) }
-            return String(Character(s))
-        }
         for (k, kapitel) in plan.abschnitte.enumerated() {
             let kapitelStelle = liste.count
             liste.append(TakeKnoten(
-                ebene: .kapitel, id: kapitel.id, titel: eigen(kapitel.titel), kurzname: String(k + 1), buchstabe: nil, vorfahren: [],
-                kinder: kapitel.teile.map { $0.id }, bereiche: [], saetze: [], kameraWunsch: nil))
+                ebene: .kapitel, id: kapitel.id, titel: eigen(kapitel.titel), kurzname: PlanNamen.kurzname(kapitel: k), buchstabe: nil,
+                vorfahren: [], kinder: kapitel.teile.map { $0.id }, bereiche: [], saetze: [],
+                kameraWunsch: PlanErbe.kamera(in: plan, stelle: ErbeStelle(kapitel: kapitel)).wert))
             var kapitelBereiche: [Kennung] = []
             for (s, szene) in kapitel.teile.enumerated() {
-                let szeneKurz = String(k + 1) + "." + String(s + 1)
+                let szeneKurz = PlanNamen.kurzname(kapitel: k, szene: s)
                 let szeneStelle = liste.count
                 let abschnitte = PlanGliederung.gueltigeAbschnitte(von: szene)
                 liste.append(TakeKnoten(
                     ebene: .szene, id: szene.id, titel: eigen(szene.titel), kurzname: szeneKurz, buchstabe: nil, vorfahren: [kapitel.id],
-                    kinder: abschnitte.map { $0.id }, bereiche: [], saetze: szene.text, kameraWunsch: szene.kameraWunsch))
+                    kinder: abschnitte.map { $0.id }, bereiche: [], saetze: szene.text,
+                    kameraWunsch: PlanErbe.kamera(in: plan, stelle: ErbeStelle(kapitel: kapitel, szene: szene)).wert))
                 if abschnitte.isEmpty {
                     liste[szeneStelle].bereiche = [szene.id]
                     kapitelBereiche.append(szene.id)
                     continue
                 }
                 for (a, abschnitt) in abschnitte.enumerated() {
-                    let b = buchstabe(a)
+                    let b = PlanNamen.buchstabe(a)
+                    let stelle = ErbeStelle(kapitel: kapitel, szene: szene, abschnitt: abschnitt)
                     liste.append(TakeKnoten(
-                        ebene: .abschnitt, id: abschnitt.id, titel: eigen(abschnitt.titel), kurzname: szeneKurz + " " + b, buchstabe: b,
+                        ebene: .abschnitt, id: abschnitt.id, titel: eigen(abschnitt.titel),
+                        kurzname: PlanNamen.kurzname(kapitel: k, szene: s, abschnitt: a), buchstabe: b,
                         vorfahren: [szene.id, kapitel.id], kinder: [], bereiche: [abschnitt.id],
-                        saetze: PlanGliederung.saetze(von: szene, abschnitt: a), kameraWunsch: abschnitt.kameraWunsch ?? szene.kameraWunsch))
+                        saetze: PlanGliederung.saetze(von: szene, abschnitt: a),
+                        kameraWunsch: PlanErbe.kamera(in: plan, stelle: stelle).wert))
                     liste[szeneStelle].bereiche.append(abschnitt.id)
                     kapitelBereiche.append(abschnitt.id)
                 }

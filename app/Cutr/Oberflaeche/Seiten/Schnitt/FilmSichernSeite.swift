@@ -307,7 +307,7 @@ enum FilmSichernBeispiel {
         }
         return FilmSichernLage(
             stand: stand,
-            dauerMs: SchnittBeispiel.modell().dauerMs,
+            dauerMs: SchnittSeitenBeispiel.modell().dauerMs,
             geraete: [
                 SichernGeraet(kamera: .d, hier: true, stuecke: 4, geholt: 0),
                 SichernGeraet(kamera: .b, hier: false, stuecke: 4, geholt: geholt),

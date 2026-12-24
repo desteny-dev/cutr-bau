@@ -50,7 +50,7 @@ struct AppDaten: Sendable {
             case .plan(let plan): daten.plaene.append(plan)
             case .dreh(let dreh): daten.drehs.append(DrehMitEreignissen(dreh: dreh, ereignisse: []))
             case .schnitt(let schnitt): daten.schnitte.append(schnitt)
-            case .postblatt: break
+            case .postblatt, .ort: break
             }
         }
         if let drehs { daten.drehs = drehs }

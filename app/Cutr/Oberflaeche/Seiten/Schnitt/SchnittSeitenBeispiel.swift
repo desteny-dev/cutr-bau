@@ -5,7 +5,7 @@ import DrehKern
 // Rohschnitt des Kerns. Alles erfunden: das Video „Der Tisch“ wie in `TakeBeispiel` (Kapitel „Einstieg“ mit der Szene „Begrüßung“,
 // Kapitel „Bau“ mit der Szene „Leim“), Kamera D ist die Regie, Kamera B steht daneben.
 
-enum SchnittBeispiel {
+enum SchnittSeitenBeispiel {
     static let titel = "Der Tisch"
 
     /// Das Video im normalen Zustand: 1.1 b ist gewählt (Take 3, Empfehlung), mitten darin wechselt die Kamera auf B,

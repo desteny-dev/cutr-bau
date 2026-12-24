@@ -1,6 +1,6 @@
 import Foundation
 
-// Auftrag 11: die Dokumente, die mit dem Server abgeglichen werden (Kanal, Format, Video, Plan, Dreh; Schnitt ab S24).
+// Auftrag 11: die Dokumente, die mit dem Server abgeglichen werden (Kanal, Format, Video, Plan, Dreh; Schnitt ab S24; Ort ab VS13).
 // Jedes Dokument hat auf dem Server eine Versions-Nummer. Wer schreibt, nennt die Version, die er gelesen hat (`basis`).
 
 /// Art eines abgeglichenen Dokuments (wie im Weg des Servers, siehe `server/WEGE.md`).
@@ -14,6 +14,8 @@ public enum DokumentArt: String, Codable, Hashable, Sendable, CaseIterable, Comp
     case schnitt
     /// Das Post-Blatt eines Videos (Auftrag VK4; eigener Weg `/videos/<id>/postblatt`).
     case postblatt
+    /// Ein Ort des Kontos (Auftrag VS13; eigener Weg `/orte/<id>`, gehört zum Konto, nicht zu einem Kanal).
+    case ort
 
     public static func < (links: DokumentArt, rechts: DokumentArt) -> Bool {
         allCases.firstIndex(of: links)! < allCases.firstIndex(of: rechts)!
@@ -41,6 +43,8 @@ public struct DokumentAdresse: Codable, Hashable, Sendable, Comparable, CustomSt
     public static func schnitt(video id: Kennung) -> DokumentAdresse { DokumentAdresse(.schnitt, id) }
     /// Das Post-Blatt eines Videos (ein Video hat höchstens ein Post-Blatt).
     public static func postblatt(video id: Kennung) -> DokumentAdresse { DokumentAdresse(.postblatt, id) }
+    /// Ein Ort des Kontos.
+    public static func ort(_ id: Kennung) -> DokumentAdresse { DokumentAdresse(.ort, id) }
 
     /// Weg auf dem Server (ohne `/api/v1`).
     public var weg: String {
@@ -52,6 +56,7 @@ public struct DokumentAdresse: Codable, Hashable, Sendable, Comparable, CustomSt
         case .dreh: return "/drehs/\(id.text)"
         case .schnitt: return "/videos/\(id.text)/schnitt"
         case .postblatt: return "/videos/\(id.text)/postblatt"
+        case .ort: return "/orte/\(id.text)"
         }
     }
 
@@ -71,6 +76,7 @@ public enum Dokument: Hashable, Sendable {
     case dreh(Dreh)
     case schnitt(SchnittDokument)
     case postblatt(PostBlatt)
+    case ort(Ort)
 
     public var art: DokumentArt {
         switch self {
@@ -81,6 +87,7 @@ public enum Dokument: Hashable, Sendable {
         case .dreh: return .dreh
         case .schnitt: return .schnitt
         case .postblatt: return .postblatt
+        case .ort: return .ort
         }
     }
 
@@ -93,6 +100,7 @@ public enum Dokument: Hashable, Sendable {
         case .dreh(let d): return .dreh(d.id)
         case .schnitt(let d): return .schnitt(video: d.videoId)
         case .postblatt(let d): return .postblatt(video: d.videoId)
+        case .ort(let d): return .ort(d.id)
         }
     }
 
@@ -105,11 +113,12 @@ public enum Dokument: Hashable, Sendable {
         case .plan(var d): d.version = version; return .plan(d)
         case .schnitt(var d): d.version = version; return .schnitt(d)
         case .postblatt(var d): d.version = version; return .postblatt(d)
+        case .ort(var d): d.version = version; return .ort(d)
         case .dreh: return self
         }
     }
 
-    /// Im Papierkorb (Kanal, Format, Video, Plan, Schnitt, Post-Blatt); ein Dreh ist nie im Papierkorb.
+    /// Im Papierkorb (Kanal, Format, Video, Plan, Schnitt, Post-Blatt, Ort); ein Dreh ist nie im Papierkorb.
     public var imPapierkorb: Bool {
         switch self {
         case .kanal(let d): return d.imPapierkorb
@@ -118,6 +127,7 @@ public enum Dokument: Hashable, Sendable {
         case .plan(let d): return d.imPapierkorb
         case .schnitt(let d): return d.imPapierkorb
         case .postblatt(let d): return d.geloeschtAm != nil
+        case .ort(let d): return d.geloeschtAm != nil
         case .dreh: return false
         }
     }
@@ -129,6 +139,7 @@ public enum Dokument: Hashable, Sendable {
     public var dreh: Dreh? { if case .dreh(let d) = self { return d } else { return nil } }
     public var schnitt: SchnittDokument? { if case .schnitt(let d) = self { return d } else { return nil } }
     public var postblatt: PostBlatt? { if case .postblatt(let d) = self { return d } else { return nil } }
+    public var ort: Ort? { if case .ort(let d) = self { return d } else { return nil } }
 
     /// Das Dokument als JSON nach `schema/` (so geht es an den Server).
     public func json() throws -> Data {
@@ -140,6 +151,7 @@ public enum Dokument: Hashable, Sendable {
         case .dreh(let d): return try Kodierung.schreiben(d)
         case .schnitt(let d): return try Kodierung.schreiben(d)
         case .postblatt(let d): return try Kodierung.schreiben(d)
+        case .ort(let d): return try Kodierung.schreiben(d)
         }
     }
 
@@ -153,6 +165,7 @@ public enum Dokument: Hashable, Sendable {
         case .dreh: return .dreh(try Kodierung.lesen(Dreh.self, aus: daten))
         case .schnitt: return .schnitt(try Kodierung.lesen(SchnittDokument.self, aus: daten))
         case .postblatt: return .postblatt(try Kodierung.lesen(PostBlatt.self, aus: daten))
+        case .ort: return .ort(try Kodierung.lesen(Ort.self, aus: daten))
         }
     }
 }
@@ -173,6 +186,7 @@ extension Dokument: Codable {
         case .dreh: self = .dreh(try c.decode(Dreh.self, forKey: .dokument))
         case .schnitt: self = .schnitt(try c.decode(SchnittDokument.self, forKey: .dokument))
         case .postblatt: self = .postblatt(try c.decode(PostBlatt.self, forKey: .dokument))
+        case .ort: self = .ort(try c.decode(Ort.self, forKey: .dokument))
         }
     }
 
@@ -187,6 +201,7 @@ extension Dokument: Codable {
         case .dreh(let d): try c.encode(d, forKey: .dokument)
         case .schnitt(let d): try c.encode(d, forKey: .dokument)
         case .postblatt(let d): try c.encode(d, forKey: .dokument)
+        case .ort(let d): try c.encode(d, forKey: .dokument)
         }
     }
 }

@@ -397,7 +397,8 @@ public enum Uebergabe {
                 // Oben die gewählte Kamera (dieselbe Regel wie im Rohschnitt: `Kamerawahl`; die Regie ist die
                 // Haupt-Kamera und hat immer ein Stück), darunter D, B, C.
                 let gewaehlt = Kamerawahl.waehlen(
-                    wunsch: teil.kameraWunsch, haupt: regieBuchstabe, tonGeraet: regieBuchstabe,
+                    wunsch: PlanErbe.kamera(in: eingabe.plan, stelle: ErbeStelle(kapitel: abschnitt, szene: teil)).wert,
+                    haupt: regieBuchstabe, tonGeraet: regieBuchstabe,
                     hat: { $0 == regieBuchstabe || kameraStueck[$0] != nil }).kamera
                 let obenNachUnten = [gewaehlt] + Kamerawahl.spurFolge.filter {
                     $0 != gewaehlt && ($0 == regieBuchstabe || kameraStueck[$0] != nil)

@@ -283,6 +283,7 @@ extension Dokument {
         case .dreh(let d): return d.maengel
         case .schnitt(let d): return d.maengel
         case .postblatt: return []
+        case .ort(let d): return d.maengel
         }
     }
 }

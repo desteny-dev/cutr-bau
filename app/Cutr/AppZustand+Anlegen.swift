@@ -242,7 +242,7 @@ extension AppZustand {
         case .plan(let plan): neu.plaene.append(plan)
         case .dreh(let dreh): neu.drehs.append(DrehMitEreignissen(dreh: dreh, ereignisse: []))
         case .schnitt(let schnitt): neu.schnitte.append(schnitt)
-        case .postblatt: break
+        case .postblatt, .ort: break
         }
         uebernehmen(neu)
         return .vorgemerkt

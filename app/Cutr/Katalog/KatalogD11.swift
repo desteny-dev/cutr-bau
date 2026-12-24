@@ -2,7 +2,7 @@ import SwiftUI
 import DrehKern
 
 /// Katalog-Einträge von Auftrag D11: die Schnitt-Seite, die Wege von den Take-Seiten in den Schnitt und „Film sichern“.
-/// Alle zeigen das erfundene Video „Der Tisch“ (`SchnittBeispiel`, `FilmSichernBeispiel`): sechs Stücke, gewählt ist 1.1 b mit
+/// Alle zeigen das erfundene Video „Der Tisch“ (`SchnittSeitenBeispiel`, `FilmSichernBeispiel`): sechs Stücke, gewählt ist 1.1 b mit
 /// drei Takes, Kamera D (dieses iPhone) und B. Blätter stehen hier fest unten (das System-Blatt zeichnet der Bilder-Test nicht).
 /// Der erste Eintrag jeder Seite zeigt sie so, wie man sie normal sieht.
 enum KatalogD11 {
@@ -13,35 +13,35 @@ enum KatalogD11 {
     static var eintraege: [KatalogEintrag] {
         [
             eintrag("schnitt", seite: schnitt, zustand: "Film oben, darunter die Reihen Zeiger, Kapitel, Stücke (◇ Empfehlung, ◆ deine) und Kamera; 1.1 b gewählt: Zeile mit Take, Länge, Kamera, Übergang, Bewertung und die Knöpfe Take, Kamera, Übergang, Hier teilen, Stelle raus; unten „Film sichern“", modus: .dunkel) {
-                seite(SchnittVorgabe(modell: SchnittBeispiel.modell()))
+                seite(SchnittVorgabe(modell: SchnittSeitenBeispiel.modell()))
             },
             eintrag("schnitt_hell", seite: schnitt, zustand: "dieselbe Seite, hell", modus: .hell) {
-                seite(SchnittVorgabe(modell: SchnittBeispiel.modell()))
+                seite(SchnittVorgabe(modell: SchnittSeitenBeispiel.modell()))
             },
             eintrag("schnitt_take", seite: schnitt, zustand: "Blatt „Take“: drei Takes von 1.1 b mit Kreis (welcher gilt), Länge und Inhalt, Bewertung gut · teils gut · schlecht mit ◇ Empfehlung und ◆ deine, „Alle Takes und Vorschau“", modus: .dunkel) {
-                seite(SchnittVorgabe(modell: SchnittBeispiel.modell(), blatt: .take))
+                seite(SchnittVorgabe(modell: SchnittSeitenBeispiel.modell(), blatt: .take))
             },
             eintrag("schnitt_kamera", seite: schnitt, zustand: "Blatt „Kamera“: Kam. D · Regie oder Kam. B für 1.1 b, darunter „Hier teilen“", modus: .dunkel) {
-                seite(SchnittVorgabe(modell: SchnittBeispiel.modell(), blatt: .kamera))
+                seite(SchnittVorgabe(modell: SchnittSeitenBeispiel.modell(), blatt: .kamera))
             },
             eintrag("schnitt_uebergang", seite: schnitt, zustand: "Blatt „Übergang“: wie 1.1 b beginnt, Harter Schnitt oder Blende", modus: .dunkel) {
-                seite(SchnittVorgabe(modell: SchnittBeispiel.modell(), blatt: .uebergang))
+                seite(SchnittVorgabe(modell: SchnittSeitenBeispiel.modell(), blatt: .uebergang))
             },
             eintrag("schnitt_stelle_raus", seite: schnitt, zustand: "Stelle raus: zwei Griffe um den Zeiger markieren 2 s in 1.1 b, darunter „Raus: … · 2,0 s“ mit Abbrechen und Raus", modus: .dunkel) {
-                let modell = SchnittBeispiel.modell()
+                let modell = SchnittSeitenBeispiel.modell()
                 seite(SchnittVorgabe(modell: modell, spanne: modell.rausAnfang))
             },
             eintrag("schnitt_stille", seite: schnitt, zustand: "Blatt „Stille“: Stille raus an, die Pausen je mit Raus oder Bleibt; in den Reihen gestrichelt, was herausgenommen ist", modus: .dunkel) {
-                seite(SchnittVorgabe(modell: SchnittBeispiel.modell(), blatt: .stille))
+                seite(SchnittVorgabe(modell: SchnittSeitenBeispiel.modell(), blatt: .stille))
             },
             eintrag("schnitt_rueckgaengig", seite: schnitt, zustand: "nach einem Tausch: Take 1 gilt, unten der Hinweis „Take 1 gewählt · Rückgängig“ (5 s), an den Reihen ↶", modus: .dunkel) {
-                let vorher = SchnittBeispiel.modell()
+                let vorher = SchnittSeitenBeispiel.modell()
                 var nachher = vorher
                 let text = nachher.tausche(take: 1)
                 seite(SchnittVorgabe(modell: nachher, hinweis: text, vorher: vorher))
             },
             eintrag("schnitt_luecke", seite: schnitt, zustand: "bei einem Stück fehlt die Aufnahme auf diesem iPhone: gestrichelt in der Reihe, schwarzes Bild mit „Aufnahme fehlt“", modus: .dunkel) {
-                seite(SchnittVorgabe(modell: SchnittBeispiel.mitLuecke()))
+                seite(SchnittVorgabe(modell: SchnittSeitenBeispiel.mitLuecke()))
             },
             eintrag("schnitt_leer", seite: schnitt, zustand: "noch nichts gedreht: der Eingang „Drehen“", modus: .dunkel) {
                 seite(SchnittVorgabe(modell: SchnittModell.aus(film: .leer)))

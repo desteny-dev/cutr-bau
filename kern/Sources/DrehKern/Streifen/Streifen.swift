@@ -66,7 +66,7 @@ public struct StreifenRechteck: Hashable, Sendable {
     /// Ton 1–5 (die Farbe des Abschnitts, zu dem das Rechteck gehört).
     public var farbNummer: Int
     public var gestrichelt: Bool
-    /// Nur bei Teilen: der Kamera-Wunsch.
+    /// Nur bei Teilen: der wirksame Kamera-Wunsch (`PlanErbe.kamera`, auch vom Kapitel oder Video geerbt).
     public var kamera: KameraBuchstabe?
     /// Beginn und Dauer in Millisekunden im Video (bei einem Marker Dauer 0).
     public var startMs: Int
@@ -197,11 +197,12 @@ public enum Streifen {
             for info in infos {
                 for t in info.teile {
                     let ohneText = t.teil.art == .sprechen && !PlanRechnung.wirdGesprochen(t.teil)
+                    let kamera = PlanErbe.kamera(in: plan, stelle: ErbeStelle(kapitel: info.abschnitt, szene: t.teil)).wert
                     teileZeile.append(StreifenRechteck(
                         art: .teil, kennung: t.teil.id, nummer: t.nummer,
                         x: punkt(t.start), breite: laenge(t.dauer), zeile: zeileTeile,
                         beschriftung: stufe == .nah ? textAnfang(t.teil) : t.teil.titel, dauerText: nil,
-                        farbNummer: info.abschnitt.farbe, gestrichelt: ohneText, kamera: t.teil.kameraWunsch,
+                        farbNummer: info.abschnitt.farbe, gestrichelt: ohneText, kamera: kamera,
                         startMs: t.start, dauerMs: t.dauer))
                 }
             }

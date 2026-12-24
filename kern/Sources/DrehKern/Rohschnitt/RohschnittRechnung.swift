@@ -193,7 +193,7 @@ struct RohschnittRechner {
                 }
 
                 // Kamera und Ton: eine Regel (`Kamerawahl`); „hat“ = die Kamera hat den ganzen Take (nicht die Zugabe).
-                let wunsch = teil.kameraWunsch
+                let wunsch = PlanErbe.kamera(in: e.plan, stelle: ErbeStelle(kapitel: abschnitt, szene: teil)).wert
                 var vonHand: KameraBuchstabe?
                 if let k = kor.kamera {
                     if let b = k.kamera, deckt(b, vonMs: take.vonMs, bisMs: take.bisMs, zeit: zeit) != nil {

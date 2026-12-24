@@ -326,6 +326,7 @@ public struct ServerNetz: Netz {
             case .dreh: return try d.decode(Huelle<Dreh>.self, from: daten).dokument.map { .dreh($0) }
             case .schnitt: return try d.decode(Huelle<SchnittDokument>.self, from: daten).dokument.map { .schnitt($0) }
             case .postblatt: return try d.decode(Huelle<PostBlatt>.self, from: daten).dokument.map { .postblatt($0) }
+            case .ort: return try d.decode(Huelle<Ort>.self, from: daten).dokument.map { .ort($0) }
             }
         } catch {
             throw NetzFehler.antwortUnlesbar(String(describing: error))
@@ -381,6 +382,7 @@ private struct DokumentUmschlag: Encodable {
         case .dreh(let d): try c.encode(d, forKey: .dokument)
         case .schnitt(let d): try c.encode(d, forKey: .dokument)
         case .postblatt(let d): try c.encode(d, forKey: .dokument)
+        case .ort(let d): try c.encode(d, forKey: .dokument)
         }
     }
 }

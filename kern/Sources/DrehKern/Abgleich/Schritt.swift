@@ -409,6 +409,7 @@ extension Schritt {
         case .plan(var d): d.geloeschtAm = neu(d.geloeschtAm); return .neu(.plan(d))
         case .schnitt(var d): d.geloeschtAm = neu(d.geloeschtAm); return .neu(.schnitt(d))
         case .postblatt(var d): d.geloeschtAm = neu(d.geloeschtAm); return .neu(.postblatt(d))
+        case .ort(var d): d.geloeschtAm = neu(d.geloeschtAm); return .neu(.ort(d))
         case .dreh: return .gehtNichtMehr(.dokumentFehlt)
         }
     }
