@@ -248,6 +248,47 @@ struct D10Tests {
         #expect(abs(klein.gesamt - 100) < 0.001)
     }
 
+    @Test("Zonen: Ist der Nachbar am kleinsten, schiebt der Griff den nächsten vor sich her, in beide Richtungen")
+    func zonenSchieben() {
+        // Der Text ist ganz groß: Der obere Griff nimmt erst der Timeline, dann dem Text den Platz.
+        let textGross = AufnahmeZonen(video: 120, timeline: 88, text: 392)
+        let runter = textGross.gezogen(.videoTimeline, um: 200)
+        #expect(runter == AufnahmeZonen(video: 320, timeline: 88, text: 192))
+        let ganz = textGross.gezogen(.videoTimeline, um: 10_000)
+        #expect(ganz == AufnahmeZonen(video: 416, timeline: 88, text: 96))
+        // Das Video ist ganz groß: Der untere Griff nimmt nach oben erst der Timeline, dann dem Video den Platz.
+        let videoGross = AufnahmeZonen(video: 416, timeline: 88, text: 96)
+        #expect(videoGross.gezogen(.timelineText, um: -150) == AufnahmeZonen(video: 266, timeline: 88, text: 246))
+        #expect(videoGross.gezogen(.timelineText, um: -10_000) == AufnahmeZonen(video: 120, timeline: 88, text: 392))
+        // Zurückgezogen steht alles wie vor dem Zug.
+        #expect(textGross.gezogen(.videoTimeline, um: 0) == textGross)
+    }
+
+    @Test("Rhythmus: Hinter jeder Zeile stehen ihre Videos, die erledigten zuerst, dann die offenen nach Tag")
+    func rhythmusVideos() throws {
+        let zone = Takt.standardZeitzone
+        let heute = Kalendertag(jahr: 2026, monat: 12, tag: 24)
+        let jetzt = heute.beginn(in: zone)
+        let format = Kennung()
+        let kanal = Kennung()
+        func video(_ titel: String, _ format: Kennung?, termin: Kalendertag?) -> Video {
+            var v = Video(kanalId: kanal, titel: titel, angelegtAm: jetzt)
+            v.formatId = format
+            v.termin = termin
+            return v
+        }
+        let videos = [
+            video("Morgen", format, termin: heute.plus(tage: 1)),
+            video("Überfällig", format, termin: heute.plus(tage: -20)),
+            video("Nächstes Jahr", format, termin: heute.plus(tage: 60)),
+            video("Anderes Format", nil, termin: heute),
+        ]
+        let grenzen = Takt.zeitraum(.woche, um: jetzt)
+        let zeile = TaktZeile(formatId: format, name: "60 Days", erledigt: 0, ziel: 3, zeitraum: .woche, von: grenzen.von, bis: grenzen.bis)
+        let eintraege = DrehUebersicht.eintraege(videos: videos, staende: [:], formate: [], heute: heute)
+        #expect(zeile.videos(in: eintraege).map(\.video.titel) == ["Überfällig", "Morgen"])
+    }
+
     // MARK: Menü „Weitere Optionen“
 
     @Test("Menü: Warnungen nur mit Warnung und oben; Kameras nur mit mehr als einer")

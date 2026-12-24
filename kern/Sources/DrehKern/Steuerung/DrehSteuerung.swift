@@ -74,10 +74,17 @@ public actor DrehSteuerung {
     private struct DynamischerStart: Sendable {
         var bereichId: Kennung?
         var abHier: Bool
+        /// FS1: die Aufnahme-Spanne (`AufnahmeSpanne.start`); nil = ohne Angabe.
+        var bisBereichId: Kennung? = nil
+        var vonSatz: Int? = nil
+        var bisSatz: Int? = nil
     }
 
     /// Auftrag DA12: der Start der ersten Aufnahme, wie die Seite ihn gewählt hat (`DrehSeite.start(auswahl:)`); nil = das ganze Video.
     private var gewaehlterStart: DynamischerStart?
+
+    /// Auftrag FS1: die Aufnahme-Spanne der Film-Seite. Ist sie gesetzt, dreht jede Aufnahme genau sie (statt Auswahl oder Zeiger).
+    private var spanne: SpannenStart?
 
     /// - Parameters:
     ///   - ablauf: ein neuer `DrehAblauf` oder ein wiederhergestellter (`wiederaufnehmen`).
@@ -466,6 +473,12 @@ public actor DrehSteuerung {
         gewaehlterStart = DynamischerStart(bereichId: bereichId, abHier: abHier)
     }
 
+    /// Auftrag FS1: Die Film-Seite gibt die Aufnahme-Spanne (`AufnahmeSpanne.start`); jede folgende Aufnahme dreht genau sie, bis eine
+    /// neue gesetzt wird. nil = wie vorher (Auswahl, danach der Zeiger). Bei den anderen Drehs ohne Wirkung.
+    public func spanneSetzen(_ start: SpannenStart?) {
+        spanne = start
+    }
+
     /// Ist die Erkennung (für die nächste Aufnahme) an?
     public func erkennungIstAn() -> Bool {
         erkennungAn
@@ -484,6 +497,12 @@ public actor DrehSteuerung {
     /// Womit die nächste Aufnahme beginnt. Die erste: kein Bereich (das ganze Video), nicht „Ab hier“. Danach (nach einer Pause): beim Zeiger,
     /// und „Ab hier“ war schon gewählt oder die erste Aufnahme hatte keinen Bereich (dann reicht die Auswahl bis zum Ende, wie vorher).
     private func dynamischerStart() -> DynamischerStart {
+        // „Ab hier“: Die Aufnahme stoppt nie von selbst, und am Ende der Spanne nimmt Weiter den nächsten Bereich dazu (Konzept 13, 3.3);
+        // darum hört die Erkennung bis zum Ende des Videos mit. Wo die Spanne endet, sagen `bis_bereich_id` und `bis_satz`.
+        if let spanne {
+            return DynamischerStart(bereichId: spanne.bereichId, abHier: true, bisBereichId: spanne.bisBereichId,
+                                    vonSatz: spanne.vonSatz, bisSatz: spanne.bisSatz)
+        }
         guard let erste = ablauf.ereignisse.first(where: { $0.art == .aufnahmeStart }) else {
             return gewaehlterStart ?? DynamischerStart(bereichId: nil, abHier: false)
         }
@@ -673,7 +692,8 @@ public actor DrehSteuerung {
         do {
             if kopie.dreh.art == .dynamisch {
                 let start = c.start ?? DynamischerStart(bereichId: nil, abHier: false)
-                neu = try kopie.aufnahmeStarten(bereichId: start.bereichId, erkennung: erkennungAn, abHier: start.abHier, zeitMs: t)
+                neu = try kopie.aufnahmeStarten(bereichId: start.bereichId, erkennung: erkennungAn, abHier: start.abHier, zeitMs: t,
+                                                bisBereichId: start.bisBereichId, vonSatz: start.vonSatz, bisSatz: start.bisSatz)
             } else {
                 neu = try kopie.eingabe(c.art, zeitMs: t)
             }

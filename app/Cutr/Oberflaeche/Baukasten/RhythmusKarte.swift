@@ -85,7 +85,7 @@ struct RhythmusKarte: View {
         // Ein Teil der Karte (ohne Trennlinien): Kopf, Zeilen und Rest gehören zusammen.
         VStack(alignment: .leading, spacing: 0) {
             heuteKopf(zeitraum: zeitraum)
-            RhythmusAbschnitt(zeilen: imZeitraum)
+            RhythmusAbschnitt(zeilen: imZeitraum, plattform: plattform, oeffne: oeffne)
             if let rest = RhythmusZeitraum.rest(zeilen: imZeitraum, zeitraum: zeitraum, heute: zustand.heute) {
                 Nebentext(rest)
                     .padding(.horizontal, Abstand.rand)
@@ -216,17 +216,60 @@ struct RhythmusKarte: View {
 
 /// Die Reihen der Ansicht „Heute“: eine Reihe je Ziel. D12: ohne Überschrift; die Kugeln aller Reihen stehen in einer Spalte
 /// so breit wie die längste Reihe (`RhythmusZeitraum.kugelSpalten`) und beginnen links.
+/// Antippen klappt die Videos hinter der Reihe auf (`TaktZeile.videos`), jedes öffnet seine Seite; darunter legt „Neues Video“
+/// eines mit diesem Format an.
 struct RhythmusAbschnitt: View {
     @Environment(AppZustand.self) private var zustand
     let zeilen: [TaktZeile]
+    var plattform: Plattform? = nil
+    let oeffne: (Ziel) -> Void
+    /// Die aufgeklappte Reihe (`schluessel`); höchstens eine.
+    @State private var offen: String?
+
+    private func schluessel(_ zeile: TaktZeile) -> String {
+        zeile.formatId?.text ?? "einzeln"
+    }
 
     var body: some View {
         let spalten = RhythmusZeitraum.kugelSpalten(zeilen: zeilen)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(zeilen, id: \.self) { zeile in
-                TaktReihe(zeile: zeile, farbe: zustand.formatFarbe(zeile.formatId), mitKugeln: true, kugelSpalten: spalten)
+                let istOffen = offen == schluessel(zeile)
+                Taste(haptik: .leicht, stil: .zeile, aktion: {
+                    Bewegung.mit(.wechsel) { offen = istOffen ? nil : schluessel(zeile) }
+                }) {
+                    HStack(spacing: 0) {
+                        TaktReihe(zeile: zeile, farbe: zustand.formatFarbe(zeile.formatId), mitKugeln: true, kugelSpalten: spalten)
+                        Image(systemName: "chevron.down")
+                            .font(Schrift.beschriftung.font)
+                            .foregroundStyle(Farbe.nebentext.wert)
+                            .rotationEffect(.degrees(istOffen ? 180 : 0))
+                            .padding(.trailing, Abstand.rand)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier(Bedienkennung.rhythmus("reihe_" + schluessel(zeile)))
+                if istOffen { videos(zeile) }
             }
         }
+    }
+
+    @ViewBuilder
+    private func videos(_ zeile: TaktZeile) -> some View {
+        ForEach(zeile.videos(in: zustand.drehEintraege, plattform: plattform), id: \.video.id) { eintrag in
+            DrehVideoZeile(eintrag: eintrag) { oeffne(.video(eintrag.video.id)) }
+        }
+        Taste(haptik: .leicht, stil: .zeile, aktion: { zustand.zeigeAnlegen(.video(formatId: zeile.formatId)) }) {
+            Zeile("Neues Video", vorne: {
+                Image(systemName: "plus")
+                    .font(Schrift.symbol.font)
+                    .foregroundStyle(Farbe.nebentext.wert)
+                    .frame(width: Mass.tippMin)
+                    .accessibilityHidden(true)
+            })
+        }
+        .accessibilityIdentifier(Bedienkennung.rhythmus("neu_" + schluessel(zeile)))
     }
 }
 

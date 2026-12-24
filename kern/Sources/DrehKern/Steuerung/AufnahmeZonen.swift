@@ -134,23 +134,27 @@ public struct AufnahmeZonen: Hashable, Sendable {
         return geklemmt(video: video, timeline: timeline, gesamt: gesamt, mitTimeline: mitTimeline)
     }
 
-    /// Ein Griff wird um `um` pt gezogen (positiv = nach unten). Video|Timeline verschiebt die Grenze zwischen Video und Timeline
-    /// (der Text bleibt gleich, solange die Timeline nicht unter ihre Mindestgröße fällt); Timeline|Text die zwischen Timeline
-    /// und Text. Keine Zone wird kleiner als ihre Mindestgröße, die Summe bleibt gleich.
+    /// Ein Griff wird um `um` pt gezogen (positiv = nach unten). Zuerst wird der Nachbar kleiner; ist er am kleinsten, schiebt der
+    /// Griff den nächsten Griff vor sich her und nimmt dem übernächsten Bereich den Platz (24.12.: vorher blieb er stehen).
+    /// Keine Zone wird kleiner als ihre Mindestgröße, die Summe bleibt gleich. Gerechnet wird immer ab dem Beginn des Zugs: Zieht
+    /// man zurück, steht alles wieder wie vorher.
     public func gezogen(_ griff: AufnahmeGriff, um: Double, mitTimeline: Bool = true) -> AufnahmeZonen {
         let summe = gesamt
         guard mitTimeline else {
             return Self.geklemmt(video: video + um, timeline: Self.ohneTimeline, gesamt: summe, mitTimeline: false)
         }
+        // Die zwei Grenzen von oben: unter dem Video und unter der Timeline.
+        var oben = video
+        var unten = video + timeline
         switch griff {
         case .videoTimeline:
-            let neuesVideo = min(max(video + um, Self.mindestVideo), summe - text - Self.mindestTimeline)
-            let ergebnis = AufnahmeZonen(video: neuesVideo, timeline: summe - text - neuesVideo, text: text)
-            return Self.geklemmt(video: ergebnis.video, timeline: ergebnis.timeline, gesamt: summe, mitTimeline: true)
+            oben = min(max(oben + um, Self.mindestVideo), summe - Self.mindestText - Self.mindestTimeline)
+            unten = max(unten, oben + Self.mindestTimeline)
         case .timelineText:
-            let neueTimeline = min(max(timeline + um, Self.mindestTimeline), summe - video - Self.mindestText)
-            return Self.geklemmt(video: video, timeline: neueTimeline, gesamt: summe, mitTimeline: true)
+            unten = min(max(unten + um, Self.mindestVideo + Self.mindestTimeline), summe - Self.mindestText)
+            oben = min(oben, unten - Self.mindestTimeline)
         }
+        return Self.geklemmt(video: oben, timeline: unten - oben, gesamt: summe, mitTimeline: true)
     }
 
     /// Klemmt Video und Timeline so, dass alle drei mindestens ihre Mindestgröße haben (soweit die Höhe reicht); der Text ist

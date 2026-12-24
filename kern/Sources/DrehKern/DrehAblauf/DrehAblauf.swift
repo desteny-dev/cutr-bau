@@ -606,15 +606,19 @@ extension DrehAblauf {
 
     /// Eine Aufnahme beginnt (nur `dynamisch`, nur bereit oder in Pause): schreibt `aufnahme_start` mit Bereich (wahlweise),
     /// dem Schalter der Erkennung und „Ab hier“. Es gibt keinen Take-Start: die Takes entstehen erst aus den Wörtern.
+    /// FS1: Die Aufnahme-Spanne der Film-Seite (`AufnahmeSpanne.start`) gibt dazu `bisBereichId`, `vonSatz`, `bisSatz` (nil = ohne Angabe).
     @discardableResult
-    public mutating func aufnahmeStarten(bereichId: Kennung?, erkennung: Bool, abHier: Bool, zeitMs: Int) throws -> [Ereignis] {
+    public mutating func aufnahmeStarten(bereichId: Kennung?, erkennung: Bool, abHier: Bool, zeitMs: Int,
+                                         bisBereichId: Kennung? = nil, vonSatz: Int? = nil,
+                                         bisSatz: Int? = nil) throws -> [Ereignis] {
         guard zeitMs >= letzteZeitMs, zeitMs >= 0 else { throw DrehFehler.zeitZurueck }
         guard dreh.art == .dynamisch, zustand == .bereit || zustand == .pause else {
             throw DrehFehler.nichtMoeglich(zustand)
         }
         nachlaufAbschliessen(vor: zeitMs)
         let e = Ereignis.aufnahmeStart(drehId: dreh.id, regieId: geraetId, zeitMs: zeitMs, bereichId: bereichId,
-                                       erkennung: erkennung, abHier: abHier)
+                                       erkennung: erkennung, abHier: abHier, bisBereichId: bisBereichId, vonSatz: vonSatz,
+                                       bisSatz: bisSatz)
         aufnehmen(e)
         return [e]
     }

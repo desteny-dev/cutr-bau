@@ -153,13 +153,8 @@ public struct PlanGliederung: Hashable, Sendable {
     ) -> [PlanKnoten] {
         let ohneDoppelte = gueltigeAbschnitte(von: szene)
         guard !ohneDoppelte.isEmpty else { return [] }
-        let saetze = szene.text
-        // Zeit am Anfang jedes Satzes: Wörter davor, wie die Timeline der Aufnahme sie rechnet.
-        func anfang(satz: Int) -> Int {
-            if satz <= 0 { return szeneVon }
-            let woerter = PlanRechnung.woerter(saetze: Array(saetze.prefix(satz)))
-            return min(szeneBis, szeneVon + PlanRechnung.dauerMs(woerter: woerter, tempo: tempo))
-        }
+        let anfaenge = satzAnfaenge(von: szene, szeneVon: szeneVon, szeneBis: szeneBis, tempo: tempo)
+        func anfang(satz: Int) -> Int { satz > 0 && satz < anfaenge.count ? anfaenge[satz] : szeneVon }
         var ergebnis: [PlanKnoten] = []
         for (stelle, eintrag) in ohneDoppelte.enumerated() {
             let von = anfang(satz: eintrag.abSatz)
@@ -170,6 +165,16 @@ public struct PlanGliederung: Hashable, Sendable {
                     nummer: stelle + 1, vonMs: von, bisMs: bis, farbe: farbe, szeneId: szene.id, bleibtFuerSpaeter: spaeter))
         }
         return ergebnis
+    }
+
+    /// Die Zeit am Anfang jedes Satzes der Szene (Stelle = Satz-Nummer im Text, ab 0), im ganzen Video (die einzige Stelle dieser
+    /// Regel): die Wörter davor, wie die Timeline der Aufnahme sie rechnet; nie hinter dem Ende der Szene. Der erste Satz beginnt mit der Szene.
+    public static func satzAnfaenge(von szene: Teil, szeneVon: Int, szeneBis: Int, tempo: Int?) -> [Int] {
+        szene.text.indices.map { satz in
+            if satz <= 0 { return szeneVon }
+            let woerter = PlanRechnung.woerter(saetze: Array(szene.text.prefix(satz)))
+            return min(szeneBis, szeneVon + PlanRechnung.dauerMs(woerter: woerter, tempo: tempo))
+        }
     }
 
     /// Die Abschnitte einer Szene, die gelten, in Reihenfolge (die einzige Stelle dieser Regel): Der Satz, bei dem der Abschnitt

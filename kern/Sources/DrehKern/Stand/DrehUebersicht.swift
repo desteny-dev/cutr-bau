@@ -331,6 +331,21 @@ extension DrehEintrag {
     }
 }
 
+extension TaktZeile {
+    /// Die Videos hinter dieser Zeile des Rhythmus (24.12.: antippbar): zuerst die erledigten des Zeitraums (gezählt wie im Takt),
+    /// dann die offenen, die bis zu seinem Ende dran sind, auch überfällige, nach Tag.
+    public func videos(in eintraege: [DrehEintrag], plattform: Plattform? = nil, zeitzone: TimeZone = Takt.standardZeitzone) -> [DrehEintrag] {
+        let eigene = eintraege.filter { $0.video.formatId == formatId && $0.video.originalId == nil }
+        let erledigte = eigene.filter { eintrag in
+            guard let erster = eintrag.video.ersterPost(auf: plattform) else { return false }
+            return erster >= von && erster < bis
+        }
+        let ende = Kalendertag(zeitpunkt: bis, zeitzone: zeitzone)
+        let offene = eigene.filter { $0.zeichen.istOffen && $0.tag < ende }
+        return erledigte + offene
+    }
+}
+
 /// Der Tab Dreh: Wochenstreifen, Monat, Verzug, Aktivität der Formate und die Regeln dazu.
 public enum DrehUebersicht {
     /// „seit 1 Tag im Verzug“, „seit 10 Tagen im Verzug“.
