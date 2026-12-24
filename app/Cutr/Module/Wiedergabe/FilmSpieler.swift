@@ -85,8 +85,8 @@ final class FilmSpieler {
         film = quelle.film
         let stelle = film.geklemmt(positionMs)
         player.replaceCurrentItem(with: aufbau.eintrag())
-        positionMs = stelle
-        player.seek(to: FilmKomposition.zeit(stelle), toleranceBefore: .zero, toleranceAfter: .zero)
+        // Über `springen`: In einer `async`-Funktion nähme Swift sonst die wartende Fassung von `seek`.
+        springen(zuMs: stelle)
         if lief { player.play() }
     }
 

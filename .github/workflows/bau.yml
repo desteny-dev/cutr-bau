@@ -144,7 +144,7 @@ jobs:
           perl -pi -e "s/CURRENT_PROJECT_VERSION = [0-9]+;/CURRENT_PROJECT_VERSION = $NEUE;/g" app/Cutr.xcodeproj/project.pbxproj
           grep -q "CURRENT_PROJECT_VERSION = $NEUE;" app/Cutr.xcodeproj/project.pbxproj
       - name: .ipa bauen
-        run: xcode-project build-ipa --project app/Cutr.xcodeproj --scheme Cutr > /tmp/ipa.log 2>&1 || { grep -E 'error|FAILED|failed with' /tmp/ipa.log | perl -pe 's/:\x20error:/ FEHLER:/' | head -40; echo '--- Ende des Logs ---'; tail -40 /tmp/ipa.log | perl -pe 's/:\x20error:/ FEHLER:/'; exit 1; }
+        run: xcode-project build-ipa --project app/Cutr.xcodeproj --scheme Cutr > /tmp/ipa.log 2>&1 || { grep -E '❌|error|FAILED|failed with' -A3 /tmp/ipa.log | cut -c1-400 | perl -pe 's/:\x20error:/ FEHLER:/' | head -60 || true; echo '--- Ende des Logs ---'; tail -40 /tmp/ipa.log | cut -c1-400 | perl -pe 's/:\x20error:/ FEHLER:/'; exit 1; }
       # Der Start-Schalter des Rundgangs (Test-Konto) darf nie in TestFlight landen.
       - name: Kein Test-Schalter in der .ipa
         run: bash app/ci.sh ohne-rundgang build/ios/ipa/*.ipa
