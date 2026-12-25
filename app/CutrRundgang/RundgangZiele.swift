@@ -2,25 +2,28 @@ import Foundation
 
 /// Eine Stelle, die der Rundgang sucht: was der Mensch will (`absicht`, steht so im Bericht) und woran der Test sie erkennt.
 /// `kennung` ist die ganze Bedienkennung oder, mit `anfang`, ihr Anfang (dann zählt jedes Element, dessen Kennung so beginnt);
-/// `beschriftung` muss zusätzlich im vorgelesenen Text stehen; Kennungen in `ohne` zählen nicht.
+/// `beschriftung` muss zusätzlich im vorgelesenen Text stehen, `muster` (regulärer Ausdruck) auf den ganzen vorgelesenen Text
+/// passen; Kennungen in `ohne` zählen nicht.
 struct RundgangStelle {
     let absicht: String
     let kennung: String
     var anfang = false
     var beschriftung: String? = nil
+    var muster: String? = nil
     var ohne: [String] = []
 
     /// So steht die Stelle in einer Fehlermeldung: Absicht und genaue Suche.
     var beschreibung: String {
         var teile = [anfang ? "Kennung beginnt mit „\(kennung)“" : "Kennung „\(kennung)“"]
         if let beschriftung { teile.append("Beschriftung enthält „\(beschriftung)“") }
+        if let muster { teile.append("Beschriftung passt auf „\(muster)“") }
         return absicht + " (" + teile.joined(separator: ", ") + ")"
     }
 }
 
-/// Alle Stellen des Rundgangs an einem Ort, geordnet nach der Absicht des Nutzers (Auftrag RG).
+/// Alle Stellen des Rundgangs an einem Ort, geordnet nach der Absicht des Nutzers (Aufträge RG, RG2).
 /// Die Kennungen kommen nur aus `Bedienkennung` (`app/Cutr/Oberflaeche/Baukasten/Bedienkennung.swift`, dieselbe Datei wie in der App).
-/// Bauen FP, SN, KE oder OP eine Seite um, ändert sich höchstens diese Datei; der Ablauf in `Rundgang.swift` sagt nur die Absicht.
+/// Baut jemand eine Seite um, ändert sich höchstens diese Datei; der Ablauf in `Rundgang.swift` sagt nur die Absicht.
 enum RundgangZiele {
     // MARK: Test-Konto (erfunden; gleich wie `RundgangNetz.email` / `.code` im Kern, den dieses Ziel nicht einbindet)
 
@@ -31,9 +34,23 @@ enum RundgangZiele {
     static let formatName = "Rundgang Format"
     static let formatKuerzel = "RGF"
     static let videoMitPlan = "Rundgang Eins"
-    static let videoOhnePlan = "Rundgang Zwei"
-    static let videoDrehSeite = "Rundgang Fünf"
     static let planThema = "Ein Rundgang durch die App"
+    /// Die drei Zeilen des eigenen Plans (Weg 1): die ersten drei Sätze des Probe-Texts, den die Test-Stimme im Simulator in Echtzeit
+    /// spricht (200 ms je Wort, zusammen rund 7 s). Nur dann erkennt der Dreh die Takes. Gleich wie `RundgangNetz.anfangSaetze`
+    /// (geprüft von `RGRundgangNetzTests.anfangKennungImRundgang`).
+    static let planZeilen = [
+        "Willkommen zurück auf dem Kanal.",
+        "Heute zeige ich dir Schritt für Schritt, wie aus einer kleinen Idee ein fertiges Video wird, ganz ohne Aufregung und ohne teure Technik.",
+        "Alles beginnt mit einem einfachen Satz.",
+    ]
+    static let zeileVonHand = "Noch ein Satz von Hand."
+
+    // MARK: Der vorbereitete Anfang (Nachtrag 4: `RundgangNetz.anfang` im Kern, Start-Schalter `-rundgang-vorbereitet`)
+    // Der Kern-Test `RGRundgangNetzTests.anfangKennungImRundgang` prüft, dass diese drei Texte gleich wie im Kern sind.
+
+    static let anfangKanalKennung = "b9eced7d-b147-4d83-a79a-e58264edd7f8"
+    static let anfangKanalName = "Vorbereiteter Kanal"
+    static let anfangVideo = "Vorbereitet Plan"
 
     // MARK: Anmelden
 
@@ -49,12 +66,21 @@ enum RundgangZiele {
     static let tabKanal = RundgangStelle(absicht: "Tab Kanal", kennung: Bedienkennung.tabKanal)
     static let konto = RundgangStelle(absicht: "Konto (Kopf)", kennung: Bedienkennung.konto)
 
-    // MARK: Kanal anlegen
+    // MARK: Kanal anlegen und wählen
 
     static let kanalNeu = RundgangStelle(absicht: "Eingang „Kanal anlegen“", kennung: Bedienkennung.kanalNeu)
     static let kanalNameFeld = RundgangStelle(absicht: "Feld Name des Kanals", kennung: Bedienkennung.kanalName)
     static let kanalYouTube = RundgangStelle(absicht: "Plattform YouTube", kennung: Bedienkennung.kanalPlattformWahl("youtube"))
     static let kanalAnlegen = RundgangStelle(absicht: "Knopf „Kanal anlegen“", kennung: Bedienkennung.kanalAnlegen)
+    static let kanalWahl = RundgangStelle(absicht: "Kanal-Pille", kennung: Bedienkennung.kanalWahl)
+    static let kanalZu = RundgangStelle(absicht: "Fläche neben der Kanal-Pille", kennung: Bedienkennung.kanalZu)
+    static func kanal(kennung: String) -> RundgangStelle {
+        RundgangStelle(absicht: "Kanal in der Kanal-Pille", kennung: Bedienkennung.kanal(kennung: kennung))
+    }
+    /// Ein Kanal in der offenen Kanal-Pille, erkannt am Namen (Rückfall, wenn die Kennung nicht passt).
+    static func kanalMitNamen(_ name: String) -> RundgangStelle {
+        RundgangStelle(absicht: "Kanal „\(name)“ in der Kanal-Pille", kennung: Bedienkennung.kanalPraefix, anfang: true, beschriftung: name)
+    }
 
     // MARK: Format anlegen
 
@@ -66,6 +92,7 @@ enum RundgangZiele {
     // MARK: Neues Video
 
     static let neuesVideo = RundgangStelle(absicht: "„Neues Video“ (Tab Dreh)", kennung: Bedienkennung.drehTab("neu"))
+    static let losfilmen = RundgangStelle(absicht: "„Losfilmen“ (Blatt Neues Video)", kennung: Bedienkennung.drehTab("losfilmen"))
     static let feldNeuesFormat = RundgangStelle(
         absicht: "Feld „Neues Format“ (Blatt Neues Video)", kennung: Bedienkennung.neuesVideoFeld("neues_format"))
     static let feldOhneFormat = RundgangStelle(
@@ -79,69 +106,117 @@ enum RundgangZiele {
     static let videoTitelFeld = RundgangStelle(absicht: "Feld Titel des Videos", kennung: Bedienkennung.videoTitel)
     static let videoAnlegen = RundgangStelle(absicht: "Knopf „Video anlegen“", kennung: Bedienkennung.videoAnlegen)
 
-    /// Ein Video in einer Liste (Dreh, Archiv, Kanal), erkannt am Titel im vorgelesenen Text.
+    /// Ein Video in einer Liste (Dreh, Archiv, Kanal, Rhythmus), erkannt am Titel im vorgelesenen Text.
     static func video(_ titel: String) -> RundgangStelle {
         RundgangStelle(absicht: "Video „\(titel)“ in der Liste", kennung: Bedienkennung.videoPraefix, anfang: true, beschriftung: titel)
     }
+    /// Das losgefilmte Video: Es heißt nach Tag und Uhrzeit („Video 24.12. 14:05“, Kern: `Losfilmen`).
+    static let videoLosgefilmt = RundgangStelle(
+        absicht: "Das losgefilmte Video („Video T.M. HH:MM“) in der Liste", kennung: Bedienkennung.videoPraefix, anfang: true,
+        muster: "(?s).*Video [0-9]{1,2}\\.[0-9]{1,2}\\. [0-9]{1,2}:[0-9]{2}.*")
+    /// Irgendein Video in einer Liste.
+    static let irgendeinVideo = RundgangStelle(
+        absicht: "Ein Video in der Liste", kennung: Bedienkennung.videoPraefix, anfang: true)
 
     // MARK: Video-Seite
 
     static let videoDrehen = RundgangStelle(absicht: "„Drehen“ (Video-Seite)", kennung: Bedienkennung.videoSeite("drehen"))
-    static let videoTakes = RundgangStelle(absicht: "„Takes“ (Video-Seite)", kennung: Bedienkennung.videoSeite("takes"))
     static let videoSchneiden = RundgangStelle(absicht: "„Schneiden“ (Video-Seite)", kennung: Bedienkennung.videoSeite("schneiden"))
-    /// Den Einstieg „Plan von Hand“ gibt es nicht (berichte/RG_SACKGASSEN.md); gesucht wird er trotzdem, damit er im Bericht steht.
-    static let planVonHand = RundgangStelle(
-        absicht: "Einstieg „Plan von Hand“ (Plan erstellen)", kennung: Bedienkennung.planErstellen("hand"))
+    static let videoPlan = RundgangStelle(absicht: "Der Plan (Video-Seite)", kennung: Bedienkennung.videoSeite("plan"))
+    static let videoPlanErstellen = RundgangStelle(
+        absicht: "„Plan erstellen“ (Video-Seite)", kennung: Bedienkennung.videoSeite("plan_erstellen"))
 
     // MARK: Plan erstellen (Claude, hier der nachgebaute Server)
 
     static let planThemaFeld = RundgangStelle(absicht: "Feld „Worum geht's?“", kennung: Bedienkennung.planErstellen("thema"))
     static let planHaupt = RundgangStelle(
-        absicht: "Hauptknopf „Plan erstellen“ (Planen lassen / Plan ansehen)", kennung: Bedienkennung.planErstellen("haupt"))
-    static let planAntwort = RundgangStelle(absicht: "Antwort von Claude", kennung: Bedienkennung.planErstellen("antwort"))
-    static let planKopf = RundgangStelle(absicht: "Kopf der Plan-Seite", kennung: Bedienkennung.planSeite("kopf"))
+        absicht: "Hauptknopf (Planen lassen / Vorschlag ansehen)", kennung: Bedienkennung.planErstellen("haupt"))
+    static let planTrotzdem = RundgangStelle(
+        absicht: "„Trotzdem planen lassen“", kennung: Bedienkennung.planErstellen("trotzdem"))
+    static let planSelbstSchreiben = RundgangStelle(
+        absicht: "„Selbst schreiben“ (Plan erstellen)", kennung: Bedienkennung.planErstellen("selbst_schreiben"))
+    static let planVorschlag = RundgangStelle(
+        absicht: "Der Vorschlag von Claude (lesbar wie ein Plan)", kennung: Bedienkennung.planErstellen("vorschlag"))
+    static let planAnnehmen = RundgangStelle(absicht: "„Annehmen“ (Vorschlag)", kennung: Bedienkennung.planErstellen("annehmen"))
+    static let planAnnehmenJa = RundgangStelle(
+        absicht: "Bestätigung „Annehmen“", kennung: Bedienkennung.planErstellen("annehmen_ja"))
+    static let planStand = RundgangStelle(absicht: "Stand „Plan erstellen“", kennung: Bedienkennung.planErstellen("stand"))
 
-    // MARK: Dreh-Seite
+    // MARK: Plan-Seite (von Hand)
 
-    static let drehStart = RundgangStelle(absicht: "Knopf Start (Dreh-Seite)", kennung: Bedienkennung.aufnahme("knopf_start"))
-    static let drehStopp = RundgangStelle(absicht: "Knopf Stopp (Dreh-Seite)", kennung: Bedienkennung.aufnahme("knopf_stopp"))
-    static let drehWeiter = RundgangStelle(absicht: "Knopf Weiter (Dreh-Seite)", kennung: Bedienkennung.aufnahme("knopf_weiter"))
-    static let drehNochmal = RundgangStelle(absicht: "Knopf Nochmal (Dreh-Seite)", kennung: Bedienkennung.aufnahme("knopf_nochmal"))
-    static let drehVorbereiten = RundgangStelle(
-        absicht: "Dreh-Seite bereitet vor", kennung: Bedienkennung.aufnahme("dreh_vorbereiten"))
-    static let drehMeldung = RundgangStelle(absicht: "Hinweis der Dreh-Seite", kennung: Bedienkennung.aufnahme("dreh_meldung"))
-    static let optionen = RundgangStelle(absicht: "Menü „Optionen“ (Dreh-Seite)", kennung: Bedienkennung.aufnahme("kamera_menue"))
-    static let optionenAnsicht = RundgangStelle(
-        absicht: "Offenes Menü „Optionen“", kennung: Bedienkennung.aufnahme("kamera_menue_ansicht"))
-    static let optionenZu = RundgangStelle(absicht: "✕ im Menü „Optionen“", kennung: Bedienkennung.aufnahme("kamera_menue_zu"))
-    static let drehBeenden = RundgangStelle(absicht: "„Dreh beenden“ (Menü)", kennung: Bedienkennung.aufnahme("dreh_beenden"))
-    static let kameraVorn = RundgangStelle(absicht: "Kamera vorn (Menü)", kennung: Bedienkennung.aufnahme("kamera_vorn"))
-    static let kameraHinten = RundgangStelle(absicht: "Kamera hinten (Menü)", kennung: Bedienkennung.aufnahme("kamera_hinten"))
-    static let textAblesen = RundgangStelle(absicht: "Text: Ablesen (Menü)", kennung: Bedienkennung.aufnahme("text_ablesen"))
-    static let textFrei = RundgangStelle(absicht: "Text: Frei (Menü)", kennung: Bedienkennung.aufnahme("text_frei"))
+    static let planNeueZeile = RundgangStelle(absicht: "Leere Zeile am Ende (Plan-Seite)", kennung: Bedienkennung.planSeite("neue_zeile"))
+    static let planFertig = RundgangStelle(absicht: "„Fertig“ (Plan-Seite)", kennung: Bedienkennung.planSeite("fertig"))
+    static let planClaude = RundgangStelle(absicht: "„Claude planen lassen“ (Plan-Seite)", kennung: Bedienkennung.planSeite("claude"))
+    static let planVorschlagEingang = RundgangStelle(
+        absicht: "Eingang zum Vorschlag (Plan-Seite)", kennung: Bedienkennung.planSeite("vorschlag"))
+    /// Ein Stück auf der Plan-Seite (Kennung mit der Nummer des Stücks).
+    static let planStueck = RundgangStelle(absicht: "Ein Stück (Plan-Seite)", kennung: Bedienkennung.planSeite("stueck_"), anfang: true)
+
+    // MARK: Film-Seite (Dreh und Schnitt)
+
+    /// Unsichtbar: „läuft|gestoppt|bereit · Stück n · Take n“ im Wert.
+    static let filmStand = RundgangStelle(absicht: "Stand der Film-Seite", kennung: Bedienkennung.film("stand"))
+    static let filmSchliessen = RundgangStelle(absicht: "✕ (Film-Seite)", kennung: Bedienkennung.film("schliessen"))
+    static let filmSchliessenFrage = RundgangStelle(
+        absicht: "Frage nach ✕ während der Aufnahme", kennung: Bedienkennung.film("schliessen_frage"))
+    static let filmSchliessenNein = RundgangStelle(absicht: "„Weiter drehen“ (Frage)", kennung: Bedienkennung.film("schliessen_nein"))
+    static let filmSchliessenJa = RundgangStelle(
+        absicht: "„Behalten und schließen“ (Frage)", kennung: Bedienkennung.film("schliessen_ja"))
+    static let filmModusDreh = RundgangStelle(absicht: "Schalter „Dreh“", kennung: Bedienkennung.film("modus_dreh"))
+    static let filmModusSchnitt = RundgangStelle(absicht: "Schalter „Schnitt“", kennung: Bedienkennung.film("modus_schnitt"))
+    /// Der große Knopf je Lage (Kern: `FilmMitte`).
+    static let filmAufnahme = RundgangStelle(absicht: "Großer Knopf „Aufnahme“", kennung: Bedienkennung.film("mitte_aufnahme"))
+    static let filmStopp = RundgangStelle(absicht: "Großer Knopf „Stopp“", kennung: Bedienkennung.film("mitte_stopp"))
+    static let filmKameraStartet = RundgangStelle(
+        absicht: "Großer Knopf „Kamera startet“", kennung: Bedienkennung.film("mitte_kameraStartet"))
+    /// Ein Knopf der Leiste (Kern: `FilmKnopf`).
+    static let filmNochmal = RundgangStelle(absicht: "Knopf „Nochmal“ (Leiste)", kennung: Bedienkennung.film("knopf_nochmal"))
+    /// Jedes Stück der Timeline (auch Kapitel); beim Plan steht im Namen „, gedreht“ oder „, offen“.
+    static let filmStueck = RundgangStelle(absicht: "Ein Stück (Film-Seite)", kennung: Bedienkennung.film("stueck"))
+    static let filmStueckOffen = RundgangStelle(
+        absicht: "Ein offenes Stück (Film-Seite)", kennung: Bedienkennung.film("stueck"), beschriftung: ", offen")
+    static let filmTimeline = RundgangStelle(absicht: "Timeline (Film-Seite)", kennung: Bedienkennung.film("timeline"))
+    /// Losfilmen: „Neu“ am Ende der Stück-Reihe (nächstes Stück anfangen).
+    static let filmNeu = RundgangStelle(absicht: "„Neu“ (Stück-Reihe beim Losfilmen)", kennung: Bedienkennung.film("neu"))
+    static let filmReihe = RundgangStelle(absicht: "Stück-Reihe beim Losfilmen", kennung: Bedienkennung.film("reihe"))
+    /// Die Grenzen zwischen Bild, Text und Timeline (Kern: `FilmZonen.Griff`, 0 = unter dem Bild, 1 = über der Timeline).
+    static let griffBildText = RundgangStelle(absicht: "Griff unter dem Bild", kennung: Bedienkennung.film("griff_0"))
+    static let griffTextTimeline = RundgangStelle(absicht: "Griff über der Timeline", kennung: Bedienkennung.film("griff_1"))
+    static let filmWenden = RundgangStelle(absicht: "Kamera vorn/hinten (Bild)", kennung: Bedienkennung.film("wenden"))
+    static let kameraZeichen = RundgangStelle(absicht: "Kamera-Zeichen (Bild)", kennung: Bedienkennung.aufnahme("kamera_zeichen"))
+    static let kameraBlatt = RundgangStelle(absicht: "Kamera-Blatt", kennung: Bedienkennung.aufnahme("kamera_blatt"))
+    static let kameraBlattZu = RundgangStelle(absicht: "✕ im Kamera-Blatt", kennung: Bedienkennung.aufnahme("kamera_blatt_zu"))
+    static let filmAa = RundgangStelle(absicht: "„Aa“ (Text einstellen)", kennung: Bedienkennung.film("aa"))
+    static let textAblesen = RundgangStelle(absicht: "Text: Ablesen („Aa“)", kennung: Bedienkennung.film("text_ablesen"))
+    static let textFrei = RundgangStelle(absicht: "Text: Frei („Aa“)", kennung: Bedienkennung.film("text_frei"))
     static func schrift(_ stufe: Int) -> RundgangStelle {
-        RundgangStelle(absicht: "Schriftgröße \(stufe) (Menü)", kennung: Bedienkennung.aufnahme("schrift_" + String(stufe)))
+        RundgangStelle(absicht: "Schriftgröße \(stufe) („Aa“)", kennung: Bedienkennung.film("schrift_" + String(stufe)))
     }
-    /// Die Ziehgriffe zwischen den Bereichen; die Rohwerte sind `AufnahmeGriff.rawValue` im Kern.
-    static let griffe = [
-        RundgangStelle(absicht: "Griff Video ↔ Timeline", kennung: Bedienkennung.aufnahmeGriff("videoTimeline")),
-        RundgangStelle(absicht: "Griff Timeline ↔ Text", kennung: Bedienkennung.aufnahmeGriff("timelineText")),
-    ]
 
-    // MARK: Takes, Schneiden, Film sichern
+    // MARK: Schnitt und Film sichern
 
-    static let takeZeile = RundgangStelle(absicht: "Ein Take in der Liste", kennung: Bedienkennung.takes("zeile_"), anfang: true)
-    static let takeVorschau = [
-        RundgangStelle(absicht: "Vorschau: voriger Take", kennung: Bedienkennung.takes("voriger")),
-        RundgangStelle(absicht: "Vorschau: nächster Take", kennung: Bedienkennung.takes("naechster")),
-        RundgangStelle(absicht: "Vorschau: verwerfen", kennung: Bedienkennung.takes("verwerfen")),
-    ]
-    static let schnittFilm = RundgangStelle(absicht: "Der Film (Schneiden)", kennung: Bedienkennung.schneiden("film"))
-    static let schnittLeer = RundgangStelle(absicht: "„Noch nichts gedreht“ (Schneiden)", kennung: Bedienkennung.schneiden("leer"))
+    static let schnittZeit = RundgangStelle(absicht: "Zeit über der Timeline (Schnitt)", kennung: Bedienkennung.schneiden("zeit"))
+    static let schnittFilm = RundgangStelle(absicht: "Der Film (Schnitt)", kennung: Bedienkennung.schneiden("film"))
+    /// Ein Stück der Schnitt-Timeline (Kennung mit der Stelle; Wert „Take 2 · 0:05 · …“).
+    static let schnittStueck = RundgangStelle(
+        absicht: "Ein Stück (Schnitt)", kennung: Bedienkennung.schneiden("stueck_"), anfang: true)
+    static func schnittStueck(_ stelle: Int) -> RundgangStelle {
+        RundgangStelle(absicht: "Stück \(stelle + 1) (Schnitt)", kennung: Bedienkennung.schneiden("stueck_" + String(stelle)))
+    }
+    static let kanteEnde = RundgangStelle(absicht: "Griff am Ende des Stücks (Schnitt)", kennung: Bedienkennung.schneiden("kante_ende"))
+    static let schnittTakes = RundgangStelle(absicht: "Knopf „Takes“ (Schnitt)", kennung: Bedienkennung.schneiden("takes"))
+    static let schnittTake = RundgangStelle(absicht: "Ein Take (Schnitt)", kennung: Bedienkennung.schneiden("take_"), anfang: true)
     static let filmSichern = RundgangStelle(absicht: "Knopf „Film sichern“", kennung: Bedienkennung.schneiden("sichern"))
-    static let filmBaut = RundgangStelle(absicht: "Film wird gebaut (Abbrechen)", kennung: Bedienkennung.filmSichern("abbrechen"))
     static let filmInFotos = RundgangStelle(absicht: "„In Fotos ansehen“ (Film gesichert)", kennung: Bedienkennung.filmSichern("fotos"))
-    static let filmNochmal = RundgangStelle(absicht: "„Nochmal“ (Film sichern ging schief)", kennung: Bedienkennung.filmSichern("nochmal"))
+    static let filmSichernNochmal = RundgangStelle(
+        absicht: "„Nochmal“ (Film sichern ging schief)", kennung: Bedienkennung.filmSichern("nochmal"))
+
+    // MARK: Dashboard: Rhythmus
+
+    static let rhythmusReihe = RundgangStelle(
+        absicht: "Eine Reihe im Rhythmus (Dashboard)", kennung: Bedienkennung.rhythmus("reihe_"), anfang: true)
+    static let rhythmusNeu = RundgangStelle(
+        absicht: "„Neues Video“ in der offenen Rhythmus-Reihe", kennung: Bedienkennung.rhythmus("neu_"), anfang: true)
 
     // MARK: Wege zurück (in dieser Reihenfolge versucht)
 
@@ -150,7 +225,9 @@ enum RundgangZiele {
         RundgangStelle(absicht: "Abbrechen (Bestätigung)", kennung: Bedienkennung.bestaetigungAbbrechen),
         RundgangStelle(absicht: "✕ im Blatt", kennung: Bedienkennung.blattSchliessen),
         RundgangStelle(absicht: "Fläche neben der Kanal-Pille", kennung: Bedienkennung.kanalZu),
-        RundgangStelle(absicht: "✕ im Menü „Optionen“", kennung: Bedienkennung.aufnahme("kamera_menue_zu")),
+        RundgangStelle(absicht: "✕ im Kamera-Blatt", kennung: Bedienkennung.aufnahme("kamera_blatt_zu")),
+        RundgangStelle(absicht: "„Behalten und schließen“ (Frage)", kennung: Bedienkennung.film("schliessen_ja")),
+        RundgangStelle(absicht: "✕ (Film-Seite)", kennung: Bedienkennung.film("schliessen")),
     ]
     static let blattZu = RundgangStelle(absicht: "✕ im Blatt", kennung: Bedienkennung.blattSchliessen)
 

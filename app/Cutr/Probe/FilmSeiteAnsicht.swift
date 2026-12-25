@@ -35,6 +35,14 @@ struct FilmSeitenAktionen {
     var loesung: (FilmLoesung) -> Void = { _ in }
     /// Ein Take im Blatt „Takes“ (ansehen).
     var take: (String) -> Void = { _ in }
+    /// Auftrag FP2: zwei Finger an der Timeline: der neue Maßstab (gemerkt, gilt auch im Schnitt).
+    var massstab: (SchnittMassstab) -> Void = { _ in }
+    /// Ohne Plan: ein Knopf am gewählten Stück (Abspielen, Nochmal, Löschen; Umbenennen fragt erst nach dem Namen).
+    var stueckKnopf: (FilmStueckKnopf) -> Void = { _ in }
+    /// Ohne Plan: der neue Name des gewählten Stücks.
+    var umbenennen: (String) -> Void = { _ in }
+    /// Ohne Plan: ein Stück ist gezogen und losgelassen, um so viele ms verschoben (der Kern entscheidet die neue Stelle).
+    var verschieben: (Kennung, Int) -> Void = { _, _ in }
 }
 
 /// Ein Take im Blatt „Takes“.
@@ -50,6 +58,8 @@ enum FilmBlatt: String, Identifiable, Hashable {
     case text
     case takes
     case stichworte
+    /// Auftrag FP2: der Name des gewählten Stücks.
+    case umbenennen
 
     var id: String { rawValue }
 
@@ -58,6 +68,7 @@ enum FilmBlatt: String, Identifiable, Hashable {
         case .text: return "Text"
         case .takes: return "Takes"
         case .stichworte: return "Stichworte"
+        case .umbenennen: return "Umbenennen"
         }
     }
 }
@@ -70,6 +81,9 @@ enum FilmTakeForm: String, Hashable, CaseIterable {
 
 /// Die Film-Seite (Vollbild, dunkel).
 struct FilmSeitenAnsicht: View {
+    /// Die drei Schriftgrößen des Texts am Objektiv (klein, mittel, groß; die Worte stehen im Kern, `DrehSeite.schriftWorte`).
+    static let schriftGroessen: [CGFloat] = [18, 24, 32]
+
     let stand: FilmSeitenStand
     /// Das Video hat einen Plan (sonst: großes Bild, Reihe der Stücke).
     let mitPlan: Bool
@@ -78,7 +92,7 @@ struct FilmSeitenAnsicht: View {
     /// Der Film am Zeiger; nil = die ruhige Fläche.
     var film: AnyView? = nil
     var textModus: DrehTextModus = .ablesen
-    /// Schriftgröße in drei Stufen: 0, 1, 2 (`ProbeSeite.schriftGroessen`).
+    /// Schriftgröße in drei Stufen: 0, 1, 2 (`FilmSeitenAnsicht.schriftGroessen`).
     var schriftStufe = 1
     var stichworte: [String] = []
     /// Ein Befehl dauert länger als 0,3 s: das Zeichen am großen Knopf.
@@ -93,6 +107,11 @@ struct FilmSeitenAnsicht: View {
     var bildHilfenQuelle: BildHilfenQuelle? = nil
     /// Im Schnitt: die Schnitt-Fläche (Auftrag SN); nil = der Film am Zeiger mit der Timeline.
     var schnitt: AnyView? = nil
+    /// Auftrag FP2: der Maßstab der Timeline (gemerkt, derselbe wie im Schnitt).
+    var massstab = SchnittMassstab()
+    /// Auftrag FP2: die gedrehten Stücke als Film für die Bilder der Timeline (Kern `FilmSeite.drehFilm`); nil = keine Bilder.
+    var bildFilm: Film? = nil
+    var bilder: FilmBilder? = nil
     let aktionen: FilmSeitenAktionen
     /// Nur für die Bilder: ein Blatt ist offen (fest gezeichnet).
     var blattVorgabe: FilmBlatt? = nil
@@ -100,6 +119,8 @@ struct FilmSeitenAnsicht: View {
     var kameraBlattVorgabe: KameraGruppe? = nil
     /// Nur für die Bilder: die Frage nach ✕ während der Aufnahme steht da.
     var schliessenFrageVorgabe = false
+    /// Nur für die Bilder: ein Stück wird gerade gezogen.
+    var zugVorgabe: StueckZug? = nil
 
     @State private var blatt: FilmBlatt?
     @State private var zugBeginn: FilmZonen?
@@ -107,6 +128,7 @@ struct FilmSeitenAnsicht: View {
     @State private var gezogen: FilmZonen?
     @State private var takeForm: FilmTakeForm = .liste
     @State private var stichwortText = ""
+    @State private var stueckName = ""
     @State private var kameraBlattOffen = false
     @State private var kameraGruppe: KameraGruppe = .bild
     @State private var schliessenFrage = false
@@ -171,8 +193,19 @@ struct FilmSeitenAnsicht: View {
                 .padding(.horizontal, Abstand.rand)
             if stand.modus == .schnitt, let schnitt {
                 // Auftrag SN: die Schnitt-Fläche mit ihren eigenen Werkzeugen; der Film steht an der Stelle des Zeigers.
-                schnitt
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Nachtrag FP2: Info-Zone, Bild und Griff an denselben Plätzen und in denselben Größen wie im Dreh; den Rest (im Dreh
+                // Text, Timeline, Leiste) füllen die größere Timeline und die Möglichkeiten des Gewählten.
+                VStack(spacing: Abstand.mittel) {
+                    if mitPlan, let info = stand.info { infoZone(info) }
+                    GeometryReader { geo in
+                        schnitt
+                            .environment(\.schnittPlatz, SchnittPlatz(
+                                bild: drehBildHoehe(platz: geo.size.height),
+                                luecke: mitPlan ? Mass.aufnahmeGriffLuecke : Abstand.mittel, griff: mitPlan))
+                            .frame(width: geo.size.width, height: geo.size.height)
+                    }
+                }
+                .padding(.horizontal, Abstand.rand)
             } else {
                 VStack(spacing: Abstand.mittel) {
                     if stand.modus == .schnitt {
@@ -266,7 +299,7 @@ struct FilmSeitenAnsicht: View {
                 },
                 gewaehlt: Binding(get: { stand.modus }, set: { neu in if stand.schalterFrei { aktionen.modus(neu) } }))
                 .frame(maxWidth: Mass.filmSchalterBreite)
-                .opacity(stand.schalterFrei ? 1 : 0.4)
+                .opacity(stand.schalterFrei ? 1 : Mass.filmZurueck)
                 .allowsHitTesting(stand.schalterFrei)
             HStack {
                 Taste(haptik: .leicht, aktion: schliessenTippen) {
@@ -337,8 +370,8 @@ struct FilmSeitenAnsicht: View {
                             .font(Schrift.beschriftung.font)
                             .foregroundStyle(Farbe.nebentext.wert)
                     }
-                    ForEach(Array(info.details.enumerated()), id: \.offset) { _, detail in
-                        Text(detail.text)
+                    ForEach(Array(info.details.enumerated()), id: \.offset) { _, angabe in
+                        Text(angabe.text)
                             .font(Schrift.chip.font)
                             .foregroundStyle(Farbe.text.wert)
                             .fixedSize(horizontal: false, vertical: true)
@@ -386,6 +419,20 @@ struct FilmSeitenAnsicht: View {
                     .frame(height: CGFloat(jetzt.timeline))
             }
         }
+    }
+
+    /// Nachtrag FP2: so hoch steht das Bild im Dreh in diesem Platz (unter der Info-Zone, über der Leiste) – dieselbe Aufteilung wie
+    /// `zonen` bzw. `ohnePlanFlaeche` mit `leisteUnten`, damit es beim Umschalten auf Schnitt nicht springt.
+    private func drehBildHoehe(platz: CGFloat) -> CGFloat {
+        let ueberLeiste = max(0, platz - Abstand.mittel - Mass.aufnahmeKnopf)
+        if mitPlan {
+            let mitText = stand.drehMitText
+            let griffe = CGFloat(mitText ? 2 : 1) * Mass.aufnahmeGriffLuecke
+            return CGFloat(hoehen(gesamt: Double(max(0, ueberLeiste - griffe)), mitText: mitText).bild)
+        }
+        var rest = ueberLeiste - Abstand.mittel - (Mass.knopfHoehe + Abstand.klein + Mass.filmLosTimeline)
+        if stand.drehMitText { rest -= Mass.filmStichwortHoehe + Abstand.mittel }
+        return max(0, rest)
     }
 
     /// Beim Ziehen die gezogenen Höhen, sonst die gemerkten, auf den jetzigen Platz gebracht (Nachtrag 3: ein Tipp, die Info-Zone
@@ -535,14 +582,16 @@ struct FilmSeitenAnsicht: View {
         }
     }
 
+    /// Nachtrag FP2: die laufende Zeit groß, aus zwei Metern lesbar (der Kern liefert sie, `aufnahmeZeit`).
     private var aufnahmeZeichen: some View {
-        HStack(spacing: Abstand.klein) {
+        HStack(spacing: Abstand.mittel) {
             Circle()
                 .fill(Farbe.rot.wert)
-                .frame(width: Mass.aufnahmeRec, height: Mass.aufnahmeRec)
-            Text("REC")
-                .font(Schrift.beschriftung.font.monospacedDigit())
+                .frame(width: Mass.filmAufnahmePunkt, height: Mass.filmAufnahmePunkt)
+            Text(stand.aufnahmeZeit ?? "REC")
+                .font(.system(size: Mass.filmAufnahmeZeit, weight: .bold).monospacedDigit())
                 .foregroundStyle(Farbe.text.wert)
+                .lineLimit(1)
         }
         .padding(.horizontal, Abstand.mittel)
         .padding(.vertical, Abstand.klein)
@@ -628,7 +677,7 @@ struct FilmSeitenAnsicht: View {
     /// Der Text dicht unter dem Bild: der Satz, an dem die Stimme ist, groß; nach dem letzten Satz der Spanne die rote gestrichelte
     /// Linie ohne Wort. Unten rechts „Aa“ (Größe, Ablesen/Frei).
     private func textZone(_ text: FilmText) -> some View {
-        let groesse = ProbeSeite.schriftGroessen[min(max(schriftStufe, 0), ProbeSeite.schriftGroessen.count - 1)]
+        let groesse = Self.schriftGroessen[min(max(schriftStufe, 0), Self.schriftGroessen.count - 1)]
         return ZStack(alignment: .bottomTrailing) {
             ScrollViewReader { leser in
                 ScrollView {
@@ -672,90 +721,11 @@ struct FilmSeitenAnsicht: View {
 
     // MARK: Timeline
 
-    /// Kapitel und Stücke: gefüllt = gedreht, gestrichelt = offen, das Gewählte mit weißem Rand; die zwei roten Striche fassen die
-    /// Spanne ein (ziehbar), der weiße Zeiger steht, wo die Aufnahme beginnt.
+    /// Auftrag FP2: eine Timeline für Dreh und Schnitt (`DrehTimeline`, aus den Bausteinen der Schnitt-Timeline).
     private var timeline: some View {
-        GeometryReader { geo in
-            let reihe = stand.reihe
-            let breite = geo.size.width
-            let gesamt = max(1, reihe.gesamtMs)
-            let zeilen = max(1, reihe.zeilen.count)
-            let zeilenHoehe = max(Mass.filmZeileMin, (geo.size.height - CGFloat(zeilen - 1) * Abstand.klein) / CGFloat(zeilen))
-            let x: (Int) -> CGFloat = { ms in CGFloat(ms) / CGFloat(gesamt) * breite }
-            let ms: (CGFloat) -> Int = { punkt in Int((min(max(punkt, 0), breite) / max(1, breite)) * CGFloat(gesamt)) }
-            ZStack(alignment: .topLeading) {
-                // Ziehen im leeren Teil der Timeline bewegt den Zeiger (ansehen).
-                Color.clear
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 2).onChanged { wert in aktionen.zeiger(ms(wert.location.x)) })
-                VStack(alignment: .leading, spacing: Abstand.klein) {
-                    ForEach(Array(reihe.zeilen.enumerated()), id: \.offset) { _, zeile in
-                        ZStack(alignment: .topLeading) {
-                            ForEach(zeile, id: \.id) { stueck in
-                                reiheStueck(stueck, breite: max(2, x(stueck.bisMs) - x(stueck.vonMs) - 2), hoehe: zeilenHoehe)
-                                    .offset(x: x(stueck.vonMs))
-                            }
-                        }
-                        .frame(width: breite, height: zeilenHoehe, alignment: .topLeading)
-                    }
-                }
-                if let von = reihe.spanneVonMs, let bis = reihe.spanneBisMs {
-                    spannenStrich(.von, x: x(von), hoehe: geo.size.height, ms: ms)
-                    spannenStrich(.bis, x: x(bis), hoehe: geo.size.height, ms: ms)
-                }
-                Rectangle()
-                    .fill(Farbe.text.wert)
-                    .frame(width: Mass.filmZeiger, height: geo.size.height)
-                    .offset(x: x(reihe.zeigerMs) - Mass.filmZeiger / 2)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(Bedienkennung.film("timeline"))
-    }
-
-    private func reiheStueck(_ stueck: FilmReiheStueck, breite: CGFloat, hoehe: CGFloat) -> some View {
-        let form = Rundung.rund(Radius.plakette)
-        return Taste(haptik: .auswahl, stil: .zeile, aktion: { aktionen.antippen(stueck.id) }) {
-            ZStack {
-                if stueck.gedreht {
-                    form.fill(KapitelFarbe.fuellung(stueck.farbe, ebene: stueck.ebene))
-                } else {
-                    form.strokeBorder(Farbe.nebentext.wert,
-                                      style: StrokeStyle(lineWidth: Mass.gestrichelt, dash: [Mass.strich, Mass.strichLuecke]))
-                }
-                if stueck.gewaehlt {
-                    form.strokeBorder(Color.white, lineWidth: Mass.auswahlRahmen)
-                }
-                Text(breite > Mass.filmNameAb ? stueck.name : stueck.kurz)
-                    .font(Schrift.plakette.font)
-                    .foregroundStyle(Farbe.text.wert)
-                    .lineLimit(1)
-                    .padding(.horizontal, Abstand.klein)
-            }
-            .frame(width: breite, height: hoehe)
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel(stueck.name + (stueck.gedreht ? ", gedreht" : ", offen"))
-        .accessibilityAddTraits(stueck.gewaehlt ? .isSelected : [])
-        .accessibilityIdentifier(Bedienkennung.film("stueck"))
-    }
-
-    /// Ein roter Strich der Spanne, mit 44 pt Tippfläche zum Ziehen.
-    private func spannenStrich(_ art: SpannenStrich, x: CGFloat, hoehe: CGFloat, ms: @escaping (CGFloat) -> Int) -> some View {
-        Rectangle()
-            .fill(Farbe.rot.wert)
-            .frame(width: Mass.filmStrich, height: hoehe)
-            .frame(width: Mass.tippMin, height: hoehe)
-            .contentShape(Rectangle())
-            .offset(x: x - Mass.tippMin / 2)
-            .gesture(
-                DragGesture(minimumDistance: 1, coordinateSpace: .local)
-                    .onChanged { wert in aktionen.strich(art, ms(x + wert.translation.width)) }
-            )
-            .accessibilityLabel(art == .von ? "Anfang der Aufnahme" : "Ende der Aufnahme")
-            .accessibilityIdentifier(Bedienkennung.film("strich_" + art.rawValue))
+        DrehTimeline(reihe: stand.reihe, massstab: massstab, bildFilm: bildFilm, bilder: bilder,
+                     zurueck: stand.aufnahmeLaeuft, aktionen: aktionen, zugVorgabe: zugVorgabe)
+            .accessibilityIdentifier(Bedienkennung.film("timeline"))
     }
 
     // MARK: Ohne Plan
@@ -767,32 +737,22 @@ struct FilmSeitenAnsicht: View {
                 .frame(maxHeight: .infinity)
             if let text = stand.text {
                 textZone(text)
-                    .frame(maxHeight: Mass.filmStichwortHoehe)
+                    .frame(height: Mass.filmStichwortHoehe)
             }
             stueckReihe
         }
     }
 
+    /// Ohne Plan: oben die Knöpfe am gewählten Stück und „Neu“, darunter die Timeline der Stücke (antippen wählt, gedrückt halten
+    /// und ziehen verschiebt).
     private var stueckReihe: some View {
-        ScrollView(.horizontal) {
+        VStack(spacing: Abstand.klein) {
             HStack(spacing: Abstand.mittel) {
-                ForEach(stand.reihe.zeilen.first ?? [], id: \.id) { stueck in
-                    Taste(haptik: .auswahl, aktion: { aktionen.antippen(stueck.id) }) {
-                        Text(stueck.name)
-                            .font(Schrift.beschriftung.font)
-                            .foregroundStyle(Farbe.text.wert)
-                            .padding(.horizontal, Abstand.normal)
-                            .frame(minHeight: Mass.tippMin)
-                            .background(KapitelFarbe.fuellung(stueck.farbe, ebene: .szene), in: Rundung.rund(Radius.plakette))
-                            .overlay {
-                                if stueck.gewaehlt {
-                                    Rundung.rund(Radius.plakette).strokeBorder(Color.white, lineWidth: Mass.auswahlRahmen)
-                                }
-                            }
-                    }
-                    .accessibilityAddTraits(stueck.gewaehlt ? .isSelected : [])
-                    .accessibilityIdentifier(Bedienkennung.film("stueck"))
+                ForEach(stand.stueckKnoepfe, id: \.self) { knopf in
+                    SymbolKnopf(symbol: Self.symbol(knopf), vorlesen: knopf.wort,
+                                kennung: Bedienkennung.film("stueck_" + knopf.rawValue)) { stueckKnopf(knopf) }
                 }
+                Spacer(minLength: 0)
                 Taste(haptik: .leicht, aktion: aktionen.neu) {
                     Label("Neu", systemImage: "plus")
                         .font(Schrift.beschriftung.font)
@@ -805,10 +765,33 @@ struct FilmSeitenAnsicht: View {
                 }
                 .accessibilityIdentifier(Bedienkennung.film("neu"))
             }
+            .frame(height: Mass.knopfHoehe)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(Bedienkennung.film("stueck_knoepfe"))
+            DrehTimeline(reihe: stand.reihe, massstab: massstab, bildFilm: bildFilm, bilder: bilder, ziehbar: true,
+                         zurueck: stand.aufnahmeLaeuft, aktionen: aktionen, zugVorgabe: zugVorgabe)
+                .frame(height: Mass.filmLosTimeline)
+                .accessibilityIdentifier(Bedienkennung.film("reihe"))
         }
-        .scrollIndicators(.hidden)
-        .weicheKanten(.horizontal)
-        .accessibilityIdentifier(Bedienkennung.film("reihe"))
+    }
+
+    /// Ein Knopf am gewählten Stück; „Umbenennen“ fragt erst nach dem Namen (Blatt), die anderen tut der Lauf.
+    private func stueckKnopf(_ knopf: FilmStueckKnopf) {
+        if knopf == .umbenennen {
+            stueckName = stand.reihe.zeilen.first?.first(where: { $0.gewaehlt })?.name ?? ""
+            blatt = .umbenennen
+        } else {
+            aktionen.stueckKnopf(knopf)
+        }
+    }
+
+    static func symbol(_ knopf: FilmStueckKnopf) -> String {
+        switch knopf {
+        case .abspielen: return "play.fill"
+        case .nochmal: return "arrow.counterclockwise"
+        case .umbenennen: return "pencil"
+        case .loeschen: return "trash"
+        }
     }
 
     // MARK: Schnitt
@@ -829,7 +812,9 @@ struct FilmSeitenAnsicht: View {
                 timeline
                     .frame(height: Mass.filmSchnittTimeline)
             } else {
-                stueckReihe
+                DrehTimeline(reihe: stand.reihe, massstab: massstab, bildFilm: bildFilm, bilder: bilder, aktionen: aktionen)
+                    .frame(height: Mass.filmLosTimeline)
+                    .accessibilityIdentifier(Bedienkennung.film("reihe"))
             }
         }
     }
@@ -947,6 +932,7 @@ struct FilmSeitenAnsicht: View {
         case .text: textBlatt
         case .takes: takesBlatt
         case .stichworte: stichwortBlatt
+        case .umbenennen: umbenennenBlatt
         }
     }
 
@@ -1041,6 +1027,27 @@ struct FilmSeitenAnsicht: View {
             .accessibilityIdentifier(Bedienkennung.film("stichworte_uebernehmen"))
         }
     }
+
+    /// Auftrag FP2: der neue Name des gewählten Stücks (leer: bleibt, wie er war).
+    private var umbenennenBlatt: some View {
+        VStack(alignment: .leading, spacing: Abstand.rand) {
+            TextField("Name", text: $stueckName)
+                .font(Schrift.text.font)
+                .submitLabel(.done)
+                .padding(Abstand.mittel)
+                .frame(minHeight: Mass.tippMin)
+                .background(Farbe.fuellung.wert, in: Rundung.rund(Radius.kachelBild))
+                .onSubmit { umbenennenUebernehmen() }
+                .accessibilityIdentifier(Bedienkennung.film("umbenennen_feld"))
+            Knopf("Übernehmen", symbol: "checkmark") { umbenennenUebernehmen() }
+                .accessibilityIdentifier(Bedienkennung.film("umbenennen_uebernehmen"))
+        }
+    }
+
+    private func umbenennenUebernehmen() {
+        aktionen.umbenennen(stueckName)
+        blatt = nil
+    }
 }
 
 /// Die rote gestrichelte Linie ohne Wort: bis hier geht die Aufnahme.
@@ -1108,11 +1115,29 @@ extension Mass {
     static let filmZeiger: CGFloat = 2
     static let filmStrich: CGFloat = 3
     static let filmZeileMin: CGFloat = 28
+    /// Nachtrag FP2: die laufende Zeit im Bild, aus zwei Metern lesbar.
+    static let filmAufnahmeZeit: CGFloat = 44
+    static let filmAufnahmePunkt: CGFloat = 16
+    /// Während der Aufnahme: Schalter und Auswahl ruhig zurückgenommen.
+    static let filmZurueck: Double = 0.3
+    /// Nachtrag FP2, ruhige Timeline: das Kapitel als schmale Zeile, die Abschnitte etwas kleiner als die Szenen.
+    static let filmKapitelZeile: CGFloat = 18
+    static let filmAbschnittAnteil: CGFloat = 0.6
+    /// Offenes zart, Gedrehtes in Farbe (über dem Bild durchscheinend).
+    static let filmOffenZart: Double = 0.18
+    static let filmFarbeUeberBild: Double = 0.35
+    /// Darunter steht im Stück nichts (nicht einmal die Nummer).
+    static let filmNummerAb: CGFloat = 18
+    /// Der Grund unter einer Beschriftung, damit Zeiger und Bild sie nie durchstreichen.
+    static let filmSchildGrund: Double = 0.6
+    static let filmGriffBreite: CGFloat = 6
     /// Ab dieser Breite steht im Stück der Name, sonst das Kürzel.
     static let filmNameAb: CGFloat = 72
     static let filmKnopfRand: CGFloat = 4
     static let filmStichwortHoehe: CGFloat = 120
     static let filmSchnittTimeline: CGFloat = 120
+    /// Auftrag FP2: die Timeline der Stücke ohne Plan (so hoch wie die Bilder der Schnitt-Timeline).
+    static let filmLosTimeline: CGFloat = 56
     static let filmTakeKachel: CGFloat = 140
     /// Höhe eines fest gezeichneten Blatts (Katalog).
     static let filmBlattHoehe: CGFloat = 420

@@ -342,15 +342,7 @@ final class ProbeTests: XCTestCase {
         XCTAssertEqual(grund, JSONWert.text(KameraAbbruch.anruf.rawValue))
     }
 
-    // MARK: Einstieg und Namen
-
-    func testEinstiegUeberArgumentOderSchalter() {
-        let leer = UserDefaults(suiteName: "cutr-probe-test-\(UUID().uuidString)")!
-        XCTAssertFalse(ProbeEinstieg.zeigen(argumente: ["Cutr"], einstellungen: leer))
-        XCTAssertTrue(ProbeEinstieg.zeigen(argumente: ["Cutr", ProbeEinstieg.argument], einstellungen: leer))
-        leer.set(true, forKey: ProbeEinstieg.schluessel)
-        XCTAssertTrue(ProbeEinstieg.zeigen(argumente: ["Cutr"], einstellungen: leer))
-    }
+    // MARK: Namen
 
     func testOrdnerName() {
         let name = ProbeOrdner.name(datum: Date(timeIntervalSince1970: 1_800_000_000), weg: .b)

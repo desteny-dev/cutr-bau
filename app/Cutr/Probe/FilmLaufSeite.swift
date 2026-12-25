@@ -7,19 +7,24 @@ import DrehKern
 
 struct FilmLaufSeite: View {
     @Bindable var lauf: DrehLauf
-    /// Eine Seite der App öffnen (aus dem Schnitt, z. B. „Alle Takes“); der Dreh geht dafür zu.
+    /// Eine andere Seite der App öffnen (aus dem Schnitt oder den Takes); der Dreh geht dafür zu. „Alle Takes“ öffnet dagegen ein
+    /// Blatt über dem Dreh (Auftrag FP2: Takes öffnen und schließen lässt den Dreh offen).
     var oeffne: (Ziel) -> Void = { _ in }
     @Environment(\.openURL) private var oeffneAdresse
+    @State private var takesOffen = false
 
     var body: some View {
         Group {
             if let eingabe = lauf.eingabe {
+                let stand = FilmSeite.bauen(eingabe)
                 FilmSeitenAnsicht(
-                    stand: FilmSeite.bauen(eingabe), mitPlan: lauf.mitPlan, kamera: AnyView(kamerabild), film: filmbild,
+                    stand: stand, mitPlan: lauf.mitPlan, kamera: AnyView(kamerabild), film: filmbild,
                     textModus: lauf.textModus, schriftStufe: lauf.schriftStufe, stichworte: lauf.freiStichworte,
                     wartet: lauf.wartet, takes: lauf.takeZeilen, zonenGemerkt: lauf.merker.zonen, kameraBlatt: kameraBlatt,
                     bildHilfen: Set(lauf.merker.bildHilfen), bildHilfenQuelle: lauf.ausruestung?.vorschau.bildHilfen,
-                    schnitt: lauf.mitPlan ? AnyView(schnitt) : nil, aktionen: aktionen)
+                    schnitt: AnyView(schnitt), massstab: lauf.merker.massstab,
+                    bildFilm: lauf.bildStellen.isEmpty ? nil : FilmSeite.drehFilm(stand.reihe, stellen: lauf.bildStellen),
+                    bilder: lauf.bilder, aktionen: aktionen)
             } else {
                 // Das Video gibt es nicht mehr (auf einem anderen Gerät gelöscht): Die Seite geht zu.
                 Farbe.hintergrund.wert
@@ -28,6 +33,29 @@ struct FilmLaufSeite: View {
             }
         }
         .task { await lauf.oeffnen() }
+        // Auftrag FP2: Nach dem Löschen eines Stücks steht kurz „Rückgängig“ da.
+        .rueckgaengigHinweis(Binding(get: { lauf.loeschHinweis }, set: { lauf.loeschHinweis = $0 })) { _ in
+            lauf.stueckZurueckholen()
+        }
+        .blatt(istOffen: $takesOffen, titel: TakeSeitenText.titel) {
+            TakesSeite(videoId: lauf.videoId, oeffne: ziel)
+        }
+    }
+
+    /// Wohin ein Knopf aus Schnitt oder Takes führt: „Alle Takes“ als Blatt, „Schneiden“ in den Schnitt dieser Seite, alles andere
+    /// schließt den Dreh und öffnet die Seite.
+    private func ziel(_ ziel: Ziel) {
+        switch ziel {
+        case .takes(let videoId) where videoId == lauf.videoId:
+            takesOffen = true
+        case .schneiden(let videoId) where videoId == lauf.videoId:
+            takesOffen = false
+            lauf.modusWechseln(.schnitt)
+        default:
+            takesOffen = false
+            lauf.beenden()
+            oeffne(ziel)
+        }
     }
 
     private var aktionen: FilmSeitenAktionen {
@@ -54,7 +82,11 @@ struct FilmLaufSeite: View {
                 }
                 lauf.loesung(loesung)
             },
-            take: { lauf.takeAnsehen($0) })
+            take: { lauf.takeAnsehen($0) },
+            massstab: { lauf.massstabSetzen($0) },
+            stueckKnopf: { lauf.stueckKnopf($0) },
+            umbenennen: { lauf.gewaehltesUmbenennen($0) },
+            verschieben: { teil, ms in lauf.stueckZiehen(teil, umMs: ms) })
     }
 
     /// Auftrag KE: das Kamera-Blatt, sobald die Kamera ihre Werte kennt.
@@ -84,15 +116,14 @@ struct FilmLaufSeite: View {
         return AnyView(SpielerFlaeche(player: player))
     }
 
-    /// Der Schnitt desselben Videos; er beginnt an der Stelle des Zeigers und gibt seine Stelle beim Verlassen zurück.
+    /// Der Schnitt desselben Videos (mit Plan und beim Losfilmen); er beginnt an der Stelle des Zeigers, gibt seine Stelle beim
+    /// Verlassen zurück und hat denselben Maßstab wie die Dreh-Timeline (Auftrag FP2).
     private var schnitt: some View {
         SchnittSeite(
             videoId: lauf.videoId,
-            oeffne: { ziel in
-                lauf.beenden()
-                oeffne(ziel)
-            },
+            oeffne: ziel,
             startBei: { lauf.filmStelle($0) },
-            beimVerlassen: { film, ms in lauf.schnittVerlassen(film, beiMs: ms) })
+            beimVerlassen: { film, ms in lauf.schnittVerlassen(film, beiMs: ms) },
+            massstab: Binding(get: { lauf.merker.massstab }, set: { lauf.massstabSetzen($0) }))
     }
 }

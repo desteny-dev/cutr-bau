@@ -3,7 +3,7 @@ import DrehKern
 
 /// Katalog-Einträge zu Auftrag FP: die Film-Seite (Dreh | Schnitt), nur dunkel. Die Bilder zeichnen dieselbe Ansicht wie die App
 /// (`FilmSeitenAnsicht`); was sie zeigt, rechnet der Kern aus einer erfundenen Eingabe (`FilmSeite.bauen`). Es gibt im Katalog keine
-/// Kamera: Das Bild ist der Platzhalter. Der Plan ist der kleine Beispiel-Plan (`KatalogAufnahme.Beispiel`), das erste Stück ist gedreht.
+/// Kamera: Das Bild ist der Platzhalter. Der Plan ist der kleine Beispiel-Plan (`KatalogFP.Beispiel`), das erste Stück ist gedreht.
 enum KatalogFP {
     @MainActor
     static var eintraege: [KatalogEintrag] {
@@ -16,7 +16,7 @@ enum KatalogFP {
             },
             eintrag("film_aufnahme", zustand: "Während der Aufnahme: rote Zeit in der Info-Zeile, der Satz der Stimme mit der roten gestrichelten Linie, die Spanne in der Timeline, der Stopp-Knopf an der Stelle des Aufnahme-Knopfs") {
                 ansicht(eingabe(aufnahme(), phase: .aufnahme,
-                                live: FilmLive(bereichId: KatalogAufnahme.Beispiel.raketen, satz: 0, gelaufenMs: 4_000)))
+                                live: FilmLive(bereichId: Beispiel.raketen, satz: 0, gelaufenMs: 4_000)))
             },
             eintrag("film_danach", zustand: "Nach dem Stopp: das Gedrehte ist gefüllt, der Zeiger steht auf dem nächsten ungedrehten Stück; daneben Abspielen und Nochmal, Weiter als eigener Knopf") {
                 ansicht(eingabe(danach(), stand: zweiGedreht, phase: .pause))
@@ -35,7 +35,7 @@ enum KatalogFP {
             },
             eintrag("film_zwei_iphones", zustand: "Dreh mit zwei iPhones während der Aufnahme: oben die Wahl A und B (A ist dieses iPhone, sein Bild ist gewählt), sonst wie allein") {
                 ansicht(eingabe(aufnahme(), phase: .aufnahme, geraete: kameras(),
-                                live: FilmLive(bereichId: KatalogAufnahme.Beispiel.raketen, satz: 0, gelaufenMs: 4_000)))
+                                live: FilmLive(bereichId: Beispiel.raketen, satz: 0, gelaufenMs: 4_000)))
             },
             eintrag("film_takes", zustand: "Das Blatt „Takes“ (Liste | Raster) mit den Takes am Zeiger; während des Drehs gibt es kein Takes-Fenster") {
                 ansicht(eingabe(ansehen(), stand: zweiGedreht, phase: .pause), takes: takeZeilen, blatt: .takes)
@@ -45,8 +45,18 @@ enum KatalogFP {
             },
             eintrag("film_schliessen_frage", zustand: "✕ während der Aufnahme: die kurze Frage, ob die Aufnahme behalten und geschlossen werden soll") {
                 ansicht(eingabe(aufnahme(), phase: .aufnahme,
-                                live: FilmLive(bereichId: KatalogAufnahme.Beispiel.raketen, satz: 0, gelaufenMs: 4_000)),
+                                live: FilmLive(bereichId: Beispiel.raketen, satz: 0, gelaufenMs: 4_000)),
                         schliessenFrage: true)
+            },
+            eintrag("film_stueck_gewaehlt", zustand: "Losfilmen, das zweite Stück ist angetippt: ein Rahmen um das Stück, darüber seine Knöpfe Abspielen, Nochmal, Umbenennen, Löschen (Auftrag FP2)") {
+                ansicht(ohnePlan(gewaehlt: Beispiel.kennung(52)), mitPlan: false, stichworte: stichworte)
+            },
+            eintrag("film_stueck_ziehen", zustand: "Losfilmen, das erste Stück wird nach langem Drücken gezogen: es hebt sich ab und liegt schon hinter dem zweiten (Auftrag FP2)") {
+                ansicht(ohnePlan(gewaehlt: Beispiel.kennung(51)), mitPlan: false, stichworte: stichworte,
+                        zug: StueckZug(id: Beispiel.kennung(51), um: 120))
+            },
+            eintrag("film_timeline_gross", zustand: "Die Timeline mit zwei Fingern vergrößert: dieselben Stücke breiter, die Namen ganz lesbar, Bilder in den gedrehten Stücken; derselbe Maßstab gilt im Schnitt (Auftrag FP2)") {
+                ansicht(eingabe(danach(), stand: zweiGedreht, phase: .pause), massstab: SchnittMassstab(punkteJeSekunde: 120))
             },
             eintrag("film_schnitt", zustand: "Umgeschaltet auf Schnitt: derselbe Bildschirm, der Film steht an derselben Stelle, darunter die Schnitt-Fläche") {
                 ansicht(eingabe(schnitt(), stand: zweiGedreht, phase: .pause), schnitt: AnyView(schnittSeite()))
@@ -56,21 +66,21 @@ enum KatalogFP {
 
     // MARK: - Beispiel (erfunden)
 
-    private static var plan: Plan { KatalogAufnahme.Beispiel.plan }
+    private static var plan: Plan { Beispiel.plan }
 
     private static var video: Video {
-        Video(id: plan.videoId, kanalId: KatalogAufnahme.Beispiel.kennung(9), titel: "Garagen-Firmen", angelegtAm: BeispielDaten.jetzt)
+        Video(id: plan.videoId, kanalId: Beispiel.kennung(9), titel: "Garagen-Firmen", angelegtAm: BeispielDaten.jetzt)
     }
 
     /// Das erste Stück ist gedreht (ein Take).
     private static var einGedreht: FilmTakeStand {
-        FilmTakeStand(gedreht: [KatalogAufnahme.Beispiel.elon], hoechsterTake: [KatalogAufnahme.Beispiel.elon: 1])
+        FilmTakeStand(gedreht: [Beispiel.elon], hoechsterTake: [Beispiel.elon: 1])
     }
 
     /// Nach der Aufnahme: auch das zweite Stück ist gedreht.
     private static var zweiGedreht: FilmTakeStand {
-        FilmTakeStand(gedreht: [KatalogAufnahme.Beispiel.elon, KatalogAufnahme.Beispiel.raketen],
-                      hoechsterTake: [KatalogAufnahme.Beispiel.elon: 2, KatalogAufnahme.Beispiel.raketen: 1])
+        FilmTakeStand(gedreht: [Beispiel.elon, Beispiel.raketen],
+                      hoechsterTake: [Beispiel.elon: 2, Beispiel.raketen: 1])
     }
 
     private static func vor() -> FilmSitzung { FilmSitzung(plan: plan, tempo: nil, stand: einGedreht) }
@@ -95,7 +105,7 @@ enum KatalogFP {
 
     private static func ansehen() -> FilmSitzung {
         var s = danach()
-        s.antippen(KatalogAufnahme.Beispiel.elon)
+        s.antippen(Beispiel.elon)
         s.abspielen(filmAmZeiger: true)
         return s
     }
@@ -116,14 +126,16 @@ enum KatalogFP {
             textModus: .ablesen)
     }
 
-    /// Ohne Plan: zwei Stücke sind gefilmt, die Kamera ist bereit für das nächste.
-    private static func ohnePlan() -> FilmSeitenEingabe {
+    /// Ohne Plan: zwei Stücke sind gefilmt, die Kamera ist bereit für das nächste; mit `gewaehlt` ist dieses Stück angetippt.
+    private static func ohnePlan(gewaehlt: Kennung? = nil) -> FilmSeitenEingabe {
         let stuecke = [
-            FilmFreiStueck(id: KatalogAufnahme.Beispiel.kennung(51), dauerMs: 12_000),
-            FilmFreiStueck(id: KatalogAufnahme.Beispiel.kennung(52), dauerMs: 7_500),
+            FilmFreiStueck(id: Beispiel.kennung(51), dauerMs: 12_000),
+            FilmFreiStueck(id: Beispiel.kennung(52), dauerMs: 7_500),
         ]
+        var sitzung = FilmSitzung(plan: nil, tempo: nil, stand: FilmTakeStand())
+        if let gewaehlt { sitzung.stueckWaehlen(gewaehlt) }
         return FilmSeitenEingabe(
-            plan: nil, video: video, tempo: nil, stand: FilmTakeStand(), sitzung: FilmSitzung(plan: nil, tempo: nil, stand: FilmTakeStand()),
+            plan: nil, video: video, tempo: nil, stand: FilmTakeStand(), sitzung: sitzung,
             phase: .pause, geraete: [einIPhone(nimmtAuf: false)], freiStuecke: stuecke, freiStichworte: stichworte)
     }
 
@@ -180,11 +192,12 @@ enum KatalogFP {
     private static func ansicht(_ eingabe: FilmSeitenEingabe, mitPlan: Bool = true, stichworte: [String] = [],
                                 takes: [FilmTakeZeile] = [], blatt: FilmBlatt? = nil, kameraBlatt: KameraBlattDaten? = nil,
                                 kameraGruppe: KameraGruppe? = nil, schliessenFrage: Bool = false,
-                                schnitt: AnyView? = nil) -> FilmSeitenAnsicht {
+                                schnitt: AnyView? = nil, massstab: SchnittMassstab = SchnittMassstab(),
+                                zug: StueckZug? = nil) -> FilmSeitenAnsicht {
         FilmSeitenAnsicht(
             stand: FilmSeite.bauen(eingabe), mitPlan: mitPlan, kamera: AnyView(AufnahmeBildPlatzhalter()), stichworte: stichworte,
-            takes: takes, kameraBlatt: kameraBlatt, schnitt: schnitt, aktionen: FilmSeitenAktionen(), blattVorgabe: blatt,
-            kameraBlattVorgabe: kameraGruppe, schliessenFrageVorgabe: schliessenFrage)
+            takes: takes, kameraBlatt: kameraBlatt, schnitt: schnitt, massstab: massstab, aktionen: FilmSeitenAktionen(),
+            blattVorgabe: blatt, kameraBlattVorgabe: kameraGruppe, schliessenFrageVorgabe: schliessenFrage, zugVorgabe: zug)
     }
 
     @MainActor
@@ -195,6 +208,58 @@ enum KatalogFP {
     ) -> KatalogEintrag {
         KatalogEintrag(name: name, seite: "Film-Seite", zustand: zustand, modus: .dunkel) {
             AnyView(baue().environment(AppZustand.beispiel()).environment(\.ohneBewegung, true))
+        }
+    }
+
+    // MARK: - Beispiel-Plan (erfunden)
+
+    /// Ein kleiner Plan mit festen Kennungen, damit die Bilder jedes Mal gleich aussehen (früher auch auf der Aufnahme-Seite).
+    enum Beispiel {
+        static func kennung(_ nummer: Int) -> Kennung {
+            let ende = (nummer < 10 ? "0" : "") + String(nummer)
+            return Kennung(text: "e7a0b1c2-0000-4000-8000-0000000000" + ende) ?? Kennung()
+        }
+
+        static let elon = kennung(11)
+        static let raketen = kennung(12)
+        /// Der kürzeste Teil (D7): 2,5 Sekunden, der Name ist länger, als der Balken breit ist.
+        static let kurz = kennung(13)
+        static let bill = kennung(21)
+        static let windows = kennung(22)
+
+        static var plan: Plan {
+            Plan(
+                id: kennung(1), videoId: kennung(2),
+                abschnitte: [
+                    Abschnitt(
+                        id: kennung(3), titel: "SpaceX", farbe: 0, zielDauerMs: 60_000,
+                        teile: [
+                            Teil(
+                                id: elon, titel: "Elon", art: .sprechen,
+                                text: [
+                                    "Elon Musk gründete SpaceX im Jahr zweitausendzwei.",
+                                    "Die ersten Raketen explodierten, bevor sie die Erde verließen.",
+                                ],
+                                abschnitte: [
+                                    TeilAbschnitt(id: kennung(31), titel: "Die Gründung", abSatz: 0),
+                                    TeilAbschnitt(id: kennung(32), titel: nil, abSatz: 1),
+                                ]),
+                            Teil(
+                                id: raketen, titel: "Raketen", art: .sprechen,
+                                text: ["Heute landen Raketen wieder auf der Erde und fliegen gleich noch einmal."]),
+                            Teil(id: kurz, titel: "Landung der ersten Rakete", art: .bRoll, festeDauerMs: 2_500),
+                        ]),
+                    Abschnitt(
+                        id: kennung(4), titel: "Microsoft", farbe: 1, zielDauerMs: 40_000,
+                        teile: [
+                            Teil(
+                                id: bill, titel: "Bill", art: .sprechen,
+                                text: ["Bill Gates gründete Microsoft in einer Garage in Albuquerque."]),
+                            Teil(
+                                id: windows, titel: "Windows", art: .sprechen,
+                                text: ["Mit Windows kam der Computer in fast jedes Wohnzimmer."]),
+                        ]),
+                ])
         }
     }
 }

@@ -57,6 +57,14 @@ public struct InfoTake: Hashable, Sendable {
 
     /// „Take 3“.
     public var text: String { "Take " + String(nummer) }
+
+    /// Der Stand der Stelle in Worten (Nachtrag FP2, „eine Stelle, ein Stand“): Im Bild und bei der Aufnahme der Take; liegt noch
+    /// keiner, dasselbe Wort wie auf der Titelkarte (`Titelkarte.nochNichtGedreht`); sonst der Take der nächsten Aufnahme. Info-Zone
+    /// (zu und offen) und Titelkarte lesen ihn aus dieser einen Regel.
+    public var stand: String {
+        if imBild || aufnahme || vorhandene > 0 { return text }
+        return Titelkarte.nochNichtGedreht
+    }
 }
 
 /// Was an dieser Stelle neu ist (Regel 6).
@@ -128,7 +136,7 @@ public struct InfoZone: Hashable, Sendable {
         }
         if let art { liste.append(InfoDetail(art: .art, text: art)) }
         if let dauer { liste.append(InfoDetail(art: .dauer, text: dauer)) }
-        liste.append(InfoDetail(art: .take, text: take.text))
+        liste.append(InfoDetail(art: .take, text: take.stand))
         for eintrag in neu { liste.append(InfoDetail(art: .neu(eintrag.art), text: eintrag.text)) }
         return liste
     }

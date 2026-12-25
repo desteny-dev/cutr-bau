@@ -35,4 +35,19 @@ struct FilmQuelle: Sendable {
         else { return nil }
         return FilmQuelle(film: Film.einzeln(stelle, teilId: take.teilId), ordner: gelesen.filme)
     }
+
+    /// Auftrag FP2: Wo die Bilder der gedrehten Stücke liegen (für die Dreh-Timeline): je Bereich die Datei-Stelle seines Takes, dazu
+    /// der Ordner der Filme. Takes, deren Aufnahme nicht auf diesem iPhone liegt, fehlen; nil, wenn es keine Ablage gibt.
+    static func stellen(_ takes: [Kennung: Take], drehs: [DrehMitEreignissen],
+                        ordner: URL = AufnahmeAusruestung.ordner()) -> (stellen: [Kennung: DateiStelle], filme: URL)? {
+        guard let gelesen = ablage(drehs: drehs, ordner: ordner) else { return nil }
+        var stellen: [Kennung: DateiStelle] = [:]
+        for (bereich, take) in takes {
+            guard let dreh = drehs.first(where: { $0.dreh.id == take.drehId }),
+                  let stelle = TakeWiedergabe.stelle(take: take, dreh: dreh, clips: gelesen.clips, vorhandeneDateien: gelesen.dateien)
+            else { continue }
+            stellen[bereich] = stelle
+        }
+        return (stellen, gelesen.filme)
+    }
 }

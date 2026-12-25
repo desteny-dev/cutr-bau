@@ -17,17 +17,20 @@ struct SchnittSeite: View {
     /// Verlassen bekommt die Film-Seite die Stelle zurück (Bild und Zeiger bleiben beim Wechsel Dreh | Schnitt, wo sie sind).
     private let startBei: ((Film) -> Int?)?
     private let beimVerlassen: ((Film, Int) -> Void)?
+    /// Auftrag FP2: der Maßstab der Timeline, derselbe wie im Dreh (die Film-Seite hält ihn); nil = der gemerkte (`FilmMerker`).
+    private let massstab: Binding<SchnittMassstab>?
 
     @State private var arbeit: SchnittArbeit?
     /// Fertig geladen (auch wenn es nichts zu schneiden gibt).
     @State private var geladen = false
 
     init(videoId: Kennung, oeffne: @escaping (Ziel) -> Void = { _ in }, startBei: ((Film) -> Int?)? = nil,
-         beimVerlassen: ((Film, Int) -> Void)? = nil) {
+         beimVerlassen: ((Film, Int) -> Void)? = nil, massstab: Binding<SchnittMassstab>? = nil) {
         self.videoId = videoId
         self.oeffne = oeffne
         self.startBei = startBei
         self.beimVerlassen = beimVerlassen
+        self.massstab = massstab
         fest = false
         blattFest = false
     }
@@ -38,6 +41,7 @@ struct SchnittSeite: View {
         oeffne = { _ in }
         startBei = nil
         beimVerlassen = nil
+        massstab = nil
         fest = true
         self.blattFest = blattFest
         _arbeit = State(initialValue: arbeit)
@@ -49,6 +53,12 @@ struct SchnittSeite: View {
             .navigationTitle(SchneidenEinstieg.titel)
             .navigationBarTitleDisplayMode(.inline)
             .task { await laden() }
+            .onChange(of: arbeit?.massstab) { _, neu in
+                if let neu, !fest { massstabMerken(neu) }
+            }
+            .onChange(of: massstab?.wrappedValue) { _, neu in
+                if let neu, let arbeit, arbeit.massstab != neu { arbeit.massstab = neu }
+            }
             .onDisappear {
                 arbeit?.spieler.anhalten()
                 if let arbeit, let beimVerlassen { beimVerlassen(arbeit.quelle.film, arbeit.zeigerMs) }
@@ -99,11 +109,31 @@ struct SchnittSeite: View {
                 bearbeitung: nil, spieler: FilmSpieler(), filmOrdner: SchnittLader.filmOrdner(ablage),
                 speichern: { schritte, ereignisse in await z.schnittSpeichern(schritte: schritte, ereignisse: ereignisse) },
                 uhr: { z.jetzt }, sicherer: z.filmSicherer(fuer: videoId))
+            neueArbeit.massstab = massstab?.wrappedValue ?? Self.gemerkterMassstab
             arbeit = neueArbeit
             await neueArbeit.geladen(neu)
             if let ms = startBei?(neueArbeit.quelle.film), ms > 0 { neueArbeit.springen(zuMs: ms) }
         }
         geladen = true
+    }
+
+    // MARK: Maßstab (Auftrag FP2)
+
+    /// Der gemerkte Maßstab (derselbe wie auf der Film-Seite).
+    private static var gemerkterMassstab: SchnittMassstab {
+        FilmMerker.lesen(UserDefaults.standard.data(forKey: FilmMerker.speicherSchluessel)).massstab
+    }
+
+    /// Zwei Finger haben den Maßstab geändert: auf der Film-Seite an sie, sonst in den Merker (gilt dann auch im Dreh).
+    private func massstabMerken(_ neu: SchnittMassstab) {
+        if let massstab {
+            if massstab.wrappedValue != neu { massstab.wrappedValue = neu }
+            return
+        }
+        var merker = FilmMerker.lesen(UserDefaults.standard.data(forKey: FilmMerker.speicherSchluessel))
+        guard merker.massstab != neu else { return }
+        merker.massstab = neu
+        UserDefaults.standard.set(merker.daten, forKey: FilmMerker.speicherSchluessel)
     }
 
     // MARK: Leer

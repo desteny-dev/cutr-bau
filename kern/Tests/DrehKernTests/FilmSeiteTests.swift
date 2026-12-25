@@ -438,7 +438,7 @@ struct FilmSeiteTests {
         #expect(s.spanne == nil)
         let ohnePlanStart = s.aufnahmeBeginnt(stand: FilmTakeStand())
         #expect(ohnePlanStart == nil)
-        s.stueckAntippen(eins.id)
+        s.stueckAntippen(eins.id, stuecke: [eins])
         let seite = FilmSeite.bauen(Self.ohnePlan(b, stuecke: [eins], sitzung: s))
         #expect(seite.bild == .film)
         #expect(seite.reihe.zeilen.first?.first?.gewaehlt == true)

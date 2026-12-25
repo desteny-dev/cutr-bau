@@ -18,6 +18,8 @@ struct SchnittFlaeche: View {
 
     @Environment(\.openURL) private var oeffneAdresse
     @Environment(\.displayScale) private var displayScale
+    /// Nachtrag FP2: auf der Film-Seite der Platz, den Bild und Griff im Dreh haben; nil = die Fläche teilt sich selbst auf.
+    @Environment(\.schnittPlatz) private var platz
 
     /// So viel der Seite bleibt über einem fest gezeichneten Blatt sichtbar (Katalog).
     private static let blattAbstandOben: CGFloat = 120
@@ -27,6 +29,8 @@ struct SchnittFlaeche: View {
     private static let takeBildKante: CGFloat = 160
     /// Abgeschaltete Symbole.
     private static let blass: Double = 0.35
+    /// Nachtrag FP2: so klein werden die Bilder der Timeline im Platz der Film-Seite höchstens.
+    private static let kleinsteBilder: CGFloat = 40
 
     var body: some View {
         if blattFest {
@@ -43,22 +47,62 @@ struct SchnittFlaeche: View {
         }
     }
 
+    @ViewBuilder
     private var seite: some View {
-        VStack(spacing: Abstand.box) {
+        if let platz {
+            seiteImPlatz(platz)
+                .background(Farbe.hintergrund.wert)
+                .rueckgaengigHinweis($arbeit.hinweis) { _ in arbeit.rueckgaengig() }
+        } else {
+            VStack(spacing: Abstand.box) {
+                grossesBild
+                    .frame(maxWidth: .infinity, maxHeight: Mass.wiedergabeHoehe)
+                VStack(spacing: Abstand.mittel) {
+                    zeitZeile
+                    SchnittTimeline(arbeit: arbeit, ansicht: ansicht)
+                        .padding(.horizontal, -Abstand.seite)
+                }
+                unten
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Abstand.seite)
+            .padding(.top, Abstand.mittel)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(Farbe.hintergrund.wert)
+            .rueckgaengigHinweis($arbeit.hinweis) { _ in arbeit.rueckgaengig() }
+        }
+    }
+
+    /// Nachtrag FP2, auf der Film-Seite: Bild und Griff stehen, wo sie im Dreh stehen, und sind so groß; darunter füllen die Zeit,
+    /// die (größere) Timeline und die Möglichkeiten des Gewählten den Platz, den im Dreh Text, Timeline und Leiste haben.
+    private func seiteImPlatz(_ platz: SchnittPlatz) -> some View {
+        VStack(spacing: 0) {
             grossesBild
+                .frame(maxWidth: .infinity)
+                .frame(height: platz.bild)
+                .background(Color.black, in: Rundung.rund(Radius.kachelBild))
+            ZStack {
+                if platz.griff {
+                    // Der Griff des Dreh an derselben Stelle; die Höhen zieht man im Dreh.
+                    Capsule()
+                        .fill(Farbe.nebentext.wert.opacity(Self.blass))
+                        .frame(width: Mass.aufnahmeGriffStrich.width, height: Mass.aufnahmeGriffStrich.height)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: platz.luecke)
             VStack(spacing: Abstand.mittel) {
                 zeitZeile
-                SchnittTimeline(arbeit: arbeit, ansicht: ansicht)
-                    .padding(.horizontal, -Abstand.seite)
+                GeometryReader { geo in
+                    SchnittTimeline(arbeit: arbeit, ansicht: ansicht,
+                                    bildHoehe: max(Self.kleinsteBilder, geo.size.height - SchnittTimeline.markenHoehe))
+                }
+                .frame(minHeight: Self.kleinsteBilder + SchnittTimeline.markenHoehe)
+                unten
             }
-            unten
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, Abstand.seite)
-        .padding(.top, Abstand.mittel)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Farbe.hintergrund.wert)
-        .rueckgaengigHinweis($arbeit.hinweis) { _ in arbeit.rueckgaengig() }
     }
 
     private var gewaehltesStueck: SchnittAnsichtStueck? {
@@ -99,7 +143,7 @@ struct SchnittFlaeche: View {
         .aspectRatio(verhaeltnis, contentMode: .fit)
         .overlay(alignment: .top) { kantenHinweis }
         .clipShape(Rundung.rund(Radius.kachelBild))
-        .frame(maxWidth: .infinity, maxHeight: Mass.wiedergabeHoehe)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
         .onTapGesture { spieler.umschalten() }
         .accessibilityElement(children: .ignore)
@@ -590,4 +634,19 @@ private struct SchnittSymbolKnopf: View {
         .accessibilityAddTraits(gewaehlt ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier(kennung)
     }
+}
+
+/// Nachtrag FP2: Auf der Film-Seite sitzen Bild und Griff im Schnitt an denselben Plätzen und in denselben Größen wie im Dreh. Die
+/// Film-Seite gibt der Schnitt-Fläche dafür den Platz mit (über die Umgebung, weil die Schnitt-Seite als fertige Ansicht hereinkommt).
+struct SchnittPlatz: Equatable {
+    /// Die Höhe des Bildes (wie im Dreh).
+    var bild: CGFloat
+    /// Der Abstand unter dem Bild (mit Plan die Lücke des Griffs, ohne Plan der Abstand zur Reihe).
+    var luecke: CGFloat
+    /// Mit Plan: der Griff in der Lücke.
+    var griff: Bool
+}
+
+extension EnvironmentValues {
+    @Entry var schnittPlatz: SchnittPlatz? = nil
 }

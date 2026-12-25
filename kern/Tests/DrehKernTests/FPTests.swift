@@ -337,7 +337,8 @@ struct FPTests {
         let sitzung = FilmSitzung(plan: a.plan, tempo: nil, stand: FilmTakeStand())
         let seite = FilmSeite.bauen(Self.eingabe(a, sitzung, stand: FilmTakeStand()))
         let dauer = try #require(seite.info?.dauer)
-        #expect(seite.infoKurz == dauer + " · Take 1")
+        // Nachtrag FP2: Noch kein Take – dasselbe Wort wie auf der Titelkarte.
+        #expect(seite.infoKurz == dauer + " · " + Titelkarte.nochNichtGedreht)
         #expect(seite.info?.name == "Eins")
     }
 
@@ -356,10 +357,12 @@ struct FPTests {
 
     @Test func reiheMitAbschnitten() throws {
         let b = try FS1Tests.beispiel()
-        let sitzung = FilmSitzung(plan: b.plan, tempo: nil, stand: FilmTakeStand())
+        var sitzung = FilmSitzung(plan: b.plan, tempo: nil, stand: FilmTakeStand())
+        // Nachtrag FP2: Abschnitte stehen nur bei der gewählten Szene.
+        sitzung.antippen(b.szene21.id)
         let e = FilmSeitenEingabe(plan: b.plan, video: b.video, tempo: nil, stand: FilmTakeStand(), sitzung: sitzung)
         let seite = FilmSeite.bauen(e)
-        #expect(seite.reihe.zeilen.count == 3)
+        try #require(seite.reihe.zeilen.count == 3)
         let ids = [b.abschnittA.id, b.abschnittB.id, b.abschnittC.id]
         let abschnitte = seite.reihe.zeilen[2].filter { ids.contains($0.id) }
         #expect(abschnitte.map(\.kurz) == ["a", "b", "c"])
@@ -395,7 +398,7 @@ struct FPTests {
         let a = try FPTests.acht()
         var sitzung = FilmSitzung(plan: nil, tempo: nil, stand: FilmTakeStand())
         let stueck = FilmFreiStueck(id: Kennung(), dauerMs: 3_000)
-        sitzung.stueckAntippen(stueck.id)
+        sitzung.stueckAntippen(stueck.id, stuecke: [stueck])
         let e = FilmSeitenEingabe(plan: nil, video: a.video, tempo: nil, stand: FilmTakeStand(), sitzung: sitzung, phase: .pause,
                                   freiStuecke: [stueck])
         let seite = FilmSeite.bauen(e)

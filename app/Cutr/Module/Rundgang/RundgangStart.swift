@@ -5,6 +5,7 @@
 //
 //   -rundgang         örtliches Test-Konto am nachgebauten Server (`RundgangNetz` im Kern), sonst alles echter Code
 //   -rundgang-frisch  vorher den Speicher der App leeren (Dateien, Einstellungen, Schlüsselbund) – wie neu installiert
+//   -rundgang-vorbereitet  der erste Stand bringt einen fertigen Anfang (Kanal, Format, Video mit Plan; Auftrag RG2)
 //
 // Die Rechte (Fotos) erteilt `app/ci.sh rundgang` mit `xcrun simctl privacy`; Kamera und Mikrofon nimmt der Simulator
 // ohnehin nicht (SimulatorKamera, TestZuhoerer in `AufnahmeAusruestung`).
@@ -16,6 +17,7 @@ import DrehKern
 enum RundgangStart {
     static let schalter = "-rundgang"
     static let frischSchalter = "-rundgang-frisch"
+    static let vorbereitetSchalter = "-rundgang-vorbereitet"
     /// Adresse, die nie ins Netz geht: Der nachgebaute Server antwortet im Arbeitsspeicher.
     static let adresse = URL(string: "https://rundgang.beispiel.test")!
     /// Eigener Eintrag im Schlüsselbund, damit ein echtes Token nie berührt wird.
@@ -65,7 +67,8 @@ extension AnmeldeUmgebung {
             email: { UserDefaults.standard.string(forKey: AnmeldeUmgebung.emailSchluessel) },
             emailMerken: { UserDefaults.standard.set($0, forKey: AnmeldeUmgebung.emailSchluessel) },
             dienstBauen: { _ in
-                let netz = RundgangNetz(sitzung: Sitzung(dienst: RundgangStart.sitzungDienst))
+                let vorbereiten = ProcessInfo.processInfo.arguments.contains(RundgangStart.vorbereitetSchalter)
+                let netz = RundgangNetz(sitzung: Sitzung(dienst: RundgangStart.sitzungDienst), vorbereiten: vorbereiten)
                 return try AbgleichDienst(speicher: try DateiSpeicher(), netz: netz)
             },
             hatNetz: { true }

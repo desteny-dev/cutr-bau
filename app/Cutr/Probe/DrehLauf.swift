@@ -80,8 +80,15 @@ final class DrehLauf {
     private(set) var kameraLage: FilmKameraLage = .startet
     /// Ein Befehl dauert länger als 0,3 s (die Seite zeigt ein Zeichen).
     private(set) var wartet = false
-    /// Ohne Plan: die Stichworte vom Stift (nur in diesem Dreh).
-    private(set) var freiStichworte: [String] = []
+    /// Ohne Plan: Stichworte vom Stift, bevor es ihr Stück gibt (sie kommen mit dem neuen Stück in den Plan).
+    private var vorgemerkteStichworte: [String] = []
+    /// Auftrag FP2: die Bilder der gedrehten Stücke in der Timeline (je Bereich die Datei-Stelle seines Takes) und der Leser dafür.
+    private(set) var bildStellen: [Kennung: DateiStelle] = [:]
+    private(set) var bilder: FilmBilder?
+    /// Ohne Plan: das zuletzt gelöschte Stück, solange „Rückgängig“ dasteht.
+    var loeschHinweis: RueckgaengigEintrag?
+    @ObservationIgnored private var bildTakesGelesen: [Kennung: Take]?
+    @ObservationIgnored private var bildTask: Task<Void, Never>?
     /// Im Dreh mit Kameras: das Bild dieser Kamera ist gewählt.
     private(set) var bildKamera: KameraBuchstabe?
     /// Der Spieler für den Film am Zeiger.
@@ -200,6 +207,20 @@ final class DrehLauf {
             freiStichworte: freiStichworte)
     }
 
+    /// Auftrag FP2: Ohne Plan gehören die Stichworte zum Stück und stehen mit ihm im Plan; vor seiner ersten Aufnahme die vorgemerkten.
+    var freiStichworte: [String] {
+        guard losfilmen else { return [] }
+        if let id = offenesStueck?.teil.id ?? gewaehltesStueck, let teil = plan.alleTeile.first(where: { $0.id == id }) {
+            return teil.stichworte
+        }
+        return vorgemerkteStichworte
+    }
+
+    /// Ohne Plan: die Stücke der Timeline (Reihenfolge des Plans, Länge ihres Takes); mit Plan leer.
+    private var freiStuecke: [FilmFreiStueck] {
+        losfilmen ? FilmSeite.losStuecke(plan: plan, takes: TakeAbleitung.takes(eigeneDrehs)) : []
+    }
+
     /// Die Kameras für die Seite: im Dreh mit Kameras die Punkte der Kopplung, sonst dieses iPhone (für seine Warnungen).
     private var geraeteFuerSeite: [AufnahmeGeraet] {
         if let kameraGeraete { return kameraGeraete }
@@ -259,6 +280,7 @@ final class DrehLauf {
         geraetZustand = Self.messen(nimmtAuf: false)
         bereit = true
         vorgemerkteStarten()
+        bilderAuffrischen()
     }
 
     private func kameraAufbauen() async {
@@ -385,7 +407,13 @@ final class DrehLauf {
             guard let start = sitzung.nochmal(stand: takeStand) else { return }
             filmStart = start
         }
-        arbeit { lauf in await lauf.knopfAusfuehren(knopf, mitSpanne: spanne != .keine) }
+        // Auftrag RG2: Die Zeit vom Tipp bis zur Wirkung misst die App selbst (der Bedien-Test liest sie aus dem Protokoll;
+        // die Uhr des Tests mäße den langsamen Mac mit).
+        let getippt = GeraetWerte.uhrMs()
+        arbeit { lauf in
+            await lauf.knopfAusfuehren(knopf, mitSpanne: spanne != .keine)
+            Protokoll.schreib("zeit", "Knopf \(knopf.rawValue) wirkt nach \(GeraetWerte.uhrMs() - getippt) ms")
+        }
     }
 
     /// Eine Arbeit, auf die die Knöpfe warten; dauert sie länger als 0,3 s, zeigt die Seite ein Zeichen.
@@ -599,9 +627,10 @@ final class DrehLauf {
     func antippen(_ id: Kennung) {
         wiedergabeBeenden()
         if losfilmen {
-            sitzung.stueckAntippen(id)
+            // Auftrag FP2: Antippen wählt nur (wie am iPhone); das Bild zeigt den Anfang des Stücks, „Abspielen“ spielt ab.
+            sitzung.stueckAntippen(id, stuecke: freiStuecke)
             stueckWaehlen(id)
-            takeSpielen(FilmSeite.stueckTake(id, takes: TakeAbleitung.takes(eigeneDrehs)))
+            bildAmZeiger()
         } else {
             sitzung.antippen(id)
         }
@@ -612,13 +641,31 @@ final class DrehLauf {
         sitzung.strichZiehen(strich, zuMs: ms)
     }
 
-    /// Der Zeiger wird gezogen: Das heißt ansehen; das Bild zeigt den Take dort.
+    /// Der Zeiger wird gezogen: Das heißt ansehen; das Bild zeigt den Take genau an der Stelle des Zeigers.
     func zeigerZiehen(zuMs ms: Int) {
-        sitzung.zeigerZiehen(zuMs: ms)
-        if spieler.laeuft { spieler.anhalten() }
-        let take = FilmSeite.spielTake(sitzung, takes: TakeAbleitung.takes(eigeneDrehs))
-        if take != geladenerTake { takeSpielen(take, abspielen: false) }
+        wiedergabeBeenden()
+        if losfilmen {
+            sitzung.zeigerZiehen(zuMs: ms, stuecke: freiStuecke)
+            if let stueck = sitzung.stueck { stueckWaehlen(stueck) }
+        } else {
+            sitzung.zeigerZiehen(zuMs: ms)
+        }
+        bildAmZeiger()
     }
+
+    /// Auftrag FP2: Das Bild zeigt (angehalten) den Take an der Stelle des Zeigers (Kern `FilmSeite.spielStelle`).
+    private func bildAmZeiger() {
+        guard let stelle = FilmSeite.spielStelle(sitzung, takes: TakeAbleitung.takes(eigeneDrehs), stuecke: freiStuecke) else { return }
+        // Liegt der Take schon im Spieler, nur springen (beim Ziehen kommt das oft hintereinander).
+        if stelle.take == geladenerTake {
+            spieler.springen(zuMs: stelle.abMs)
+        } else {
+            takeSpielen(stelle.take, ab: stelle.abMs, abspielen: false)
+        }
+    }
+
+    /// Auftrag FP2: der Maßstab der Timeline (zwei Finger); er wird gemerkt und gilt auch im Schnitt.
+    func massstabSetzen(_ massstab: SchnittMassstab) { merkerAendern { $0.massstab = massstab } }
 
     /// Ohne Plan: „Neu“ – zurück zur Kamera, das nächste Stück kommt ans Ende.
     func neuesStueck() {
@@ -644,19 +691,22 @@ final class DrehLauf {
 
     func infoUmschalten() { sitzung.infoUmschalten() }
 
-    /// Abspielen: mit Plan der Take am Zeiger (liegt dort keiner, das zuletzt Gedrehte), ohne Plan das Stück.
+    /// Abspielen beginnt am Zeiger (Auftrag FP2, Kern `FilmSeite.spielStelle`): mit Plan der Take dort (liegt dort keiner, das zuletzt
+    /// Gedrehte), ohne Plan das Stück unter dem Zeiger ab der Stelle darin. Steht man noch an der Kamera, das gewählte Stück von vorn.
     private func abspielen() {
         wiedergabeBeenden()
         let takes = TakeAbleitung.takes(eigeneDrehs)
         if losfilmen {
-            guard let stueck = sitzung.stueck ?? gewaehltesStueck ?? plan.alleTeile.last?.id else { return }
-            sitzung.stueckAntippen(stueck)
-            takeSpielen(FilmSeite.stueckTake(stueck, takes: takes))
-            return
+            if !sitzung.siehtFilm {
+                guard let stueck = sitzung.stueck ?? gewaehltesStueck ?? plan.alleTeile.last?.id else { return }
+                sitzung.stueckAntippen(stueck, stuecke: freiStuecke)
+            }
+        } else {
+            let amZeiger = sitzung.bereichAmZeiger.map { takeStand.hatTake($0) } ?? false
+            sitzung.abspielen(filmAmZeiger: amZeiger)
         }
-        let amZeiger = sitzung.bereichAmZeiger.map { takeStand.hatTake($0) } ?? false
-        sitzung.abspielen(filmAmZeiger: amZeiger)
-        takeSpielen(FilmSeite.spielTake(sitzung, takes: takes))
+        guard let stelle = FilmSeite.spielStelle(sitzung, takes: takes, stuecke: freiStuecke) else { return }
+        takeSpielen(stelle.take, ab: stelle.abMs)
     }
 
     /// Anhalten: Das Bild bleibt stehen, dort beginnt die nächste Aufnahme.
@@ -674,8 +724,9 @@ final class DrehLauf {
         if spieler.laeuft { spieler.anhalten() }
     }
 
-    /// Legt den Take in den Spieler (die Dateien werden abseits des Haupt-Fadens gelesen) und spielt ihn ab.
-    private func takeSpielen(_ take: Take?, abspielen: Bool = true) {
+    /// Legt den Take in den Spieler (die Dateien werden abseits des Haupt-Fadens gelesen), springt an die Stelle `ab` (ms im Take)
+    /// und spielt ihn ab.
+    private func takeSpielen(_ take: Take?, ab: Int = 0, abspielen: Bool = true) {
         spielTask?.cancel()
         // Nach ✕ nichts mehr laden (der Schnitt meldet seine Stelle noch beim Verlassen).
         guard !schliesst, let take, let drehMit = eigeneDrehs.first(where: { $0.dreh.id == take.drehId }) else {
@@ -698,7 +749,9 @@ final class DrehLauf {
                 await spieler.laden(quelle)
                 self.geladenerTake = take
             }
-            guard abspielen, !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return }
+            spieler.springen(zuMs: ab)
+            guard abspielen else { return }
             spieler.abspielen()
             await self.wiedergabeBeobachten()
         }
@@ -723,16 +776,19 @@ final class DrehLauf {
 
     // MARK: Schnitt (Auftrag FP mit SN)
 
-    /// Beim Umschalten in den Schnitt: die Stelle im Film zum Zeiger; nil = am Anfang.
+    /// Beim Umschalten in den Schnitt: die Stelle im Film zum Zeiger; nil = am Anfang. Beim Losfilmen über die Stücke (Auftrag FP2).
     func filmStelle(_ film: Film) -> Int? {
-        guard !losfilmen else { return nil }
+        if losfilmen { return FilmBruecke.filmMs(losMs: sitzung.zeigerMs, stuecke: freiStuecke, film: film) }
         return FilmBruecke.filmMs(planMs: sitzung.zeigerMs, plan: plan, tempo: tempo, film: film)
     }
 
-    /// Zurück aus dem Schnitt: Der Zeiger steht an derselben Stelle im Plan.
+    /// Zurück aus dem Schnitt: Der Zeiger steht an derselben Stelle (im Plan oder in der Reihe der Stücke).
     func schnittVerlassen(_ film: Film, beiMs ms: Int) {
-        guard !losfilmen, let planMs = FilmBruecke.planMs(filmMs: ms, plan: plan, tempo: tempo, film: film) else { return }
-        zeigerZiehen(zuMs: planMs)
+        let stelle = losfilmen
+            ? FilmBruecke.losMs(filmMs: ms, stuecke: freiStuecke, film: film)
+            : FilmBruecke.planMs(filmMs: ms, plan: plan, tempo: tempo, film: film)
+        guard let stelle else { return }
+        zeigerZiehen(zuMs: stelle)
     }
 
     // MARK: Einstellungen der Seite
@@ -760,8 +816,19 @@ final class DrehLauf {
         merkerAendern { $0.bildHilfen = hilfen.sorted { $0.rawValue < $1.rawValue } }
     }
 
+    /// Auftrag FP2: Die Stichworte gehören zum gewählten Stück und werden mit dem Plan gespeichert. Gibt es das Stück noch nicht (vor
+    /// der ersten Aufnahme), kommen sie mit dem neuen Stück in den Plan.
     func stichworteSetzen(_ zeilen: [String]) {
-        freiStichworte = zeilen.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard losfilmen else { return }
+        guard offenesStueck == nil, let id = gewaehltesStueck, plan.alleTeile.contains(where: { $0.id == id }) else {
+            vorgemerkteStichworte = Losfilmen.stichwortZeilen(zeilen)
+            return
+        }
+        stueckArbeit { lauf in
+            guard let gespeichert = await lauf.gespeicherterPlan(),
+                  let neu = Losfilmen.stichworte(plan: gespeichert, teil: id, zeilen: zeilen) else { return }
+            _ = await lauf.stueckSpeichern(neu.plan, neu.schritt)
+        }
     }
 
     func kameraWaehlen(_ buchstabe: KameraBuchstabe) { bildKamera = buchstabe }
@@ -903,6 +970,27 @@ final class DrehLauf {
         // Erst das Ende speichern, dann den Takt anhalten: Der Takt-Task, in dem das hier oft läuft, wird dabei abgebrochen.
         if neu.phase == .fertig { await endeSpeichern() }
         taktAnpassen()
+        bilderAuffrischen()
+    }
+
+    /// Auftrag FP2: Liest die Bilder der gedrehten Stücke neu, sobald sich ein Take geändert hat (abseits des Haupt-Fadens; nicht
+    /// während einer Aufnahme).
+    private func bilderAuffrischen() {
+        guard !FilmLeiste.laeuft(phase) else { return }
+        let drehs = eigeneDrehs
+        let takes = FilmSeite.bildTakes(TakeAbleitung.takes(drehs), ohnePlan: losfilmen)
+        guard takes != bildTakesGelesen else { return }
+        bildTakesGelesen = takes
+        let ordner = AufnahmeAusruestung.ordner()
+        bildTask?.cancel()
+        bildTask = Task { [weak self] in
+            let gelesen = await Task.detached(priority: .utility) {
+                FilmQuelle.stellen(takes, drehs: drehs, ordner: ordner)
+            }.value
+            guard let self, !Task.isCancelled, let gelesen else { return }
+            self.bildStellen = gelesen.stellen
+            if self.bilder == nil { self.bilder = FilmBilder(ordner: gelesen.filme) }
+        }
     }
 
     private func taktAnpassen() {
@@ -951,7 +1039,8 @@ final class DrehLauf {
         if !neu, let id = gewaehltesStueck, gespeichert?.alleTeile.contains(where: { $0.id == id }) == true {
             plan = OhnePlanDrehen.planFuerDreh(gespeichert: gespeichert, video: video)
         } else {
-            let stueck = Losfilmen.neuesStueck(plan: gespeichert, video: video, nach: gewaehltesStueck)
+            let stueck = Losfilmen.neuesStueck(plan: gespeichert, video: video, nach: gewaehltesStueck,
+                                               stichworte: vorgemerkteStichworte)
             offenesStueck = stueck
             plan = stueck.plan
         }
@@ -973,6 +1062,7 @@ final class DrehLauf {
         offenesStueck = nil
         if phase == .aufnahme || phase == .nachlauf {
             gewaehltesStueck = offen.teil.id
+            vorgemerkteStichworte = []
             for schritt in offen.schritte {
                 let ausgang = await umgebung.ausfuehren(schritt)
                 guard ausgang == .vorgemerkt else {
@@ -995,6 +1085,39 @@ final class DrehLauf {
     /// Hinter diesem Stück kommt das nächste; nil = am Ende.
     func stueckWaehlen(_ teil: Kennung?) {
         gewaehltesStueck = teil
+    }
+
+    /// Auftrag FP2: ein Knopf am gewählten Stück (Kern `FilmStueckKnopf`; „Umbenennen“ fragt die Seite erst nach dem Namen).
+    func stueckKnopf(_ knopf: FilmStueckKnopf) {
+        guard let id = sitzung.stueck ?? gewaehltesStueck else { return }
+        switch knopf {
+        case .abspielen:
+            abspielen()
+        case .nochmal:
+            // Dasselbe Stück noch einmal: ein neuer Take, das Stück bleibt an seiner Stelle (Kern: `Losfilmen.befehl`).
+            wiedergabeBeenden()
+            stueckWaehlen(id)
+            sitzung.zurKamera()
+            self.knopf(.nochmal, spanne: .neu)
+        case .umbenennen:
+            break
+        case .loeschen:
+            wiedergabeBeenden()
+            stueckLoeschen(id)
+        }
+    }
+
+    /// Das gewählte Stück umbenennen.
+    func gewaehltesUmbenennen(_ titel: String) {
+        guard let id = sitzung.stueck ?? gewaehltesStueck else { return }
+        stueckUmbenennen(id, titel: titel)
+    }
+
+    /// Ein Stück wurde gezogen und losgelassen, `umMs` weit: Der Kern sagt, an welche Stelle es fällt (`FilmLosReihe.zielStelle`).
+    func stueckZiehen(_ teil: Kennung, umMs: Int) {
+        let reihe = FilmLosReihe(freiStuecke)
+        guard let lage = reihe.lage(teil) else { return }
+        stueckVerschieben(teil, zuStelle: reihe.zielStelle(teil, mitteMs: lage.mitteMs + umMs))
     }
 
     /// Ein Stück umbenennen (leerer Name: nichts passiert).
@@ -1021,9 +1144,12 @@ final class DrehLauf {
         stueckArbeit { lauf in
             guard let gespeichert = await lauf.gespeicherterPlan(),
                   let weg = Losfilmen.loeschen(plan: gespeichert, teil: teil) else { return }
+            let name = gespeichert.alleTeile.first(where: { $0.id == teil })?.titel ?? ""
             guard await lauf.stueckSpeichern(weg.plan, weg.schritt) else { return }
             lauf.geloeschtesStueck = weg
+            lauf.loeschHinweis = RueckgaengigEintrag(text: "„" + name + "“ gelöscht")
             if lauf.gewaehltesStueck == teil { lauf.gewaehltesStueck = nil }
+            if lauf.sitzung.stueck == teil { lauf.sitzung.stueckWaehlen(nil) }
         }
     }
 

@@ -343,11 +343,11 @@ case "${1:-}" in
   rundgang)
     # Auftrag RG: Der Rundgang (app/CutrRundgang) bedient die echte App wie ein Mensch: leerer Speicher, Start-Schalter
     # -rundgang (nur Debug-Bau: Test-Konto, nachgebauter Server im Speicher), Rechte vorher erteilt. Ergebnis: _lauf/rundgang/
-    # (nummerierte Fotos, rundgang.md). Höchstens RUNDGANG_GRENZE_MIN (Standard 12) Minuten, dann hart beendet; rundgang.md
+    # (nummerierte Fotos, rundgang.md). Höchstens RUNDGANG_GRENZE_MIN (Standard 30; RG2: der gemietete Mac ist langsam) Minuten, dann hart beendet; rundgang.md
     # schreibt der Test nach jedem Schritt neu, also bleibt auch dann ein Bericht. Rot, wenn ein Weg nicht durchgeht.
     UDID=$(simulator)
     echo "Simulator: $UDID"
-    GRENZE=$(( ${RUNDGANG_GRENZE_MIN:-12} * 60 ))
+    GRENZE=$(( ${RUNDGANG_GRENZE_MIN:-30} * 60 ))
     RUNDGANG="$LAUF/rundgang"
     LOG="$LAUF/logs/rundgang_test.log"
     APP="$ABGELEITET/Build/Products/Debug-iphonesimulator/Cutr.app"
@@ -358,6 +358,14 @@ case "${1:-}" in
     simulator_bereit "$UDID"
     xcrun simctl ui "$UDID" appearance dark || true
     # Wie neu installiert: App und Schlüsselbund weg, dann installieren und die Rechte erteilen (Fotos für „Film sichern“).
+    # RG2 (Nachtrag 5): Keine Einführungen und Vorschläge der Tastatur („Speed up your typing“), keine Autokorrektur.
+    for schluessel in DidShowContinuousPathIntroduction DidShowGestureKeyboardIntroduction         KeyboardDidShowProductivityTutorial UIKeyboardDidShowInternationalInfoIntroduction; do
+      xcrun simctl spawn "$UDID" defaults write com.apple.keyboard.preferences "$schluessel" -bool true || true
+      xcrun simctl spawn "$UDID" defaults write com.apple.Preferences "$schluessel" -bool true || true
+    done
+    for schluessel in KeyboardContinuousPathEnabled KeyboardPrediction KeyboardAutocorrection KeyboardShowPredictionBar; do
+      xcrun simctl spawn "$UDID" defaults write com.apple.Preferences "$schluessel" -bool false || true
+    done
     xcrun simctl uninstall "$UDID" "$BUNDLE_ID" || true
     xcrun simctl keychain "$UDID" reset || true
     xcrun simctl install "$UDID" "$APP"
@@ -365,6 +373,14 @@ case "${1:-}" in
     for recht in microphone photos photos-add; do
       xcrun simctl privacy "$UDID" grant "$recht" "$BUNDLE_ID" || echo "WARNUNG: Recht $recht nicht erteilt"
     done
+    # RG2 (Nachtrag 2): Zeiten misst die App selbst (Protokoll, Zeilen „[zeit]“ und „[haupt-faden]“); der Test liest die Datei
+    # im Daten-Ordner der App (er ändert sich erst bei einer neuen Installation).
+    DATEN=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data 2>/dev/null || true)
+    if [ -n "$DATEN" ]; then
+      export TEST_RUNNER_RUNDGANG_PROTOKOLL="$DATEN/Documents/Cutr-Fehlerbericht.txt"
+    else
+      echo "WARNUNG: Daten-Ordner der App unbekannt, der Rundgang misst ohne Protokoll"
+    fi
     zeit "simulator bereit"
     # Der Test teilt seine Zeit nach dieser Frist ein (Rest der Grenze minus 90 s für Start und Ende von xcodebuild).
     FRIST=$(( GRENZE - (SECONDS - SCHRITT_START) - 90 ))

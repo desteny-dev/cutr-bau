@@ -9,17 +9,14 @@ import DrehKern
 struct SchnittTimeline: View {
     @Bindable var arbeit: SchnittArbeit
     let ansicht: SchnittAnsicht
+    /// Höhe der Bilder. Nachtrag FP2: Auf der Film-Seite wird die Timeline im Schnitt größer (sie bekommt den Platz des Textes).
+    var bildHoehe: CGFloat = SchnittTimeline.grundBildHoehe
 
-    @State private var zieht = false
-    @State private var zugAnfangMs = 0
-    @State private var zoomt = false
-    @State private var letzteVergroesserung: CGFloat = 1
     /// Wo der gezogene Griff von „Stelle raus“ beim Anfassen stand; nil = keiner.
     @State private var griffAnfangMs: Int?
-    @Environment(\.displayScale) private var displayScale
 
-    /// Höhe der Bilder.
-    static let bildHoehe: CGFloat = 56
+    /// Höhe der Bilder, wenn die Seite nichts anderes sagt.
+    static let grundBildHoehe: CGFloat = 56
     /// So breit ist ein Vorschaubild etwa (der Kern macht daraus feste Stufen).
     static let bildBreite: CGFloat = 36
     /// Die Reihe der Marken unter den Bildern (Tippfläche).
@@ -33,8 +30,9 @@ struct SchnittTimeline: View {
     /// So weit laufen die Bilder links und rechts weich aus.
     static let weich: CGFloat = 28
     static let zeigerBreite: CGFloat = 2
-    static var hoehe: CGFloat { bildHoehe + markenHoehe }
+    static var grundHoehe: CGFloat { grundBildHoehe + markenHoehe }
 
+    private var hoehe: CGFloat { bildHoehe + Self.markenHoehe }
     private var massstab: SchnittMassstab { arbeit.massstab }
     private var zeigerMs: Int { arbeit.zeigerMs }
 
@@ -42,19 +40,24 @@ struct SchnittTimeline: View {
         GeometryReader { geo in
             inhalt(breite: geo.size.width)
         }
-        .frame(height: Self.hoehe)
-        .contentShape(Rectangle())
-        .simultaneousGesture(ziehen)
-        .simultaneousGesture(zoomen)
+        .frame(height: hoehe)
+        // Auftrag FP2: dieselben Gesten wie die Dreh-Timeline (Baukasten `ZeitLeistenGesten`); der Maßstab gilt auf beiden Seiten.
+        .zeitLeistenGesten(
+            massstab: massstab, zeigerMs: zeigerMs, gesperrt: arbeit.zug != nil || griffAnfangMs != nil,
+            zieht: { beginnt in
+                if beginnt { arbeit.spieler.ziehenBeginnt() } else { arbeit.spieler.ziehenEndet() }
+            },
+            springen: { arbeit.springen(zuMs: $0) },
+            zoomen: { arbeit.massstab = $0 })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Bedienkennung.schneiden("timeline"))
     }
 
     // MARK: Lage
 
-    /// Wo eine Stelle des Films auf dem Bildschirm steht: der Zeiger in der Mitte.
+    /// Wo eine Stelle des Films auf dem Bildschirm steht: der Zeiger in der Mitte (Baukasten `ZeitAchse`).
     private func x(_ ms: Int, _ breite: CGFloat) -> CGFloat {
-        breite / 2 + CGFloat(massstab.punkte(ms: ms) - massstab.punkte(ms: zeigerMs))
+        ZeitAchse(massstab: massstab, zeigerMs: zeigerMs, breite: breite).x(ms)
     }
 
     private func w(_ ms: Int) -> CGFloat {
@@ -63,8 +66,7 @@ struct SchnittTimeline: View {
 
     /// Der sichtbare Teil des Films (ms), mit etwas Rand.
     private func sichtbar(_ breite: CGFloat) -> ClosedRange<Int> {
-        let halb = massstab.ms(punkte: Double(breite / 2 + Self.griffBreite))
-        return (zeigerMs - halb)...(zeigerMs + halb)
+        ZeitAchse(massstab: massstab, zeigerMs: zeigerMs, breite: breite).sichtbar(rand: Self.griffBreite)
     }
 
     // MARK: Inhalt
@@ -80,35 +82,16 @@ struct SchnittTimeline: View {
             auswahlRahmen(breite)
             zeiger(breite)
         }
-        .frame(width: breite, height: Self.hoehe, alignment: .topLeading)
+        .frame(width: breite, height: hoehe, alignment: .topLeading)
         .clipped()
-        .mask(weicheKanten)
-    }
-
-    /// Links und rechts laufen die Bilder weich aus.
-    private var weicheKanten: some View {
-        HStack(spacing: 0) {
-            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
-                .frame(width: Self.weich)
-            Color.black
-            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                .frame(width: Self.weich)
-        }
+        .mask(ZeitLeistenKanten(weich: Self.weich))
     }
 
     /// Die Vorschaubilder, nur die sichtbaren.
     private func bilder(_ breite: CGFloat, _ bereich: ClosedRange<Int>) -> some View {
-        let abstand = massstab.bildAbstandMs(bildBreite: Double(Self.bildBreite))
-        let stellen = ansicht.film.bildStellen(abstandMs: abstand)
-            .filter { $0.filmMs + $0.dauerMs >= bereich.lowerBound && $0.filmMs <= bereich.upperBound }
-        return ForEach(stellen) { s in
-            FilmBildKachel(bild: s.bild, bilder: arbeit.bilder, kante: Self.bildHoehe * displayScale)
-                .frame(width: max(w(s.dauerMs), 1), height: Self.bildHoehe)
-                .clipped()
-                .offset(x: x(s.filmMs, breite))
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+        ZeitLeistenBilder(film: ansicht.film, bilder: arbeit.bilder,
+                          achse: ZeitAchse(massstab: massstab, zeigerMs: zeigerMs, breite: breite), bereich: bereich,
+                          hoehe: bildHoehe, bildBreite: Self.bildBreite * bildHoehe / Self.grundBildHoehe)
     }
 
     /// Die Stücke: antippbar, eine feine Linie am Anfang, gestrichelt, wo die Aufnahme fehlt.
@@ -130,7 +113,7 @@ struct SchnittTimeline: View {
                     .fill(Farbe.hintergrund.wert)
                     .frame(width: Self.zeigerBreite / 2)
             }
-            .frame(width: max(w(s.dauerMs), 1), height: Self.bildHoehe)
+            .frame(width: max(w(s.dauerMs), 1), height: bildHoehe)
             .contentShape(Rectangle())
             .offset(x: x(s.filmVonMs, breite))
             .onTapGesture {
@@ -160,7 +143,7 @@ struct SchnittTimeline: View {
                 .overlay(Circle().strokeBorder(Farbe.kartenKante.wert, lineWidth: Mass.haarlinie))
                 .frame(width: Mass.tippMin, height: Mass.tippMin)
                 .contentShape(Circle())
-                .offset(x: x(n.filmMs, breite) - Mass.tippMin / 2, y: (Self.bildHoehe - Mass.tippMin) / 2)
+                .offset(x: x(n.filmMs, breite) - Mass.tippMin / 2, y: (bildHoehe - Mass.tippMin) / 2)
                 .onTapGesture {
                     Haptik.gib(.auswahl)
                     arbeit.waehle(.schnittstelle(n.teilId))
@@ -178,7 +161,7 @@ struct SchnittTimeline: View {
     private func marken(_ breite: CGFloat, _ bereich: ClosedRange<Int>) -> some View {
         let pausen = Array(ansicht.pausen.enumerated()).filter { bereich.contains($0.element.filmMs) }
         let stellen = Array(ansicht.stellen.enumerated()).filter { !$0.element.gestrichelt && bereich.contains($0.element.filmMs) }
-        let oben = Self.bildHoehe
+        let oben = bildHoehe
         return ZStack(alignment: .topLeading) {
             ForEach(pausen, id: \.element.id) { stelle in
                 let p = stelle.element
@@ -248,7 +231,7 @@ struct SchnittTimeline: View {
             let rechts = x(r.bisMs, breite)
             ZStack(alignment: .topLeading) {
                 Farbe.akzent.wert.opacity(0.35)
-                    .frame(width: max(rechts - links, 1), height: Self.bildHoehe)
+                    .frame(width: max(rechts - links, 1), height: bildHoehe)
                     .offset(x: links)
                     .allowsHitTesting(false)
                 rausGriff(anfang: true, r)
@@ -262,8 +245,8 @@ struct SchnittTimeline: View {
     private func rausGriff(anfang: Bool, _ r: RausGriffe) -> some View {
         Capsule()
             .fill(Farbe.akzent.wert)
-            .frame(width: Self.griffBreite / 2, height: Self.bildHoehe)
-            .frame(width: Mass.tippMin, height: Self.bildHoehe)
+            .frame(width: Self.griffBreite / 2, height: bildHoehe)
+            .frame(width: Mass.tippMin, height: bildHoehe)
             .contentShape(Rectangle())
             .highPriorityGesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
@@ -300,7 +283,7 @@ struct SchnittTimeline: View {
             ZStack(alignment: .topLeading) {
                 Rundung.rund(Radius.vorschau)
                     .strokeBorder(Farbe.akzent.wert, lineWidth: Mass.auswahlRahmen)
-                    .frame(width: max(rechts - links, Self.griffBreite * 2), height: Self.bildHoehe)
+                    .frame(width: max(rechts - links, Self.griffBreite * 2), height: bildHoehe)
                     .offset(x: links)
                     .allowsHitTesting(false)
                 kantenGriff(teil: teil, seite: .anfang)
@@ -323,8 +306,8 @@ struct SchnittTimeline: View {
                     .font(Schrift.beschriftung.font)
                     .foregroundStyle(Farbe.aufAkzent.wert)
             }
-            .frame(width: Self.griffBreite, height: Self.bildHoehe)
-            .frame(width: Mass.tippMin, height: Self.bildHoehe)
+            .frame(width: Self.griffBreite, height: bildHoehe)
+            .frame(width: Mass.tippMin, height: bildHoehe)
             .contentShape(Rectangle())
             .highPriorityGesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
@@ -345,58 +328,8 @@ struct SchnittTimeline: View {
 
     /// Der Zeiger: fest in der Mitte.
     private func zeiger(_ breite: CGFloat) -> some View {
-        Rectangle()
-            .fill(Farbe.akzent.wert)
-            .frame(width: Self.zeigerBreite, height: Self.bildHoehe + Self.marke)
-            .offset(x: breite / 2 - Self.zeigerBreite / 2)
-            .allowsHitTesting(false)
-            .accessibilityElement()
-            .accessibilityLabel(SchnittText.zeiger)
-            .accessibilityValue(DauerText.uhr(ms: zeigerMs))
-            .accessibilityAdjustableAction { richtung in
-                let schritt = richtung == .increment ? SchnittText.zeigerSchrittMs : -SchnittText.zeigerSchrittMs
-                arbeit.springen(zuMs: zeigerMs + schritt)
-            }
-            .accessibilityIdentifier(Bedienkennung.schneiden("zeiger"))
-    }
-
-    // MARK: Gesten
-
-    /// Ein Finger schiebt den Film unter dem Zeiger (nicht, solange eine Kante, ein Griff oder zwei Finger ziehen).
-    private var ziehen: some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onChanged { wert in
-                guard arbeit.zug == nil, griffAnfangMs == nil, !zoomt else { return }
-                if !zieht {
-                    zieht = true
-                    zugAnfangMs = zeigerMs
-                    arbeit.spieler.ziehenBeginnt()
-                }
-                arbeit.springen(zuMs: zugAnfangMs - massstab.ms(punkte: Double(wert.translation.width)))
-            }
-            .onEnded { _ in
-                guard zieht else { return }
-                zieht = false
-                arbeit.spieler.ziehenEndet()
-            }
-    }
-
-    /// Zwei Finger zoomen; der Zeiger bleibt in der Mitte.
-    private var zoomen: some Gesture {
-        MagnifyGesture()
-            .onChanged { wert in
-                if !zoomt {
-                    zoomt = true
-                    letzteVergroesserung = 1
-                }
-                let faktor = wert.magnification / letzteVergroesserung
-                letzteVergroesserung = wert.magnification
-                arbeit.massstab = massstab.gezoomt(Double(faktor))
-            }
-            .onEnded { _ in
-                zoomt = false
-                letzteVergroesserung = 1
-            }
+        ZeitLeistenZeiger(zeigerMs: zeigerMs, breite: breite, hoehe: bildHoehe + Self.marke,
+                          kennung: Bedienkennung.schneiden("zeiger"), springen: { arbeit.springen(zuMs: $0) })
     }
 }
 

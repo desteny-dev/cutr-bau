@@ -86,5 +86,87 @@ struct RGRundgangNetzTests {
         #expect(await dienst.abgleichen() == .fertig(1))
         #expect(await dienst.basis(.plan(video: video.id))?.version == 2)
     }
+
+    @Test("RG2: Hat das Video schon einen Plan, kommt „Claudes“ Plan als Vorschlag; Annehmen ersetzt die Kapitel")
+    func claudeSchlaegtVor() async throws {
+        let netz = RundgangNetz(sitzung: TokenImSpeicher(), uhr: H.uhr)
+        try await netz.anmelden(email: RundgangNetz.email, code: RundgangNetz.code)
+        let dienst = try AbgleichDienst(speicher: SpeicherImArbeitsspeicher(), netz: netz, uhr: H.uhr)
+        let video = try H.video()
+        try await dienst.ausfuehren(Schritt(.videoAnlegen(video)))
+        let eigener = Teil(titel: "Von Hand", art: .sprechen, text: ["Meine eigene Zeile."])
+        let kapitel = Abschnitt(titel: "Kapitel 1", farbe: 1, zielDauerMs: 0, teile: [eigener])
+        try await dienst.ausfuehren(Schritt(.planAnlegen(Plan(videoId: video.id, abschnitte: [kapitel]))))
+        // Der Auftrag kommt, bevor der Plan gesendet ist: Entschieden wird erst beim Stand.
+        let angelegt = try await dienst.auftragAnlegen(video: video.id, art: .planErstellen, angaben: "Rundgang")
+        _ = await dienst.abgleichen()
+        _ = try await dienst.holen()
+
+        let auftrag = await dienst.auftraege.first { $0.auftrag.id == angelegt.auftrag.id }?.auftrag
+        #expect(auftrag?.status == .erledigt)
+        #expect(auftrag?.vorschlag?.alleTeile.first?.text == RundgangNetz.planSaetze)
+        let vorher = await dienst.dokument(.plan(video: video.id))?.plan
+        #expect(vorher?.alleTeile.map { $0.titel } == ["Von Hand"])
+
+        let vormerkung = try await dienst.vorschlagUebernehmen(angelegt.auftrag.id)
+        // Vorher lehnte die App ihn ab: Kapitelfarbe 0 (gültig 1 bis 5).
+        var angewendet = false
+        if case .angewendet = vormerkung { angewendet = true }
+        #expect(angewendet, "\(String(describing: vormerkung))")
+        let nachher = await dienst.dokument(.plan(video: video.id))?.plan
+        #expect(nachher?.alleTeile.first?.text == RundgangNetz.planSaetze)
+        _ = await dienst.abgleichen()
+        #expect(await dienst.nichtUebernommen.isEmpty)
+    }
+
+    @Test("RG2: Der vorbereitete Anfang kommt einmal mit dem ersten Stand; die App übernimmt Kanal, Format, Video und Plan")
+    func vorbereiteterAnfang() async throws {
+        let netz = RundgangNetz(sitzung: TokenImSpeicher(), vorbereiten: true, uhr: H.uhr)
+        try await netz.anmelden(email: RundgangNetz.email, code: RundgangNetz.code)
+        let dienst = try AbgleichDienst(speicher: SpeicherImArbeitsspeicher(), netz: netz, uhr: H.uhr)
+        _ = try await dienst.holen()
+
+        let kanal = await dienst.dokument(.kanal(RundgangNetz.anfangKanalId))?.kanal
+        #expect(kanal?.name == RundgangNetz.anfangKanalName)
+        let format = await dienst.dokument(.format(RundgangNetz.anfangFormatId))?.format
+        #expect(format?.kanalId == RundgangNetz.anfangKanalId)
+        let video = await dienst.dokument(.video(RundgangNetz.anfangVideoId))?.video
+        #expect(video?.titel == RundgangNetz.anfangVideoTitel)
+        #expect(video?.formatId == RundgangNetz.anfangFormatId)
+        let plan = await dienst.dokument(.plan(video: RundgangNetz.anfangVideoId))?.plan
+        let zeilen = plan?.alleTeile.map { $0.text } ?? []
+        #expect(zeilen == RundgangNetz.anfangSaetze.map { [$0] })
+        // Jedes Dokument muss die Prüfung der App bestehen (sonst lehnt sie es ab wie früher die Kapitelfarbe 0).
+        for basis in RundgangNetz.anfang(H.uhr()) {
+            #expect(basis.dokument.maengel.isEmpty, "\(basis.dokument.adresse): \(basis.dokument.maengel)")
+        }
+
+        // Nur einmal: Der nächste Stand ist leer; ein Server ohne `vorbereiten` bringt nichts.
+        #expect(try await netz.standHolen(seit: await dienst.bis).dokumente.isEmpty)
+        let ohne = RundgangNetz(sitzung: TokenImSpeicher(), uhr: H.uhr)
+        try await ohne.anmelden(email: RundgangNetz.email, code: RundgangNetz.code)
+        #expect(try await ohne.standHolen(seit: 0).dokumente.isEmpty)
+        // Claude schlägt beim vorbereiteten Video nur vor (es hat schon einen Plan).
+        let auftrag = ClaudeAuftrag(videoId: RundgangNetz.anfangVideoId, art: .planErstellen, angaben: "Rundgang", angelegtAm: H.uhr())
+        _ = try await netz.auftragAnlegen(auftrag)
+        let stand = try await netz.standHolen(seit: 0)
+        #expect(stand.dokumente.isEmpty)
+        #expect(stand.auftraege.first?.auftrag.vorschlag != nil)
+    }
+
+    @Test("RG2: Der Rundgang wählt den vorbereiteten Kanal über dieselbe Kennung, die der Server schickt")
+    func anfangKennungImRundgang() throws {
+        let datei = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("app/CutrRundgang/RundgangZiele.swift")
+        let text = try String(contentsOf: datei, encoding: .utf8)
+        #expect(text.contains("\"\(RundgangNetz.anfangKanalId.text)\""))
+        #expect(text.contains("\"\(RundgangNetz.anfangKanalName)\""))
+        #expect(text.contains("\"\(RundgangNetz.anfangVideoTitel)\""))
+        // Die Zeilen des eigenen Plans (Weg 1) müssen die Sätze sein, die die Test-Stimme spricht.
+        for satz in RundgangNetz.anfangSaetze {
+            #expect(text.contains("\"\(satz)\""), "\(satz)")
+        }
+    }
 }
 #endif

@@ -4,7 +4,7 @@ import Foundation
 // Seit G1M ist die Probe dieselbe Dreh-Seite wie der Dreh (G1): Die Erklärung steht vor dem Start über den Knöpfen
 // (`vorDemStart`), Sprache und Weg stehen mit ihren Fragen im Menü „Optionen“, Teil „Probe“; Art und Schrift wählt man
 // dort im Teil „Text“ wie im Dreh (`artFrage` und `schriftFrage` zeigt die Dreh-Seite darum nicht).
-// Sie ist hinter dem Schalter „Probe-Seite zeigen“ in den iOS-Einstellungen (`ProbeEinstieg`), nicht in der App selbst.
+// Auftrag FP2: Die Probe-Seite ist aus der App genommen (Prüfwerkzeug); der Zuhörer nutzt noch `wegName`.
 // Die Seite zeichnet nur; alle Wörter stehen hier.
 
 public enum ProbeSeitenText {

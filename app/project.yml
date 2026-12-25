@@ -29,11 +29,7 @@ targets:
       - path: ../beispiele/day13
         type: folder
         buildPhase: resources
-      # Schalter „Probe-Seite zeigen“ in den iOS-Einstellungen unter „Cutr“ (Auftrag VG1)
-      - path: Einstellungen/Settings.bundle
-        type: folder
-        buildPhase: resources
-      # Test-Video für die Probe-Seite im Simulator (Auftrag VG1)
+      # Test-Video für die Kamera im Simulator (Auftrag VG1)
       - path: ../beispiele/testkamera/testvideo.mp4
         buildPhase: resources
     dependencies:

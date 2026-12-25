@@ -15,8 +15,6 @@ enum Ziel: Hashable {
     case kanalAnlegen
     /// Die Geräte (Kopplung): öffnet der Tab Dreh; die Aufnahme-Seite füllt den ganzen Bildschirm.
     case geraete
-    /// Die Probe „Stimme messen“ (D12, Rückmeldung 20.12.: wieder ein Knopf im Tab Dreh, links von „Neues Video“).
-    case probe
     /// Die Plan-Seite eines Videos (D10): Kapitel → Szene → Abschnitt mit Text, Dauer, Kamera-Wunsch und Stand.
     case plan(Kennung)
     /// Die Seite „Plan erstellen“ eines Videos (D10): Claude plant lassen, Sprech-Art wählen.
@@ -531,8 +529,6 @@ struct TabStapel: View {
             KanalAnlegenSeite()
         case .geraete:
             GeraeteSeite(dienst: zustand.geraete)
-        case .probe:
-            ProbeWurzel(seite: .hoeren)
         case .plan(let videoId):
             PlanSeiteAnsicht(videoId: videoId, oeffne: { pfad.append($0) })
         case .planErstellen(let videoId):

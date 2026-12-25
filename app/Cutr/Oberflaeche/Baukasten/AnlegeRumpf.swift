@@ -23,13 +23,25 @@ struct AnlegeRumpf<Felder: View>: View {
                 }
                 .padding(.horizontal, Abstand.rand)
             }
-            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .hauptknopfUeberTastatur {
             Knopf(knopfTitel, art: .haupt) {
                 if !laeuft { aktion() }
             }
             .accessibilityIdentifier(knopfKennung)
+            .padding(.top, Abstand.normal)
             .padding(.bottom, Abstand.normal)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+extension View {
+    /// Der Hauptknopf eines Blatts oder einer Seite mit Eingabefeld steht unten im sicheren Bereich und damit immer über der
+    /// Tastatur: Nach dem Tippen erreicht man ihn ohne Umweg (Auftrag RG2, Nachtrag 3: Beim Kanal lag er unter der Tastatur).
+    func hauptknopfUeberTastatur<Inhalt: View>(@ViewBuilder _ knopf: () -> Inhalt) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            knopf()
+        }
     }
 }

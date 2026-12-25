@@ -6,6 +6,4 @@
 # Vor dem Push auf main wieder leeren (Auftrag E00 hat sie geleert).
 film_
 schnitt
-plan_
-op_
-video_anlegen
+kanal_anlegen

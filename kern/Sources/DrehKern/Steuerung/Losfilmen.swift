@@ -140,6 +140,10 @@ public enum Losfilmen {
         if knopf == .nochmal, phase == .pause || phase == .bereit {
             return LosfilmBefehl(befehl: .starten, neuesStueck: false)
         }
+        // Auftrag FP2: „Nochmal“ am gewählten Stück geht auch, bevor in dieser Sitzung gedreht wurde (ein neuer Dreh, dasselbe Stück).
+        if knopf == .nochmal, phase == nil {
+            return LosfilmBefehl(befehl: .neuerDreh, neuesStueck: false)
+        }
         let normal = DrehSeite.befehl(knopf: knopf, phase: phase)
         let startet = normal == .starten || normal == .neuerDreh
         return LosfilmBefehl(befehl: normal, neuesStueck: startet && knopf != .nochmal)
@@ -150,11 +154,14 @@ public enum Losfilmen {
     /// Ein neues Stück (Art Sprechen, ohne Text, Stichworte-Ansicht) hinter `nach` (im selben Kapitel) oder, ohne `nach`, am Ende des
     /// letzten Kapitels. Ohne Plan (oder ohne Kapitel) entsteht der Plan mit den Kennungen des Ersatz-Plans.
     /// Das erste Stück eines Videos ohne Plan (oder ohne Kapitel) hat die Ersatz-Kennung, jedes weitere `id`.
-    public static func neuesStueck(plan: Plan?, video: Video, nach: Kennung? = nil, id: Kennung = Kennung()) -> NeuesStueck {
+    /// `stichworte`: was der Nutzer schon vor der Aufnahme notiert hat (Auftrag FP2); sie gehören dann zu diesem Stück.
+    public static func neuesStueck(plan: Plan?, video: Video, nach: Kennung? = nil, id: Kennung = Kennung(),
+                                   stichworte: [String] = []) -> NeuesStueck {
         let ersatz = OhnePlanDrehen.ersatz(video: video)
         // Die Ersatz-Kennung nur, solange es kein Kapitel gibt (sonst käme ein gelöschtes erstes Stück mit seinen Takes zurück).
         let teilId = OhnePlanDrehen.istOhnePlan(gespeichert: plan) ? ersatz.alleTeile[0].id : id
-        let teil = Teil(id: teilId, titel: freierName(plan: plan), art: .sprechen, imDrehZeigen: .stichworte)
+        var teil = Teil(id: teilId, titel: freierName(plan: plan), art: .sprechen, imDrehZeigen: .stichworte)
+        teil.stichworte = stichwortZeilen(stichworte)
         guard let plan else {
             var neu = ersatz
             neu.abschnitte[0].teile = [teil]
@@ -196,6 +203,19 @@ public enum Losfilmen {
         let name = titel.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, plan.alleTeile.contains(where: { $0.id == teil }) else { return nil }
         return anwenden(Schritt(.teilAendern(video: plan.videoId, teil: teil, feld: .titel(name))), auf: plan)
+    }
+
+    /// Auftrag FP2: Die Stichworte gehören zum Stück und werden mit dem Plan gespeichert. nil, wenn es das Stück nicht gibt oder
+    /// sich nichts ändert.
+    public static func stichworte(plan: Plan, teil: Kennung, zeilen: [String]) -> (plan: Plan, schritt: Schritt)? {
+        let neu = stichwortZeilen(zeilen)
+        guard let alt = plan.alleTeile.first(where: { $0.id == teil }), alt.stichworte != neu else { return nil }
+        return anwenden(Schritt(.teilAendern(video: plan.videoId, teil: teil, feld: .stichworte(neu))), auf: plan)
+    }
+
+    /// Die Zeilen aus dem Feld „Stichworte“: ohne Leerraum am Rand, leere Zeilen fallen weg.
+    public static func stichwortZeilen(_ zeilen: [String]) -> [String] {
+        zeilen.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }
 
     /// Ein Stück an die Stelle `stelle` (ab 0, über alle Kapitel gezählt, wie `plan.alleTeile`) verschieben. Es landet dort, wo
@@ -263,10 +283,11 @@ public enum Losfilmen {
         return schritte
     }
 
-    /// Ein Stück, wie Losfilmen es anlegt und das noch nichts hat: Art Sprechen, Stichworte-Ansicht, ohne Text und ohne Stichworte.
+    /// Ein Stück, wie Losfilmen es anlegt und das noch keinen Text hat: Art Sprechen, Stichworte-Ansicht, ohne Text. Stichworte, die
+    /// der Nutzer beim Drehen notiert (FP2), zählen nicht: Das Gehörte wird trotzdem sein Text.
     /// (Eine geplante Szene mit Text-Ansicht bleibt unberührt, auch wenn sie leer ist.)
     static func istLeeresStueck(_ teil: Teil) -> Bool {
-        teil.art == .sprechen && teil.imDrehZeigen == .stichworte && teil.text.isEmpty && teil.stichworte.isEmpty
+        teil.art == .sprechen && teil.imDrehZeigen == .stichworte && teil.text.isEmpty
     }
 
     /// Je Bereich die Wörter seines ersten Takes mit Wörtern (Drehs nach Nummer, darin nach Aufnahme und Beginn).

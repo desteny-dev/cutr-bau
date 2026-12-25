@@ -8,6 +8,12 @@ import Foundation
 // erzeugt hat, und prüft nur, ob ein Token da ist (das liegt im Schlüsselbund und überlebt den Neustart).
 // „Claude“ spielt er so, wie Claude über MCP plant (`server/src/mcp/werkzeuge.ts`: plan_schreiben, dann auftrag_erledigen):
 // Auf einen Auftrag „Plan erstellen“ kommt beim nächsten Stand ein kleiner Plan und der erledigte Auftrag.
+// Auftrag RG2: Hat das Video schon einen Plan mit Stücken (in dieser Sitzung geschrieben), schreibt „Claude“ wie der Server
+// (VS10, `als_vorschlag`) nur einen Vorschlag am Auftrag; der Plan selbst bleibt. Entschieden wird erst beim Stand, damit
+// ein eben getippter Plan, der noch unterwegs ist, mitzählt (die App sendet erst, dann holt sie).
+// Auftrag RG2 (Nachtrag 4): Mit `vorbereiten` (Start-Schalter `-rundgang-vorbereitet`) bringt der erste Stand einen fertigen
+// Anfang mit: Kanal, Format und ein Video mit drei Zeilen Plan. So laufen die späteren Wege des Rundgangs auch dann, wenn das
+// Anlegen in Weg 1 scheitert. Die Kennungen sind fest; der Rundgang wählt den Kanal über `kanal_eintrag_<Kennung>`.
 
 /// Der nachgebaute Server für den Rundgang: Test-Konto, ein verbundenes „Claude“, keine echten Daten.
 public actor RundgangNetz: Netz {
@@ -24,6 +30,15 @@ public actor RundgangNetz: Netz {
         "Heute zeige ich dir Schritt für Schritt, wie aus einer kleinen Idee ein fertiges Video wird, ganz ohne Aufregung und ohne teure Technik.",
     ]
 
+    /// Der vorbereitete Anfang (Nachtrag 4): feste Kennungen und Namen, erfunden.
+    public static let anfangKanalId = Kennung(text: "b9eced7d-b147-4d83-a79a-e58264edd7f8")!
+    public static let anfangFormatId = Kennung(text: "1ea6c11a-f99b-427d-a3ef-4e534e650e74")!
+    public static let anfangVideoId = Kennung(text: "f9ed033b-8326-40ce-abbe-0eefce27a0a4")!
+    public static let anfangKanalName = "Vorbereiteter Kanal"
+    public static let anfangVideoTitel = "Vorbereitet Plan"
+    /// Die drei Zeilen des vorbereiteten Plans: die ersten drei Sätze des Probe-Texts, je ein Stück.
+    public static let anfangSaetze = planSaetze + ["Alles beginnt mit einem einfachen Satz."]
+
     private let sitzung: any TokenAblage
     private let uhr: @Sendable () -> Zeitpunkt
     /// Zählt die Änderungen dieses Servers (wie die Änderungs-Nummer bei `GET /stand`).
@@ -33,10 +48,18 @@ public actor RundgangNetz: Netz {
     private var wartendeAuftraege: [AuftragStand] = []
     /// Die Aufträge seit dem Start dieses Servers (nach einem Neustart der App leer).
     private var auftraege: [Kennung: AuftragStand] = [:]
+    /// Aufträge „Plan erstellen“, die „Claude“ beim nächsten Stand erledigt.
+    private var zuPlanen: [Kennung] = []
+    /// Videos, für die in dieser Sitzung ein Plan mit mindestens einem Stück geschrieben wurde.
+    private var videosMitPlan: Set<Kennung> = []
+    /// Kommt der vorbereitete Anfang noch (nur einmal je Server, beim ersten Stand)?
+    private var anfangOffen: Bool
 
-    public init(sitzung: any TokenAblage, uhr: @escaping @Sendable () -> Zeitpunkt = { Zeitpunkt(Date()) }) {
+    public init(sitzung: any TokenAblage, vorbereiten: Bool = false,
+                uhr: @escaping @Sendable () -> Zeitpunkt = { Zeitpunkt(Date()) }) {
         self.sitzung = sitzung
         self.uhr = uhr
+        self.anfangOffen = vorbereiten
     }
 
     private func pruefen() throws {
@@ -63,11 +86,27 @@ public actor RundgangNetz: Netz {
     public func dokumentSchreiben(_ adresse: DokumentAdresse, basis: Int, dokument: Dokument) async throws -> Schreibantwort {
         try pruefen()
         guard dokument.adresse == adresse else { throw NetzFehler.abgelehnt(status: 400, text: "Kennung im Dokument passt nicht zur Adresse.") }
+        if let plan = dokument.plan {
+            if plan.alleTeile.isEmpty || plan.geloeschtAm != nil {
+                videosMitPlan.remove(plan.videoId)
+            } else {
+                videosMitPlan.insert(plan.videoId)
+            }
+        }
         return .gespeichert(version: basis + 1)
     }
 
     public func standHolen(seit: Int) async throws -> ServerStand {
         try pruefen()
+        if anfangOffen {
+            anfangOffen = false
+            wartendeDokumente.append(contentsOf: Self.anfang(uhr()))
+            videosMitPlan.insert(Self.anfangVideoId)
+        }
+        for id in zuPlanen {
+            if let stand = auftraege[id] { claudePlant(stand) }
+        }
+        zuPlanen = []
         guard !wartendeDokumente.isEmpty || !wartendeAuftraege.isEmpty else {
             return ServerStand(seit: seit, bis: max(seit, nummer), dokumente: [], auftraege: [])
         }
@@ -93,19 +132,25 @@ public actor RundgangNetz: Netz {
         neu.angelegtAm = uhr()
         let stand = AuftragStand(version: 1, auftrag: neu)
         auftraege[auftrag.id] = stand
-        if neu.art == .planErstellen { claudePlant(stand) }
+        if neu.art == .planErstellen { zuPlanen.append(neu.id) }
         return stand
     }
 
-    /// „Claude“ schreibt den Plan (Version 1) und erledigt den Auftrag; beides kommt beim nächsten Stand.
+    /// „Claude“ schreibt den Plan (Version 1) und erledigt den Auftrag; beides kommt mit diesem Stand. Hat das Video schon einen
+    /// Plan mit Stücken, kommt der Plan nur als Vorschlag am Auftrag.
     private func claudePlant(_ stand: AuftragStand) {
         let plan = Self.plan(video: stand.auftrag.videoId)
-        wartendeDokumente.append(Basis(version: 1, dokument: .plan(plan)))
         var erledigt = stand
+        if videosMitPlan.contains(stand.auftrag.videoId) {
+            erledigt.auftrag.vorschlag = plan
+        } else {
+            wartendeDokumente.append(Basis(version: 1, dokument: .plan(plan)))
+        }
         erledigt.version += 1
         erledigt.auftrag.status = .erledigt
         erledigt.auftrag.erledigtAm = uhr()
-        erledigt.auftrag.antwortText = "Plan geschrieben (nachgebauter Server)."
+        erledigt.auftrag.antwortText = erledigt.auftrag.vorschlag == nil
+            ? "Plan geschrieben (nachgebauter Server)." : "Vorschlag geschrieben (nachgebauter Server)."
         auftraege[stand.auftrag.id] = erledigt
         wartendeAuftraege.append(erledigt)
     }
@@ -113,8 +158,23 @@ public actor RundgangNetz: Netz {
     /// Der Plan, den „Claude“ schreibt: ein Kapitel, eine Szene zum Sprechen.
     public static func plan(video: Kennung) -> Plan {
         let teil = Teil(titel: "Begrüßung", art: .sprechen, text: planSaetze)
-        let kapitel = Abschnitt(titel: "Einstieg", farbe: 0, zielDauerMs: 10_000, teile: [teil])
+        let kapitel = Abschnitt(titel: "Einstieg", farbe: 1, zielDauerMs: 10_000, teile: [teil])
         return Plan(videoId: video, abschnitte: [kapitel])
+    }
+
+    /// Der vorbereitete Anfang: Kanal, Format (ein Video je Woche) und ein Video mit drei Zeilen Plan (je ein Stück zum Sprechen).
+    public static func anfang(_ jetzt: Zeitpunkt) -> [Basis] {
+        let kanal = Kanal(id: anfangKanalId, name: anfangKanalName, spracheVideos: "de")
+        let format = Format(
+            id: anfangFormatId, kanalId: anfangKanalId, name: "Vorbereitet", farbe: .blau, kuerzel: "VB",
+            taktZiel: TaktZiel(anzahl: 1, zeitraum: .woche), vorlage: Vorlage(bildformat: .quer, zielLaengeMs: 360_000))
+        let video = Video(id: anfangVideoId, kanalId: anfangKanalId, formatId: anfangFormatId, titel: anfangVideoTitel, angelegtAm: jetzt)
+        let teile = anfangSaetze.enumerated().map { stelle, satz in
+            Teil(titel: "Zeile \(stelle + 1)", art: .sprechen, text: [satz])
+        }
+        let plan = Plan(videoId: anfangVideoId, abschnitte: [Abschnitt(titel: "Vorbereitet", farbe: 1, zielDauerMs: 0, teile: teile)])
+        let dokumente: [Dokument] = [.kanal(kanal), .format(format), .video(video), .plan(plan)]
+        return dokumente.map { Basis(version: 1, dokument: $0) }
     }
 
     public func auftraegeHolen(nurOffene: Bool) async throws -> [AuftragStand] {

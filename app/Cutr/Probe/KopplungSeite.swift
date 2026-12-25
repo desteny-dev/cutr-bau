@@ -4,7 +4,6 @@ import DrehKern
 /// Kennungen der Probe-Seite „Kopplung“ für den Bedien-Test. Die Hauptliste (`Bedienkennung.swift`) liegt in `Oberflaeche/`
 /// und gehört nicht zu diesem Auftrag; darum stehen die Namen hier als Erweiterung (Abweichung steht im Bericht VG2).
 extension Bedienkennung {
-    static let probeSeitenWahl = "probe_seiten_wahl"
     static let kopplungWeg = "kopplung_weg"
     static let kopplungRegie = "kopplung_regie"
     static let kopplungKamera = "kopplung_kamera"
@@ -118,7 +117,7 @@ struct KopplungSeite: View {
                 Text("Regie gesperrt")
                     .font(.system(size: 16, weight: .bold))
             } else if !ablauf.code.isEmpty {
-                Text(ablauf.codeRestS > 0 ? "Gilt noch \(ProbeSeite.zeitText(ablauf.codeRestS))" : "Abgelaufen")
+                Text(ablauf.codeRestS > 0 ? "Gilt noch \(KopplungSeite.zeitText(ablauf.codeRestS))" : "Abgelaufen")
                     .font(.system(size: 14))
             }
             knopf("Neuer Code", kennung: Bedienkennung.kopplungNeuerCode) {
@@ -146,7 +145,7 @@ struct KopplungSeite: View {
                 .disabled(ablauf.lauf != nil || !ablauf.verbunden)
                 .accessibilityIdentifier(Bedienkennung.kopplungDauerlauf)
                 if ablauf.lauf != nil {
-                    Text("Es läuft: \(ProbeSeite.zeitText(ablauf.dauerS)) · Pieps \(ablauf.piepeGespielt)")
+                    Text("Es läuft: \(KopplungSeite.zeitText(ablauf.dauerS)) · Pieps \(ablauf.piepeGespielt)")
                         .font(.system(size: 14, weight: .semibold, design: .monospaced))
                     knopf("Abbrechen", kennung: Bedienkennung.kopplungAbbrechen) {
                         ablauf.laufAbbrechen()
@@ -199,7 +198,7 @@ struct KopplungSeite: View {
                 .accessibilityIdentifier(Bedienkennung.kopplungKoppeln)
             }
             if ablauf.aufnahmeLaeuft {
-                Text("Es läuft: \(ProbeSeite.zeitText(ablauf.dauerS))")
+                Text("Es läuft: \(KopplungSeite.zeitText(ablauf.dauerS))")
                     .font(.system(size: 14, weight: .semibold, design: .monospaced))
                 knopf("Aufnahme beenden", kennung: Bedienkennung.kopplungKameraEnde) {
                     Task { await ablauf.kameraAufnahmeBeendenVonHand() }
@@ -264,7 +263,12 @@ struct KopplungSeite: View {
     /// Eine Uhr-Messung als Zeile: Zeit seit Beginn, Versatz, Genauigkeit, Laufzeit.
     static func uhrText(_ zeile: KopplungMessung.UhrZeile) -> String {
         let vorzeichen = zeile.versatzMs >= 0 ? "+" : ""
-        return "\(ProbeSeite.zeitText(zeile.zeitMs / 1000)) Versatz \(vorzeichen)\(zeile.versatzMs) ms ± \(zeile.genauigkeitMs) ms (Lauf \(zeile.laufzeitMs) ms)"
+        return "\(KopplungSeite.zeitText(zeile.zeitMs / 1000)) Versatz \(vorzeichen)\(zeile.versatzMs) ms ± \(zeile.genauigkeitMs) ms (Lauf \(zeile.laufzeitMs) ms)"
+    }
+
+    /// Sekunden als „mm:ss“ (früher auf der Hör-Probe; zog mit Auftrag FP2 hierher).
+    static func zeitText(_ sekunden: Int) -> String {
+        "\(Ziffer.zwei(sekunden / 60)):\(Ziffer.zwei(sekunden % 60))"
     }
 
     static func sekundenText(_ ms: Int) -> String {

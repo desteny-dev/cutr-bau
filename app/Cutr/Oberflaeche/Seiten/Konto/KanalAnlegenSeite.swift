@@ -64,10 +64,6 @@ struct KanalAnlegenSeite: View {
                     }
                     .padding(.horizontal, Abstand.rand)
                 }
-                Knopf("Kanal anlegen", art: .haupt) {
-                    if !laeuft { anlegen() }
-                }
-                .accessibilityIdentifier(Bedienkennung.kanalAnlegen)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Abstand.seite)
@@ -75,6 +71,15 @@ struct KanalAnlegenSeite: View {
             .padding(.bottom, Mass.platzUnten)
         }
         .scrollDismissesKeyboard(.interactively)
+        // Unten über der Tastatur (Baukasten): Nach dem Namen kommt man ohne Umweg an „Kanal anlegen“.
+        .hauptknopfUeberTastatur {
+            FussLeiste {
+                Knopf("Kanal anlegen", art: .haupt) {
+                    if !laeuft { anlegen() }
+                }
+                .accessibilityIdentifier(Bedienkennung.kanalAnlegen)
+            }
+        }
         .background(Farbe.hintergrund.wert)
         .navigationTitle("Kanal hinzufügen")
         .navigationBarTitleDisplayMode(.inline)

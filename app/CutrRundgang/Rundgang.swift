@@ -1,56 +1,73 @@
 import XCTest
 
-/// Der Rundgang (Auftrag RG): bedient die echte App im Simulator wie ein Mensch. Leerer Speicher, keine Beispiel-Daten, kein
-/// echter Server (Start-Schalter `-rundgang`, nur im Debug-Bau: örtliches Test-Konto, nachgebauter Server im Speicher). Er tippt,
-/// wartet, liest und macht nach jedem Schritt ein Bildschirmfoto. Rot wird er, wenn ein Weg nicht weitergeht, ein Knopf nichts
-/// bewirkt oder etwas zu lange dauert.
+/// Der Rundgang (Aufträge RG, RG2): bedient die echte App im Simulator wie ein Mensch. Leerer Speicher, kein echter Server
+/// (Start-Schalter `-rundgang`, nur im Debug-Bau: örtliches Test-Konto, nachgebauter Server im Speicher). Er tippt, wartet auf
+/// Zustände, liest Ergebnisse und macht nach jedem Schritt ein Bildschirmfoto. Rot wird er, wenn ein Weg nicht weitergeht, ein
+/// Ergebnis nicht stimmt oder etwas zu lange dauert.
 ///
-/// Die Wege (Reihenfolge hier: 1, 3a, 2, 3b, 5, 4, damit die Neustarts auf den Daten der Wege davor aufbauen):
-/// 1 · Erster Start → Kanal → Format → Video → Plan → drehen → stoppen → Take ansehen → Schneiden → Film sichern (Fotos des Simulators).
-/// 2 · Dasselbe ohne Plan: drei Aufnahmen, danach alle drei im Film.
-/// 3 · App nach dem Schnitt (3a) und mitten im Dreh (3b) beenden und neu öffnen: alles ist noch da.
-/// 4 · Dashboard, Dreh, Archiv, Kanal, Konto: jedes Ziel antippen; es muss etwas tun; von jeder Seite gibt es einen Weg zurück.
-/// 5 · Dreh-Seite: jeder Griff in beide Richtungen, Kamera wechseln, Texteinstellungen, Seite verlassen und zurück.
+/// Die Wege (Reihenfolge: 1, 3a, 6, 2, 5, 3b, 4; jeder Weg holt sich seinen Anfang notfalls selbst, Nachtrag 4):
+/// 1 · Kanal, Format, Video, drei Zeilen Plan von Hand → drehen, bis alles gedreht ist → Schnitt: ein Stück kürzen, anderen Take
+///     wählen → Film sichern (Fotos des Simulators).
+/// 2 · Losfilmen: drei Aufnahmen, eine davon mit „Nochmal“ → drei Stücke → Schnitt → sichern.
+/// 3 · Neustart nach dem Schnitt (3a) und mitten in der Aufnahme (3b): alles ist noch da.
+/// 4 · Dashboard, Dreh, Archiv, Kanal, Konto: jedes Ziel antippen; Rhythmus-Reihe aufklappen und ein Video darin öffnen.
+/// 5 · Dreh-Seite: Griffe in beide Richtungen und bis zum Anschlag, Kamera vorn/hinten, Kamera-Blatt, „Aa“, ✕ in der Aufnahme.
+/// 6 · Plan mit Claude (nachgebauter Server): Vorschlag ansehen, annehmen, danach von Hand ändern.
+///
+/// Zeiten misst die App selbst (Nachtrag 2): Sie schreibt „[zeit] Knopf start wirkt nach N ms“ und „[haupt-faden] stand N ms“ in
+/// ihr Protokoll; `app/ci.sh rundgang` gibt den Pfad als `RUNDGANG_PROTOKOLL`. Grenzen: Start 2 s, Stopp 3 s, Tipp 0,5 s.
 ///
 /// Ergebnis im Ordner `RUNDGANG_ORDNER` (`app/ci.sh rundgang` setzt `_lauf/rundgang/`): nummerierte Fotos `NNN_wegX_schritt.png`,
-/// bei Fehlern `…_baum.txt` (was der Bedien-Test sah) und `rundgang.md` (Weg, Schritt, Dauer, gut/nicht, was fehlte). Ein Weg,
-/// der nicht weitergeht, bricht nur sich selbst ab; der nächste Weg beginnt mit einem Neustart der App.
+/// bei Fehlern `…_baum.txt` und `rundgang.md` (Wege, Schritte, Zeiten). Ein Weg, der nicht weitergeht, bricht nur sich selbst ab.
 /// Was der Rundgang sucht, steht nur in `RundgangZiele.swift` (Kennungen aus `Bedienkennung`); hier steht nur die Absicht.
 @MainActor
 final class Rundgang: XCTestCase {
 
-    /// Höchstens so lange (s) läuft der ganze Rundgang: `RUNDGANG_FRIST` aus `app/ci.sh rundgang` (Rest der 12 Minuten), sonst 600.
-    /// Danach beginnt kein Weg mehr; `app/ci.sh rundgang` bricht nach 12 Minuten hart ab.
+    /// Höchstens so lange (s) läuft der ganze Rundgang: `RUNDGANG_FRIST` aus `app/ci.sh rundgang` (Rest der 30 Minuten), sonst 1800.
     private var gesamtFrist: TimeInterval {
-        let wert = TimeInterval(ProcessInfo.processInfo.environment["RUNDGANG_FRIST"] ?? "") ?? 600
-        return min(max(wert, 120), 600)
+        let wert = TimeInterval(ProcessInfo.processInfo.environment["RUNDGANG_FRIST"] ?? "") ?? 1800
+        return min(max(wert, 120), 1800)
     }
 
     private lazy var app = XCUIApplication()
     private lazy var springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+
+    private static let schalter = "-rundgang"
+    private static let frischSchalter = "-rundgang-frisch"
+    private static let vorbereitetSchalter = "-rundgang-vorbereitet"
+
+    /// Grenzen in ms (Auftrag RG2).
+    private static let grenzeStart = 2000
+    private static let grenzeStopp = 3000
+    private static let grenzeTipp = 500
 
     private var beginn = Date()
     private var wegNummer = "0"
     private var nummer = 0
     private var zeilen: [RundgangZeile] = []
     private var wege: [RundgangWeg] = []
-    /// Ein Satz, den ein gelungener Schritt im Bericht dazuschreibt (z. B. „Plan kam nach 4 s“).
+    private var zeiten: [RundgangZeit] = []
+    /// Ein Satz, den ein Schritt im Bericht dazuschreibt (z. B. „Vorschlag nach 4 s“).
     private var vermerk = ""
-    /// Wie viele Takes Weg 2 gesehen hat (für den Neustart mitten im Dreh).
-    private var takesNachWeg2 = 0
+    /// Der Schnitt am Ende von Weg 1 („Take 2 · 0:05“ je Stück, dazu die Gesamtzeit) und das Video dazu (für Weg 3a).
+    private var schnittVorNeustart: [String] = []
+    private var videoVorNeustart = RundgangZiele.videoMitPlan
+    /// Hat die App den vorbereiteten Anfang schon bekommen? Dann startet sie ohne `-rundgang-vorbereitet` (sonst käme er doppelt).
+    private var anfangGeladen = false
 
     func testRundgang() {
         continueAfterFailure = true
-        executionTimeAllowance = 660
+        executionTimeAllowance = gesamtFrist + 60
         beginn = Date()
         schreibeBericht()
 
-        weg("1", "Erster Start bis zum gesicherten Film (mit Plan)", mindestens: 120) { try wegMitPlan() }
-        weg("3a", "App nach dem Schnitt beenden und neu öffnen", mindestens: 40) { try wegNeustartNachSchnitt() }
-        weg("2", "Ohne Plan: drei Aufnahmen, alle drei im Film", mindestens: 90) { try wegOhnePlan() }
-        weg("3b", "App mitten im Dreh beenden und neu öffnen", mindestens: 60) { try wegNeustartImDreh() }
-        weg("5", "Dreh-Seite: Griffe, Kamera, Text, verlassen und zurück", mindestens: 60) { try wegDrehSeite() }
-        weg("4", "Jedes Ziel tut etwas, jede Seite hat einen Weg zurück", mindestens: 40) { try wegAlleZiele() }
+        weg("1", "Mit eigenem Plan bis zum gesicherten Film", mindestens: 300) { try wegMitPlan() }
+        weg("3a", "Neustart nach dem Schnitt: alles noch da", mindestens: 90) { try wegNeustartNachSchnitt() }
+        weg("6", "Plan mit Claude: Vorschlag, annehmen, von Hand ändern", mindestens: 120) { try wegPlanMitClaude() }
+        weg("2", "Losfilmen: drei Aufnahmen, eine mit Nochmal, sichern", mindestens: 180) { try wegLosfilmen() }
+        weg("5", "Dreh-Seite: Griffe, Kamera, Aa, ✕ in der Aufnahme", mindestens: 150) { try wegDrehSeite() }
+        weg("3b", "Neustart mitten in der Aufnahme: alles noch da", mindestens: 90) { try wegNeustartImDreh() }
+        weg("4", "Jedes Ziel tut etwas, jede Seite hat einen Weg zurück", mindestens: 120) { try wegAlleZiele() }
 
         schreibeBericht()
         for w in wege where !w.gut {
@@ -58,12 +75,12 @@ final class Rundgang: XCTestCase {
         }
     }
 
-    // MARK: - Weg 1
+    // MARK: - Weg 1: mit eigenem Plan
 
     private func wegMitPlan() throws {
         try schritt("Erster Start mit leerem Speicher") {
-            starte(frisch: true)
-            guard warte(30, { self.da(RundgangZiele.email) || self.da(RundgangZiele.tabDashboard) }) else {
+            starte([Self.schalter, Self.frischSchalter])
+            guard warte(120, { self.da(RundgangZiele.email) || self.da(RundgangZiele.tabDashboard) }) else {
                 throw fehlt(RundgangZiele.email)
             }
             if da(RundgangZiele.tabDashboard) {
@@ -74,15 +91,15 @@ final class Rundgang: XCTestCase {
         }
         try schritt("Anmelden mit dem Test-Konto") { try anmelden() }
         try schritt("Kanal anlegen") {
-            try tippe(RundgangZiele.kanalNeu)
+            try tippe(RundgangZiele.kanalNeu, frist: 20)
             try schreibe(RundgangZiele.kanalName, in: RundgangZiele.kanalNameFeld)
             try tippe(RundgangZiele.kanalYouTube)
             try tippe(RundgangZiele.kanalAnlegen)
-            try warteWeg(RundgangZiele.kanalAnlegen, frist: 15)
+            try warteWeg(RundgangZiele.kanalAnlegen, frist: 30)
         }
         try schritt("Format anlegen") {
             try tabGrundansicht(RundgangZiele.tabDreh)
-            if warte(3, { self.da(RundgangZiele.neuesFormat) }) {
+            if warte(5, { self.da(RundgangZiele.neuesFormat) }) {
                 try tippe(RundgangZiele.neuesFormat)
             } else {
                 vermerk = "Eingang „Neues Format“ fehlt im Tab Dreh; über „Neues Video“ → „Neues Format“."
@@ -90,192 +107,345 @@ final class Rundgang: XCTestCase {
                 try tippe(RundgangZiele.feldNeuesFormat)
             }
             try schreibe(RundgangZiele.formatName, in: RundgangZiele.formatNameFeld)
+            // Return im Kürzel legt an (wie ein Mensch); sonst der Knopf.
             try schreibe(RundgangZiele.formatKuerzel, in: RundgangZiele.formatKuerzelFeld)
-            try tippe(RundgangZiele.formatAnlegen)
-            try warteWeg(RundgangZiele.formatAnlegen, frist: 15)
+            try abschliessen(RundgangZiele.formatAnlegen)
         }
         try schritt("Video anlegen („Erst planen“)") {
             try neuesVideo(RundgangZiele.videoMitPlan, planen: true)
-            try warteAuf(RundgangZiele.planThemaFeld, frist: 15)
         }
-        // Den Plan von Hand gibt es nicht (berichte/RG_SACKGASSEN.md). Der Schritt bleibt im Bericht rot; der Weg geht mit
-        // dem Plan von „Claude“ weiter (der nachgebaute Server spielt Claude).
-        try schritt("Plan von Hand schreiben", weich: true) {
-            try warteAuf(RundgangZiele.planVonHand, frist: 2)
+        try schritt("Plan von Hand: drei Zeilen") {
+            try tippe(RundgangZiele.planSelbstSchreiben, frist: 30)
+            try warteAuf(RundgangZiele.planNeueZeile, frist: 20)
+            for zeile in RundgangZiele.planZeilen {
+                let vorher = planStueckAnzahl()
+                try zeileVonHand(zeile)
+                guard warte(10, { self.planStueckAnzahl() > vorher }) else {
+                    throw RundgangFehler(
+                        gesucht: "ein Stück mehr nach der Zeile „\(zeile)“",
+                        stattdessen: "\(planStueckAnzahl()) Stücke; " + sichtbar())
+                }
+            }
+            vermerk = "\(planStueckAnzahl()) Stücke im Plan."
         }
-        try schritt("Plan von Claude (nachgebauter Server)") {
-            let start = Date()
-            try schreibe(RundgangZiele.planThema, in: RundgangZiele.planThemaFeld)
-            try tippe(RundgangZiele.planHaupt)
-            try warteAuf(RundgangZiele.planAntwort, frist: 60)
-            vermerk = "Antwort nach \(Int(Date().timeIntervalSince(start))) s."
-            try tippe(RundgangZiele.planHaupt)
-            try warteAuf(RundgangZiele.planKopf, frist: 15)
+        try schritt("Plan fertig, zurück zur Video-Seite") {
+            if da(RundgangZiele.planFertig) { try tippe(RundgangZiele.planFertig) }
+            try zurueckBis(RundgangZiele.videoDrehen)
         }
-        try schritt("Zurück zur Video-Seite") { try zurueckBis(RundgangZiele.videoDrehen) }
         try schritt("Drehen öffnen") {
-            try tippe(RundgangZiele.videoDrehen)
-            try warteStartBereit()
+            try tippe(RundgangZiele.videoDrehen, frist: 15)
+            try warteAufnahmeBereit()
         }
-        try schritt("Aufnehmen und stoppen") { try aufnehmen(sekunden: 8) }
-        try schritt("Dreh beenden") { try drehBeenden() }
-        try schritt("Take ansehen") {
-            try zurVideoSeite(RundgangZiele.videoMitPlan)
-            try tippe(RundgangZiele.videoTakes, frist: 30)
-            try tippe(RundgangZiele.takeZeile, frist: 15)
-            guard warte(10, { RundgangZiele.takeVorschau.contains { self.da($0) } }) else {
-                throw fehlt(RundgangZiele.takeVorschau[2])
+        try schritt("Spanne über den ganzen Plan", weich: true) { try spanneUeberAlles() }
+        try schritt("Aufnahme über den ganzen Plan") { try aufnahme(sekunden: 9) }
+        try schritt("Alles gedreht", weich: true) { try allesGedreht() }
+        try schritt("Zweiter Take vom ersten Stück") {
+            guard let erstes = stueckZeilen(filmStuecke()).last?.first else { throw fehlt(RundgangZiele.filmStueck) }
+            tippeOrt(erstes.frame)
+            let gewaehlt = (stueckZeilen(filmStuecke()).last ?? []).filter { $0.gewaehlt }.count
+            vermerk = "\(gewaehlt) Stück(e) in der Spanne."
+            try aufnahme(sekunden: 4)
+        }
+        try schritt("Schnitt: ein Stück kürzen") { try stueckKuerzen() }
+        try schritt("Schnitt: anderen Take wählen") { try anderenTakeWaehlen() }
+        schnittVorNeustart = schnittMerkmale()
+        videoVorNeustart = RundgangZiele.videoMitPlan
+        try schritt("Film sichern (Fotos des Simulators)") { try filmSichern() }
+        try schritt("Film-Seite schließen") { try filmSchliessen() }
+    }
+
+    // MARK: - Weg 3a: Neustart nach dem Schnitt
+
+    private func wegNeustartNachSchnitt() throws {
+        if schnittVorNeustart.isEmpty {
+            // Weg 1 kam nicht bis zum Schnitt: Anfang über den nachgebauten Server (vorbereitetes Video, eine Aufnahme).
+            try schritt("Anfang ohne Weg 1: vorbereitetes Video, eine Aufnahme, Schnitt merken") {
+                try oeffneVorbereitet()
+                try tippe(RundgangZiele.videoDrehen, frist: 15)
+                try aufnahme(sekunden: 4)
+                try tippe(RundgangZiele.filmModusSchnitt)
+                try warteAuf(RundgangZiele.schnittStueck(0), frist: 20)
+                schnittVorNeustart = schnittMerkmale()
+                videoVorNeustart = RundgangZiele.anfangVideo
+                try filmSchliessen()
             }
         }
-        try schritt("Zurück aus der Vorschau") {
-            if da(RundgangZiele.blattZu) { try tippe(RundgangZiele.blattZu) }
-            try zurueckBis(RundgangZiele.videoSchneiden)
+        try schritt("App beenden und neu öffnen") {
+            // Hier kommt der vorbereitete Anfang für die Wege danach (6, 5, 3b) dazu, falls die App ihn noch nicht hat.
+            starte(anfangGeladen ? [Self.schalter] : [Self.schalter, Self.vorbereitetSchalter])
+            anfangGeladen = true
+            guard warte(120, { self.da(RundgangZiele.tabDashboard) || self.da(RundgangZiele.email) }) else {
+                throw fehlt(RundgangZiele.tabDashboard)
+            }
+            if da(RundgangZiele.email) {
+                throw RundgangFehler(gesucht: RundgangZiele.tabDashboard.beschreibung + " ohne neue Anmeldung", stattdessen: sichtbar())
+            }
         }
-        try schritt("Schneiden") {
-            try tippe(RundgangZiele.videoSchneiden)
-            try warteAuf(RundgangZiele.schnittFilm, frist: 30)
+        try schritt("Video noch da") { try oeffneVideo(RundgangZiele.video(videoVorNeustart)) }
+        try schritt("Schnitt wie vor dem Neustart") {
+            try tippe(RundgangZiele.videoSchneiden, frist: 20)
+            try warteAuf(RundgangZiele.schnittStueck(0), frist: 30)
+            let erwartet = schnittVorNeustart
+            _ = warte(10) { self.schnittMerkmale() == erwartet }
+            let jetzt = schnittMerkmale()
+            vermerk = jetzt.joined(separator: "; ")
+            if jetzt != erwartet {
+                throw RundgangFehler(
+                    gesucht: "Schnitt wie vorher: " + erwartet.joined(separator: "; "),
+                    stattdessen: jetzt.joined(separator: "; "))
+            }
+        }
+        try schritt("Zurück zu den Tabs") { try zurueckBis(RundgangZiele.tabDashboard) }
+    }
+
+    // MARK: - Weg 6: Plan mit Claude
+
+    private func wegPlanMitClaude() throws {
+        try schritt("Vorbereitetes Video öffnen") { try oeffneVorbereitet() }
+        var vorher: [String] = []
+        try schritt("Plan öffnen, Claude planen lassen") {
+            try tippe(RundgangZiele.videoPlan, frist: 15)
+            try warteAuf(RundgangZiele.planStueck, frist: 20)
+            vorher = planStueckTexte()
+            try tippe(RundgangZiele.planClaude, frist: 10)
+            if warte(10, { self.da(RundgangZiele.planThemaFeld) }) {
+                try schreibe(RundgangZiele.planThema, in: RundgangZiele.planThemaFeld)
+            }
+            if warte(5, { self.da(RundgangZiele.planHaupt) }) {
+                try tippe(RundgangZiele.planHaupt)
+            } else {
+                try tippe(RundgangZiele.planTrotzdem, frist: 5)
+            }
+        }
+        try schritt("Vorschlag ansehen") {
+            let start = Date()
+            let kam = warte(90) {
+                if self.da(RundgangZiele.planAnnehmen) { return true }
+                if self.da(RundgangZiele.planVorschlagEingang) {
+                    try? self.tippe(RundgangZiele.planVorschlagEingang, frist: 1)
+                } else if self.da(RundgangZiele.planHaupt), self.finde(RundgangZiele.planHaupt).label.contains("ansehen") {
+                    try? self.tippe(RundgangZiele.planHaupt, frist: 1)
+                }
+                return false
+            }
+            guard kam else { throw fehlt(RundgangZiele.planAnnehmen) }
+            vermerk = "Vorschlag nach \(Int(Date().timeIntervalSince(start))) s."
+            if !da(RundgangZiele.planVorschlag) { throw fehlt(RundgangZiele.planVorschlag) }
+        }
+        try schritt("Vorschlag annehmen") {
+            try tippe(RundgangZiele.planAnnehmen)
+            if warte(3, { self.da(RundgangZiele.planAnnehmenJa) }) { try tippe(RundgangZiele.planAnnehmenJa) }
+            try warteWeg(RundgangZiele.planAnnehmen, frist: 20)
+            if !warte(5, { self.da(RundgangZiele.planStueck) }) {
+                if da(RundgangZiele.videoPlan) { try tippe(RundgangZiele.videoPlan) } else { try zurueckBis(RundgangZiele.planStueck) }
+            }
+            try warteAuf(RundgangZiele.planStueck, frist: 20)
+            _ = warte(10) { self.planStueckTexte() != vorher }
+            let nachher = planStueckTexte()
+            vermerk = "Vorher \(vorher.count) Stücke, nachher \(nachher.count)."
+            if nachher == vorher {
+                throw RundgangFehler(gesucht: "der Plan nach dem Annehmen anders als vorher", stattdessen: "gleich: " + nachher.joined(separator: " | "))
+            }
+        }
+        try schritt("Danach von Hand ändern") {
+            let vorher = planStueckAnzahl()
+            try zeileVonHand(RundgangZiele.zeileVonHand)
+            guard warte(10, { self.planStueckAnzahl() > vorher }) else {
+                throw RundgangFehler(gesucht: "ein Stück mehr nach der Zeile von Hand", stattdessen: "\(planStueckAnzahl()) Stücke; " + sichtbar())
+            }
+            if da(RundgangZiele.planFertig) { try tippe(RundgangZiele.planFertig) }
+        }
+        try schritt("Plan bleibt nach Zurück und wieder Öffnen") {
+            let texte = planStueckTexte()
+            try zurueckBis(RundgangZiele.videoPlan)
+            try tippe(RundgangZiele.videoPlan)
+            try warteAuf(RundgangZiele.planStueck, frist: 20)
+            _ = warte(5) { self.planStueckTexte() == texte }
+            let jetzt = planStueckTexte()
+            if jetzt != texte || !jetzt.contains(where: { $0.contains(RundgangZiele.zeileVonHand) }) {
+                throw RundgangFehler(
+                    gesucht: "derselbe Plan mit „\(RundgangZiele.zeileVonHand)“: " + texte.joined(separator: " | "),
+                    stattdessen: jetzt.joined(separator: " | "))
+            }
+            try zurueckBis(RundgangZiele.videoDrehen)
+        }
+    }
+
+    // MARK: - Weg 2: Losfilmen
+
+    private func wegLosfilmen() throws {
+        try schritt("Losfilmen öffnen") {
+            try startBereit()
+            try tabGrundansicht(RundgangZiele.tabDreh)
+            try tippe(RundgangZiele.neuesVideo)
+            try tippe(RundgangZiele.losfilmen, frist: 10)
+            try warteAufnahmeBereit()
+        }
+        try schritt("Aufnahme 1") { try aufnahme(sekunden: 3) }
+        try schritt("Aufnahme 2 mit „Nochmal“") {
+            try warteAufnahmeBereit()
+            try tippeGemessen(RundgangZiele.filmAufnahme, knopf: "start", grenzeMs: Self.grenzeStart)
+            try warteAufnahmeLaeuft()
+            Thread.sleep(forTimeInterval: 2)
+            try tippeGemessen(RundgangZiele.filmNochmal, knopf: "nochmal", grenzeMs: Self.grenzeStart)
+            Thread.sleep(forTimeInterval: 0.5)
+            try warteAufnahmeLaeuft()
+            Thread.sleep(forTimeInterval: 3)
+            try stoppen()
+        }
+        try schritt("Aufnahme 3") { try aufnahme(sekunden: 3) }
+        try schritt("Drei Stücke") {
+            _ = warte(15) { self.anzahl(RundgangZiele.filmStueck) >= 3 }
+            Thread.sleep(forTimeInterval: 1)
+            let zahl = anzahl(RundgangZiele.filmStueck)
+            vermerk = "\(zahl) Stücke."
+            if zahl != 3 {
+                throw RundgangFehler(gesucht: "genau 3 × " + RundgangZiele.filmStueck.beschreibung, stattdessen: "\(zahl); " + sichtbar())
+            }
+        }
+        try schritt("Schnitt mit drei Stücken") {
+            try filmSchliessen()
+            if !warte(10, { self.da(RundgangZiele.videoSchneiden) }) { try oeffneVideo(RundgangZiele.videoLosgefilmt) }
+            try tippe(RundgangZiele.videoSchneiden, frist: 15)
+            try warteAuf(RundgangZiele.schnittStueck(0), frist: 30)
+            _ = warte(10) { self.schnittWerte().count >= 3 }
+            let werte = schnittWerte()
+            vermerk = werte.joined(separator: "; ")
+            if werte.count != 3 {
+                throw RundgangFehler(gesucht: "3 Stücke im Schnitt", stattdessen: "\(werte.count): " + werte.joined(separator: "; "))
+            }
         }
         try schritt("Film sichern (Fotos des Simulators)") { try filmSichern() }
     }
 
-    // MARK: - Weg 3a
-
-    private func wegNeustartNachSchnitt() throws {
-        try schritt("App beenden und neu öffnen") {
-            starte(frisch: false)
-            guard warte(30, { self.da(RundgangZiele.tabDashboard) || self.da(RundgangZiele.email) }) else {
-                throw fehlt(RundgangZiele.tabDashboard)
-            }
-            if da(RundgangZiele.email) {
-                throw RundgangFehler(gesucht: RundgangZiele.tabDashboard.beschreibung + " ohne neue Anmeldung", stattdessen: sichtbar())
-            }
-        }
-        try schritt("Video mit Plan noch da") { try oeffneVideo(RundgangZiele.videoMitPlan) }
-        try schritt("Schnitt und Film noch da") {
-            try tippe(RundgangZiele.videoSchneiden, frist: 20)
-            try warteAuf(RundgangZiele.schnittFilm, frist: 30)
-        }
-    }
-
-    // MARK: - Weg 2
-
-    private func wegOhnePlan() throws {
-        try schritt("Neues Video „Direkt drehen“") {
-            try startBereit()
-            try neuesVideo(RundgangZiele.videoOhnePlan, planen: false)
-            try warteStartBereit()
-        }
-        for runde in 1...3 {
-            try schritt("Aufnahme \(runde) von 3") { try aufnehmen(sekunden: 3) }
-        }
-        try schritt("Dreh beenden") { try drehBeenden() }
-        try schritt("Video-Seite zeigt Takes und Schneiden") {
-            try zurVideoSeite(RundgangZiele.videoOhnePlan)
-            try warteAuf(RundgangZiele.videoSchneiden, frist: 20)
-        }
-        try schritt("Alle drei Takes in der Liste") {
-            try tippe(RundgangZiele.videoTakes, frist: 10)
-            _ = warte(15) { self.anzahl(RundgangZiele.takeZeile) >= 3 }
-            takesNachWeg2 = anzahl(RundgangZiele.takeZeile)
-            vermerk = "\(takesNachWeg2) Takes."
-            if takesNachWeg2 < 3 {
-                throw RundgangFehler(
-                    gesucht: "3 × " + RundgangZiele.takeZeile.beschreibung,
-                    stattdessen: "\(takesNachWeg2) Takes; " + sichtbar())
-            }
-            try zurueckBis(RundgangZiele.videoSchneiden)
-        }
-        try schritt("Alle drei im Film") {
-            try tippe(RundgangZiele.videoSchneiden)
-            try warteAuf(RundgangZiele.schnittFilm, frist: 30)
-            try filmSichern()
-        }
-    }
-
-    // MARK: - Weg 3b
-
-    private func wegNeustartImDreh() throws {
-        try schritt("Dreh öffnen und Aufnahme starten") {
-            try startBereit()
-            try oeffneVideo(RundgangZiele.videoOhnePlan)
-            try tippe(RundgangZiele.videoDrehen)
-            try warteStartBereit()
-            try tippe(RundgangZiele.drehStart)
-            guard warte(15, { self.da(RundgangZiele.drehWeiter) }) else { throw fehlt(RundgangZiele.drehWeiter) }
-            Thread.sleep(forTimeInterval: 3)
-        }
-        try schritt("App mitten in der Aufnahme beenden und neu öffnen") {
-            starte(frisch: false)
-            guard warte(30, { self.da(RundgangZiele.tabDashboard) || self.da(RundgangZiele.drehStart) }) else {
-                throw fehlt(RundgangZiele.tabDashboard)
-            }
-            if da(RundgangZiele.email) {
-                throw RundgangFehler(gesucht: RundgangZiele.tabDashboard.beschreibung + " ohne neue Anmeldung", stattdessen: sichtbar())
-            }
-            // Öffnet die App wieder auf der Dreh-Seite, ist das in Ordnung; der Rundgang verlässt sie über „Dreh beenden“.
-            if warte(2, { self.da(RundgangZiele.optionen) }) {
-                vermerk = "Nach dem Neustart stand wieder die Dreh-Seite da."
-                try drehBeenden()
-            }
-        }
-        try schritt("Video und Takes noch da") {
-            try oeffneVideo(RundgangZiele.videoOhnePlan)
-            try tippe(RundgangZiele.videoTakes, frist: 20)
-            _ = warte(10) { self.anzahl(RundgangZiele.takeZeile) >= max(1, self.takesNachWeg2) }
-            let jetzt = anzahl(RundgangZiele.takeZeile)
-            vermerk = "Vorher \(takesNachWeg2) Takes, nach dem Neustart \(jetzt)."
-            if jetzt < max(1, takesNachWeg2) {
-                throw RundgangFehler(
-                    gesucht: "mindestens \(max(1, takesNachWeg2)) × " + RundgangZiele.takeZeile.beschreibung,
-                    stattdessen: "\(jetzt) Takes; " + sichtbar())
-            }
-            try zurueckBis(RundgangZiele.videoDrehen)
-        }
-        try schritt("Dreh geht nach dem Neustart wieder auf") {
-            try tippe(RundgangZiele.videoDrehen)
-            try warteStartBereit()
-            if da(RundgangZiele.drehMeldung) { vermerk = "Hinweis: " + finde(RundgangZiele.drehMeldung).label }
-            try drehBeenden()
-        }
-    }
-
-    // MARK: - Weg 5
+    // MARK: - Weg 5: Dreh-Seite
 
     private func wegDrehSeite() throws {
-        try schritt("Dreh-Seite öffnen") {
-            try startBereit()
-            try neuesVideo(RundgangZiele.videoDrehSeite, planen: false)
-            try warteStartBereit()
+        try schritt("Dreh-Seite öffnen (vorbereitetes Video)") {
+            try oeffneVorbereitet()
+            try tippe(RundgangZiele.videoDrehen, frist: 15)
+            try warteAufnahmeBereit()
         }
-        for griff in RundgangZiele.griffe {
-            try schritt(griff.absicht + ": beide Richtungen", weich: true) { try ziehe(griff) }
+        try schritt("Griff unter dem Bild: beide Richtungen", weich: true) {
+            try zieheBeideRichtungen(RundgangZiele.griffBildText, strecken: [80, -80])
         }
-        try schritt("Kamera wechseln (hinten, vorn)", weich: true) {
-            try oeffneOptionen()
-            try waehle(RundgangZiele.kameraHinten)
-            try waehle(RundgangZiele.kameraVorn)
+        try schritt("Griff über der Timeline: beide Richtungen", weich: true) {
+            try zieheBeideRichtungen(RundgangZiele.griffTextTimeline, strecken: [-80, 80])
         }
-        try schritt("Text: Frei, Ablesen, drei Schriftgrößen", weich: true) {
-            try oeffneOptionen()
+        try schritt("Griffe bis zum Anschlag", weich: true) {
+            try zieheBisAnschlag(RundgangZiele.griffBildText, nachUnten: false)
+            try zieheBisAnschlag(RundgangZiele.griffTextTimeline, nachUnten: true)
+            try zieheBisAnschlag(RundgangZiele.griffTextTimeline, nachUnten: false)
+            try zieheBisAnschlag(RundgangZiele.griffBildText, nachUnten: true)
+            // Eine Lage, die nicht die vom Anfang ist (Weg 3b prüft sie nach dem Neustart).
+            let griff = try warteAuf(RundgangZiele.griffBildText, frist: 3)
+            ziehe(griff, um: -150)
+        }
+        try schritt("Kamera vorn/hinten", weich: true) {
+            guard warte(3, { self.da(RundgangZiele.filmWenden) }) else {
+                vermerk = "Knopf fehlt (Simulator ohne zweite Kamera); am iPhone prüfen."
+                return
+            }
+            try tippe(RundgangZiele.filmWenden)
+            try warteAufnahmeBereit(frist: 30)
+            try tippe(RundgangZiele.filmWenden)
+            try warteAufnahmeBereit(frist: 30)
+        }
+        try schritt("Kamera-Blatt öffnen und schließen", weich: true) {
+            guard warte(3, { self.da(RundgangZiele.kameraZeichen) }) else {
+                vermerk = "Kamera-Zeichen fehlt (nur mit Kamera-Ansicht); am iPhone prüfen."
+                return
+            }
+            try tippe(RundgangZiele.kameraZeichen)
+            try warteAuf(RundgangZiele.kameraBlatt, frist: 5)
+            try tippe(RundgangZiele.kameraBlattZu)
+            try warteWeg(RundgangZiele.kameraBlatt, frist: 5)
+        }
+        try schritt("„Aa“: Frei, Ablesen, große Schrift", weich: true) {
+            try tippe(RundgangZiele.filmAa)
             try waehle(RundgangZiele.textFrei)
             try waehle(RundgangZiele.textAblesen)
-            for stufe in [0, 2, 1] { try waehle(RundgangZiele.schrift(stufe)) }
+            try waehle(RundgangZiele.schrift(0))
+            try waehle(RundgangZiele.schrift(2))
+            try tippe(RundgangZiele.blattZu)
+            try warteWeg(RundgangZiele.textAblesen, frist: 5)
         }
-        try schritt("Menü schließen") {
-            try oeffneOptionen()
-            try tippe(RundgangZiele.optionenZu)
-            try warteWeg(RundgangZiele.optionenAnsicht, frist: 5)
-        }
-        try schritt("Seite verlassen") { try drehBeenden() }
-        try schritt("Zurück auf die Dreh-Seite") {
-            try zurVideoSeite(RundgangZiele.videoDrehSeite)
-            try tippe(RundgangZiele.videoDrehen)
-            try warteStartBereit()
-            try drehBeenden()
+        try schritt("✕ während der Aufnahme: Frage, weiter drehen, stoppen") {
+            try warteAufnahmeBereit()
+            try tippeGemessen(RundgangZiele.filmAufnahme, knopf: "start", grenzeMs: Self.grenzeStart)
+            try warteAufnahmeLaeuft()
+            try tippe(RundgangZiele.filmSchliessen)
+            try tippe(RundgangZiele.filmSchliessenNein, frist: 5)
+            guard warte(3, { self.da(RundgangZiele.filmStopp) }) else {
+                throw RundgangFehler(gesucht: "Aufnahme läuft nach „Weiter drehen“ weiter", stattdessen: "Stand „\(filmStand())“; " + sichtbar())
+            }
+            try stoppen()
         }
     }
 
-    // MARK: - Weg 4
+    // MARK: - Weg 3b: Neustart mitten in der Aufnahme
+
+    private func wegNeustartImDreh() throws {
+        var griffeVorher: (CGFloat, CGFloat) = (0, 0)
+        var gedrehtVorher = 0
+        try schritt("Dreh-Seite bereit, Lage merken, Aufnahme starten") {
+            if !da(RundgangZiele.filmSchliessen) {
+                try oeffneVorbereitet()
+                try tippe(RundgangZiele.videoDrehen, frist: 15)
+            }
+            try warteAufnahmeBereit()
+            if !gewaehlt(RundgangZiele.schrift(2)) {
+                // Ohne Weg 5: die große Schrift hier wählen (sie muss den Neustart überstehen).
+                try tippe(RundgangZiele.filmAa)
+                try waehle(RundgangZiele.schrift(2))
+                try tippe(RundgangZiele.blattZu)
+                try warteWeg(RundgangZiele.schrift(2), frist: 5)
+            }
+            griffeVorher = try griffLagen()
+            gedrehtVorher = filmStuecke().filter { $0.gedreht }.count
+            try tippeGemessen(RundgangZiele.filmAufnahme, knopf: "start", grenzeMs: Self.grenzeStart)
+            try warteAufnahmeLaeuft()
+            Thread.sleep(forTimeInterval: 3)
+            vermerk = "Vorher \(gedrehtVorher) gedreht, Griffe bei \(Int(griffeVorher.0)) und \(Int(griffeVorher.1)) pt."
+        }
+        try schritt("App mitten in der Aufnahme beenden und neu öffnen") {
+            starte([Self.schalter])
+            anfangGeladen = true
+            let kam = warte(120) {
+                self.da(RundgangZiele.tabDashboard) || self.da(RundgangZiele.email) || self.da(RundgangZiele.filmSchliessen)
+            }
+            guard kam else { throw fehlt(RundgangZiele.tabDashboard) }
+            if self.da(RundgangZiele.email) {
+                throw RundgangFehler(gesucht: RundgangZiele.tabDashboard.beschreibung + " ohne neue Anmeldung", stattdessen: sichtbar())
+            }
+        }
+        try schritt("Gedrehtes, Höhen und Schrift noch da") {
+            if !da(RundgangZiele.filmSchliessen) {
+                try oeffneVorbereitet()
+                try tippe(RundgangZiele.videoDrehen, frist: 15)
+            }
+            try warteAufnahmeBereit()
+            _ = warte(10) { self.filmStuecke().filter { $0.gedreht }.count >= gedrehtVorher }
+            let gedreht = filmStuecke().filter { $0.gedreht }.count
+            let griffe = try griffLagen()
+            var fehler: [String] = []
+            if gedreht < gedrehtVorher { fehler.append("gedreht vorher \(gedrehtVorher), jetzt \(gedreht)") }
+            if abs(griffe.0 - griffeVorher.0) > 20 || abs(griffe.1 - griffeVorher.1) > 20 {
+                fehler.append("Griffe vorher \(Int(griffeVorher.0))/\(Int(griffeVorher.1)) pt, jetzt \(Int(griffe.0))/\(Int(griffe.1)) pt")
+            }
+            try tippe(RundgangZiele.filmAa)
+            try warteAuf(RundgangZiele.schrift(2), frist: 5)
+            if !gewaehlt(RundgangZiele.schrift(2)) { fehler.append("große Schrift nicht mehr gewählt") }
+            try tippe(RundgangZiele.blattZu)
+            vermerk = "Jetzt \(gedreht) gedreht, Griffe bei \(Int(griffe.0)) und \(Int(griffe.1)) pt."
+            if !fehler.isEmpty {
+                throw RundgangFehler(gesucht: "alles wie vor dem Neustart", stattdessen: fehler.joined(separator: "; "))
+            }
+        }
+        try schritt("Film-Seite schließen") { try filmSchliessen() }
+    }
+
+    // MARK: - Weg 4: alle Ziele
 
     private struct RundgangSeite {
         let name: String
@@ -284,6 +454,7 @@ final class Rundgang: XCTestCase {
 
     private func wegAlleZiele() throws {
         try schritt("App bereit") { try startBereit() }
+        try schritt("Rhythmus: Reihe aufklappen, Video darin öffnen", weich: true) { try rhythmusVideo() }
         let seiten = [
             RundgangSeite(name: "Dashboard") { try self.tabGrundansicht(RundgangZiele.tabDashboard) },
             RundgangSeite(name: "Dreh") { try self.tabGrundansicht(RundgangZiele.tabDreh) },
@@ -296,8 +467,8 @@ final class Rundgang: XCTestCase {
         ]
         for (index, seite) in seiten.enumerated() {
             // Die Zeit, die bleibt, teilt sich auf die Seiten, die noch kommen.
-            let budget = (restzeit - 15) / Double(seiten.count - index)
-            if budget < 8 {
+            let budget = (restzeit - 20) / Double(seiten.count - index)
+            if budget < 15 {
                 try schritt("Seite \(seite.name)", weich: true) {
                     throw RundgangFehler(gesucht: "Zeit für die Seite \(seite.name)", stattdessen: "Rundgang-Frist fast vorbei")
                 }
@@ -305,6 +476,30 @@ final class Rundgang: XCTestCase {
             }
             try alleZiele(auf: seite, budget: budget)
         }
+    }
+
+    /// Dashboard: eine Rhythmus-Reihe aufklappen; darunter erscheinen ihre Videos; eines öffnen, dann zurück.
+    private func rhythmusVideo() throws {
+        try tabGrundansicht(RundgangZiele.tabDashboard)
+        try warteAuf(RundgangZiele.rhythmusReihe, frist: 15)
+        let reihen = abfrage(RundgangZiele.rhythmusReihe, in: app.buttons).allElementsBoundByIndex
+        for reihe in reihen.prefix(3) {
+            guard reihe.exists, reihe.isHittable else { continue }
+            let unten = reihe.frame.maxY
+            reihe.tap()
+            guard warte(5, { self.da(RundgangZiele.rhythmusNeu) }) else {
+                throw RundgangFehler(gesucht: "aufgeklappte Reihe (" + RundgangZiele.rhythmusNeu.beschreibung + ")", stattdessen: sichtbar())
+            }
+            let videos = abfrage(RundgangZiele.irgendeinVideo, in: app.buttons).allElementsBoundByIndex
+                .filter { $0.frame.minY >= unten - 1 && $0.isHittable }
+            guard let video = videos.min(by: { $0.frame.minY < $1.frame.minY }) else { continue }
+            vermerk = "Video „\(String(video.label.prefix(40)))“."
+            video.tap()
+            try warteAuf(RundgangZiele.videoDrehen, frist: 15)
+            try zurueckBis(RundgangZiele.tabDashboard)
+            return
+        }
+        throw RundgangFehler(gesucht: RundgangZiele.irgendeinVideo.beschreibung + " in einer aufgeklappten Rhythmus-Reihe", stattdessen: sichtbar())
     }
 
     /// Tippt jedes Ziel einer Seite an (höchstens 12 und höchstens `budget` Sekunden): Es muss den Bildschirm ändern, und von dort
@@ -350,8 +545,8 @@ final class Rundgang: XCTestCase {
                 basis = signatur()
             case .feststeckend:
                 ohneZurueck.append(kennung)
-                if !tabsErreichbar() { starte(frisch: false) }
-                _ = warte(20) { self.da(RundgangZiele.tabDashboard) }
+                if !tabsErreichbar() { starte([Self.schalter]) }
+                _ = warte(120) { self.da(RundgangZiele.tabDashboard) }
                 try? seite.oeffnen()
                 Thread.sleep(forTimeInterval: 0.8)
                 basis = signatur()
@@ -382,12 +577,10 @@ final class Rundgang: XCTestCase {
         for _ in 0..<4 {
             if signatur() == basis { return .zurueck }
             if let stelle = RundgangZiele.zurueck.first(where: { da($0) }) {
+                // Auch die Film-Seite: ✕, bei laufender Aufnahme „Behalten und schließen“ (beide in `zurueck`).
                 try? tippe(stelle, frist: 1)
             } else if let knopf = zurueckKnopf() {
                 knopf.tap()
-            } else if da(RundgangZiele.optionen) {
-                // Die Dreh-Seite (ganzer Bildschirm): Ihr Weg zurück ist „Optionen“ → „Dreh beenden“.
-                try? drehBeenden()
             } else {
                 // Ohne Weg zurück: Blieben die Tabs erreichbar, änderte der Tipp nur die Seite selbst.
                 return !versucht && tabsErreichbar() ? .anOrt : .feststeckend
@@ -450,42 +643,52 @@ final class Rundgang: XCTestCase {
         for kind in knoten.children { sammleSignatur(kind, in: &menge) }
     }
 
-    // MARK: - Bausteine der Wege
+    // MARK: - Bausteine: Start, Anmelden, Navigation
 
-    private func starte(frisch: Bool) {
+    private func starte(_ argumente: [String]) {
         app.terminate()
-        app.launchArguments = frisch ? ["-rundgang", "-rundgang-frisch"] : ["-rundgang"]
+        app.launchArguments = argumente
         app.launch()
     }
 
-    /// Für Wege nach einem Abbruch: Die App läuft, ist angemeldet und zeigt die Tabs; sonst neu starten (und anmelden).
-    private func startBereit() throws {
-        if app.state == .runningForeground, tabsErreichbar() { return }
-        starte(frisch: false)
-        guard warte(30, { self.da(RundgangZiele.tabDashboard) || self.da(RundgangZiele.email) }) else {
+    /// Wartet nach einem Start auf die Tabs; kommt die Anmeldung, wird angemeldet.
+    private func warteTabsOderAnmelden() throws {
+        guard warte(120, { self.da(RundgangZiele.tabDashboard) || self.da(RundgangZiele.email) }) else {
             throw fehlt(RundgangZiele.tabDashboard)
         }
         if da(RundgangZiele.email) { try anmelden() }
     }
 
+    /// Für Wege nach einem Abbruch: Die App läuft, ist angemeldet und zeigt die Tabs; sonst neu starten (und anmelden).
+    private func startBereit() throws {
+        if app.state == .runningForeground, da(RundgangZiele.filmSchliessen) { try? filmSchliessen() }
+        if app.state == .runningForeground, tabsErreichbar() { return }
+        starte([Self.schalter])
+        try warteTabsOderAnmelden()
+    }
+
+    /// Return schickt die Felder ab (wie ein Mensch); der Code hat einen Zahlenblock ohne Return.
     private func anmelden() throws {
         try schreibe(RundgangZiele.testEmail, in: RundgangZiele.email)
-        try tippe(RundgangZiele.anmeldenWeiter)
-        try schreibe(RundgangZiele.testCode, in: RundgangZiele.code, frist: 15)
-        try tippe(RundgangZiele.anmeldenWeiter)
-        try warteAuf(RundgangZiele.tabDashboard, frist: 30)
+        if !warte(15, { self.da(RundgangZiele.code) }) { try tippe(RundgangZiele.anmeldenWeiter, frist: 2) }
+        try schreibe(RundgangZiele.testCode, in: RundgangZiele.code, frist: 30, mitReturn: false)
+        if !warte(10, { self.da(RundgangZiele.tabDashboard) }), da(RundgangZiele.anmeldenWeiter) {
+            try tippe(RundgangZiele.anmeldenWeiter, frist: 2)
+        }
+        try warteAuf(RundgangZiele.tabDashboard, frist: 120)
     }
 
     /// Ein Tab, zweimal getippt: Der zweite Tipp führt zur Grundansicht des Tabs.
     private func tabGrundansicht(_ tab: RundgangStelle) throws {
-        try tippe(tab)
+        try tippe(tab, frist: 15)
         try tippe(tab)
     }
 
+    /// Neues Video im Tab Dreh; Return im Titel legt an.
     private func neuesVideo(_ titel: String, planen: Bool) throws {
         try tabGrundansicht(RundgangZiele.tabDreh)
         try tippe(RundgangZiele.neuesVideo)
-        if warte(3, { self.da(RundgangZiele.feldFormat) }) {
+        if warte(5, { self.da(RundgangZiele.feldFormat) }) {
             try tippe(RundgangZiele.feldFormat)
         } else {
             vermerk = "Format „\(RundgangZiele.formatName)“ nicht in der Wahl; „Ohne Format“."
@@ -493,33 +696,67 @@ final class Rundgang: XCTestCase {
         }
         try tippe(planen ? RundgangZiele.erstPlanen : RundgangZiele.direktDrehen)
         try schreibe(titel, in: RundgangZiele.videoTitelFeld, frist: 10)
-        try tippe(RundgangZiele.videoAnlegen)
+        try abschliessen(RundgangZiele.videoAnlegen)
     }
 
-    /// Öffnet die Seite eines Videos: erst im Tab Dreh, dann im Archiv (direkt oder über die Suche), dann im Tab Kanal.
-    private func oeffneVideo(_ titel: String) throws {
-        let video = RundgangZiele.video(titel)
+    /// Nach Return: Schließt sich das Blatt nicht von selbst, den Knopf tippen; dann muss er verschwinden.
+    private func abschliessen(_ knopf: RundgangStelle) throws {
+        if !warte(8, { !self.da(knopf) }) { try tippe(knopf, frist: 2) }
+        try warteWeg(knopf, frist: 30)
+    }
+
+    /// Öffnet die Seite eines Videos: erst im Tab Dreh, dann im Archiv, dann im Tab Kanal.
+    private func oeffneVideo(_ video: RundgangStelle) throws {
         for tab in [RundgangZiele.tabDreh, RundgangZiele.tabArchiv, RundgangZiele.tabKanal] {
             try tabGrundansicht(tab)
-            if warte(4, { self.da(video) }) {
+            if warte(5, { self.da(video) }) {
                 try tippe(video)
-                try warteAuf(RundgangZiele.videoDrehen, frist: 10)
+                try warteAuf(RundgangZiele.videoDrehen, frist: 15)
                 return
             }
         }
         throw RundgangFehler(gesucht: video.beschreibung + " in Dreh, Archiv und Kanal", stattdessen: sichtbar())
     }
 
-    /// Steht die Seite des Videos schon da, bleibt es dabei; sonst wird sie geöffnet.
-    private func zurVideoSeite(_ titel: String) throws {
-        if warte(3, { self.da(RundgangZiele.videoDrehen) && self.app.navigationBars[titel].exists }) { return }
-        try oeffneVideo(titel)
+    /// Wählt einen Kanal in der Kanal-Pille. Steht er schon da (oder fehlt er in der Liste, weil er gewählt ist), bleibt es so.
+    private func kanalWaehlen(kennung: String, name: String) throws {
+        try tabGrundansicht(RundgangZiele.tabDashboard)
+        let pille = try warteAuf(RundgangZiele.kanalWahl, frist: 10)
+        if pille.label.contains(name) { return }
+        try tippe(RundgangZiele.kanalWahl)
+        let eintrag = RundgangZiele.kanal(kennung: kennung)
+        let mitNamen = RundgangZiele.kanalMitNamen(name)
+        if warte(5, { self.da(eintrag) }) {
+            try tippe(eintrag)
+        } else if da(mitNamen) {
+            try tippe(mitNamen)
+        } else {
+            if da(RundgangZiele.kanalZu) { try tippe(RundgangZiele.kanalZu, frist: 1) }
+            vermerkDazu("„\(name)“ nicht in der Kanal-Liste (schon gewählt?).")
+        }
     }
 
-    /// Geht über die sichtbaren Wege zurück, bis `ziel` da ist (höchstens viermal).
+    /// Das vorbereitete Video (Kanal, Format, Plan vom nachgebauten Server). Fehlt es, kommt es mit einem Neustart.
+    private func oeffneVorbereitet() throws {
+        try startBereit()
+        let video = RundgangZiele.video(RundgangZiele.anfangVideo)
+        _ = try? kanalWaehlen(kennung: RundgangZiele.anfangKanalKennung, name: RundgangZiele.anfangKanalName)
+        if (try? oeffneVideo(video)) != nil {
+            anfangGeladen = true
+            return
+        }
+        vermerkDazu("Vorbereitetes Video fehlte: Neustart mit dem vorbereiteten Anfang.")
+        starte([Self.schalter, Self.vorbereitetSchalter])
+        anfangGeladen = true
+        try warteTabsOderAnmelden()
+        _ = try? kanalWaehlen(kennung: RundgangZiele.anfangKanalKennung, name: RundgangZiele.anfangKanalName)
+        try oeffneVideo(video)
+    }
+
+    /// Geht über die sichtbaren Wege zurück, bis `ziel` da ist (höchstens fünfmal).
     private func zurueckBis(_ ziel: RundgangStelle) throws {
-        for _ in 0..<4 {
-            if warte(1.5, { self.da(ziel) }) { return }
+        for _ in 0..<5 {
+            if warte(1.5, { self.da(ziel) && self.finde(ziel).isHittable }) { return }
             if let stelle = RundgangZiele.zurueck.first(where: { da($0) }) {
                 try tippe(stelle, frist: 1)
             } else if let knopf = zurueckKnopf() {
@@ -529,75 +766,181 @@ final class Rundgang: XCTestCase {
                 break
             }
         }
-        try warteAuf(ziel, frist: 2)
+        try warteAuf(ziel, frist: 3)
     }
 
-    // MARK: Dreh-Seite
+    // MARK: Plan-Seite
 
-    /// Die Dreh-Seite ist bereit: Start (oder nach einem Durchlauf Nochmal) steht da und lässt sich tippen.
-    private func warteStartBereit() throws {
-        let bereit = warte(40) {
-            let start = self.finde(RundgangZiele.drehStart)
-            if start.exists && start.isEnabled { return true }
-            return self.da(RundgangZiele.drehNochmal) && !self.da(RundgangZiele.drehStopp)
+    /// Eine Zeile in die leere Zeile am Ende schreiben; Return macht daraus ein Stück, der Fokus bleibt in der leeren Zeile.
+    private func zeileVonHand(_ text: String) throws {
+        if !app.keyboards.firstMatch.exists {
+            try tippe(RundgangZiele.planNeueZeile, frist: 10)
+            _ = warte(5) { self.app.keyboards.firstMatch.exists }
         }
-        if !bereit {
-            let gesucht = da(RundgangZiele.drehVorbereiten) ? RundgangZiele.drehVorbereiten.absicht + " – nach 40 s noch immer" : ""
-            throw RundgangFehler(gesucht: RundgangZiele.drehStart.beschreibung + " bereit " + gesucht, stattdessen: sichtbar())
-        }
+        app.typeText(text + "\n")
+        Thread.sleep(forTimeInterval: 0.5)
     }
 
-    /// Start, warten bis die Aufnahme läuft, `sekunden` aufnehmen, Stopp (falls der Durchlauf nicht schon von selbst endete).
-    private func aufnehmen(sekunden: TimeInterval) throws {
-        try warteStartBereit()
-        if da(RundgangZiele.drehStart) {
-            try tippe(RundgangZiele.drehStart)
-        } else {
-            try tippe(RundgangZiele.drehNochmal)
+    /// Die Stücke der Plan-Seite: Kennung → Text (die Felder tragen den Text als Wert).
+    private func planStueckeNachKennung() -> [String: String] {
+        var stuecke: [String: String] = [:]
+        for element in abfrage(RundgangZiele.planStueck, in: app.descendants(matching: .any)).allElementsBoundByIndex {
+            let kennung = element.identifier
+            if stuecke[kennung] == nil || stuecke[kennung] == "" { stuecke[kennung] = element.value as? String ?? "" }
         }
-        // Erst der Countdown (nur Stopp), dann die Aufnahme: Weiter steht nur dort.
-        guard warte(15, { self.da(RundgangZiele.drehWeiter) }) else { throw fehlt(RundgangZiele.drehWeiter) }
-        Thread.sleep(forTimeInterval: sekunden)
-        if da(RundgangZiele.drehStopp) { try tippe(RundgangZiele.drehStopp, frist: 2) }
-        let danach = warte(15) {
-            !self.da(RundgangZiele.drehStopp) && (self.da(RundgangZiele.drehStart) || self.da(RundgangZiele.drehNochmal))
-        }
-        if !danach {
+        return stuecke
+    }
+
+    private func planStueckAnzahl() -> Int { planStueckeNachKennung().count }
+
+    /// Die Texte der Stücke in der Reihenfolge ihrer Nummer.
+    private func planStueckTexte() -> [String] {
+        let praefix = RundgangZiele.planStueck.kennung
+        return planStueckeNachKennung()
+            .sorted { (Int($0.key.dropFirst(praefix.count)) ?? 0) < (Int($1.key.dropFirst(praefix.count)) ?? 0) }
+            .map { $0.value }
+    }
+
+    // MARK: Film-Seite
+
+    /// Die Dreh-Seite ist bereit: Der große Knopf zeigt „Aufnahme“.
+    private func warteAufnahmeBereit(frist: TimeInterval = 60) throws {
+        guard warte(frist, { self.da(RundgangZiele.filmAufnahme) }) else {
+            let lage = da(RundgangZiele.filmKameraStartet) ? " – nach \(Int(frist)) s noch „Kamera startet“" : ""
             throw RundgangFehler(
-                gesucht: "nach Stopp: " + RundgangZiele.drehStart.absicht + " oder " + RundgangZiele.drehNochmal.absicht,
-                stattdessen: sichtbar())
+                gesucht: RundgangZiele.filmAufnahme.beschreibung + lage, stattdessen: "Stand „\(filmStand())“; " + sichtbar())
         }
     }
 
-    private func oeffneOptionen() throws {
-        if da(RundgangZiele.optionenAnsicht) { return }
-        try tippe(RundgangZiele.optionen)
-        try warteAuf(RundgangZiele.optionenAnsicht, frist: 5)
-    }
-
-    private func drehBeenden() throws {
-        try oeffneOptionen()
-        try tippe(RundgangZiele.drehBeenden)
-        try warteWeg(RundgangZiele.optionen, frist: 20)
-        try warteAuf(RundgangZiele.tabDreh, frist: 10)
-    }
-
-    /// Tippt einen Platz eines Schalters im Menü und prüft, dass er danach gewählt ist.
-    private func waehle(_ platz: RundgangStelle) throws {
-        try tippe(platz, frist: 5)
-        guard warte(4, { self.finde(platz).isSelected }) else {
-            throw RundgangFehler(gesucht: platz.beschreibung + " gewählt", stattdessen: "nach dem Tipp nicht gewählt; " + sichtbar())
+    /// Die Aufnahme läuft (nach dem Countdown): Stopp und Nochmal stehen da.
+    private func warteAufnahmeLaeuft() throws {
+        guard warte(20, { self.da(RundgangZiele.filmStopp) && self.da(RundgangZiele.filmNochmal) }) else {
+            throw RundgangFehler(
+                gesucht: "laufende Aufnahme (" + RundgangZiele.filmStopp.absicht + " und " + RundgangZiele.filmNochmal.absicht + ")",
+                stattdessen: "Stand „\(filmStand())“; " + sichtbar())
         }
     }
 
-    /// Zieht einen Griff 80 pt nach unten, dann 160 pt nach oben; er muss beiden Richtungen folgen.
-    private func ziehe(_ griff: RundgangStelle) throws {
+    /// Start (gemessen), `sekunden` aufnehmen, Stopp (gemessen).
+    private func aufnahme(sekunden: TimeInterval) throws {
+        try warteAufnahmeBereit()
+        try tippeGemessen(RundgangZiele.filmAufnahme, knopf: "start", grenzeMs: Self.grenzeStart)
+        try warteAufnahmeLaeuft()
+        Thread.sleep(forTimeInterval: sekunden)
+        try stoppen()
+    }
+
+    /// Stopp, falls die Aufnahme nicht schon von selbst endete; danach ist der große Knopf kein Stopp mehr.
+    /// Im Nachlauf beendet Stopp nur den Nachlauf (ohne Zeit-Zeile); das ist kein Fehler.
+    private func stoppen() throws {
+        if da(RundgangZiele.filmStopp) {
+            try tippeGemessen(RundgangZiele.filmStopp, knopf: "stopp", grenzeMs: Self.grenzeStopp, mussZeile: false)
+        }
+        guard warte(20, { !self.da(RundgangZiele.filmStopp) }) else {
+            throw RundgangFehler(gesucht: "dass die Aufnahme nach Stopp endet", stattdessen: "Stand „\(filmStand())“; " + sichtbar())
+        }
+    }
+
+    /// „läuft|gestoppt|bereit · Stück n · Take n“ (unsichtbares Element der Film-Seite).
+    private func filmStand() -> String {
+        wert(RundgangZiele.filmStand)
+    }
+
+    private struct FilmStueckLage {
+        let label: String
+        let frame: CGRect
+        let gewaehlt: Bool
+        var gedreht: Bool { label.hasSuffix(", gedreht") }
+        var offen: Bool { label.hasSuffix(", offen") }
+    }
+
+    /// Die Stücke der Timeline (auch Kapitel) aus einem Bild nur der Timeline, nach Zeile und Lage geordnet.
+    private func filmStuecke() -> [FilmStueckLage] {
+        let timeline = finde(RundgangZiele.filmTimeline)
+        guard timeline.exists, let wurzel = try? timeline.snapshot() else { return [] }
+        var liste: [FilmStueckLage] = []
+        sammleStuecke(wurzel, in: &liste)
+        return liste.sorted { links, rechts in
+            if abs(links.frame.minY - rechts.frame.minY) > 2 { return links.frame.minY < rechts.frame.minY }
+            return links.frame.minX < rechts.frame.minX
+        }
+    }
+
+    private func sammleStuecke(_ knoten: any XCUIElementSnapshot, in liste: inout [FilmStueckLage]) {
+        if knoten.identifier == RundgangZiele.filmStueck.kennung {
+            liste.append(FilmStueckLage(label: knoten.label, frame: knoten.frame, gewaehlt: knoten.isSelected))
+            return
+        }
+        for kind in knoten.children { sammleStuecke(kind, in: &liste) }
+    }
+
+    /// Die Zeilen der Timeline: oben die Kapitel, in der letzten Zeile die Stücke.
+    private func stueckZeilen(_ liste: [FilmStueckLage]) -> [[FilmStueckLage]] {
+        var reihen: [[FilmStueckLage]] = []
+        for stueck in liste {
+            if let erstes = reihen.last?.first, abs(erstes.frame.minY - stueck.frame.minY) <= 2 {
+                reihen[reihen.count - 1].append(stueck)
+            } else {
+                reihen.append([stueck])
+            }
+        }
+        return reihen
+    }
+
+    private func tippeOrt(_ rahmen: CGRect) {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: rahmen.midX, dy: rahmen.midY)).tap()
+        Thread.sleep(forTimeInterval: 0.5)
+    }
+
+    /// Die Spanne über alle Stücke: das Kapitel, wenn es nur eines gibt; sonst das erste Stück, dann das letzte.
+    private func spanneUeberAlles() throws {
+        let reihen = stueckZeilen(filmStuecke())
+        guard let teile = reihen.last, let erstes = teile.first, let letztes = teile.last else {
+            throw fehlt(RundgangZiele.filmStueck)
+        }
+        if reihen.count > 1, let oben = reihen.first, oben.count == 1 {
+            tippeOrt(oben[0].frame)
+        } else {
+            tippeOrt(erstes.frame)
+            if teile.count > 1 { tippeOrt(letztes.frame) }
+        }
+        let danach = stueckZeilen(filmStuecke()).last ?? []
+        let gewaehlt = danach.filter { $0.gewaehlt }.count
+        vermerk = "\(gewaehlt) von \(danach.count) Stücken in der Spanne."
+        if gewaehlt != danach.count {
+            throw RundgangFehler(gesucht: "alle Stücke in der Spanne", stattdessen: vermerk)
+        }
+    }
+
+    /// Wartet, bis die Erkennung alles als gedreht zeigt; sonst bis zu dreimal ein offenes Stück antippen und nachdrehen.
+    private func allesGedreht() throws {
+        for runde in 0...3 {
+            if warte(15, { !self.filmStuecke().contains { $0.offen } }) {
+                vermerk = runde == 0 ? "Alles mit einer Aufnahme gedreht." : "Alles gedreht nach \(runde) Nachdreh(s)."
+                return
+            }
+            guard runde < 3, let offen = stueckZeilen(filmStuecke()).last?.first(where: { $0.offen }) else { break }
+            tippeOrt(offen.frame)
+            try aufnahme(sekunden: 9)
+        }
+        let offen = filmStuecke().filter { $0.offen }.map { $0.label }
+        throw RundgangFehler(gesucht: "alle Stücke gedreht", stattdessen: "offen: " + offen.joined(separator: "; "))
+    }
+
+    /// Schließt die Film-Seite: ✕, bei laufender Aufnahme „Behalten und schließen“.
+    private func filmSchliessen() throws {
+        for _ in 0..<2 where da(RundgangZiele.blattZu) { try tippe(RundgangZiele.blattZu, frist: 2) }
+        try tippe(RundgangZiele.filmSchliessen, frist: 10)
+        if warte(3, { self.da(RundgangZiele.filmSchliessenJa) }) { try tippe(RundgangZiele.filmSchliessenJa) }
+        try warteWeg(RundgangZiele.filmSchliessen, frist: 20)
+    }
+
+    /// Zieht einen Griff in die angegebenen Richtungen; er muss jeder folgen.
+    private func zieheBeideRichtungen(_ griff: RundgangStelle, strecken: [CGFloat]) throws {
         let element = try warteAuf(griff, frist: 5)
-        for strecke in [80.0, -160.0] {
+        for strecke in strecken {
             let vorher = element.frame.midY
-            let start = element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            start.press(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: 0, dy: strecke)))
-            Thread.sleep(forTimeInterval: 0.6)
+            ziehe(element, um: strecke)
             let nachher = element.frame.midY
             let gefolgt = strecke > 0 ? nachher > vorher + 5 : nachher < vorher - 5
             if !gefolgt {
@@ -608,16 +951,238 @@ final class Rundgang: XCTestCase {
         }
     }
 
-    // MARK: Film
+    /// Zieht einen Griff bis zum Anschlag; ein weiterer Zug darf ihn nicht mehr bewegen, und die Griffe bleiben in ihrer Ordnung.
+    private func zieheBisAnschlag(_ griff: RundgangStelle, nachUnten: Bool) throws {
+        let element = try warteAuf(griff, frist: 5)
+        let hoehe = app.windows.firstMatch.frame.height
+        ziehe(element, um: nachUnten ? hoehe : -hoehe)
+        let amAnschlag = element.frame.midY
+        ziehe(element, um: nachUnten ? 120 : -120)
+        let danach = element.frame.midY
+        let richtung = nachUnten ? "unten" : "oben"
+        if abs(danach - amAnschlag) > 3 {
+            throw RundgangFehler(
+                gesucht: griff.beschreibung + " bleibt am Anschlag \(richtung) stehen",
+                stattdessen: "bewegte sich weiter von \(Int(amAnschlag)) auf \(Int(danach)) pt")
+        }
+        let (oben, unten) = try griffLagen()
+        if !(oben < unten) || danach < 0 || danach > hoehe {
+            throw RundgangFehler(
+                gesucht: "Griffe in ihrer Ordnung im Fenster nach dem Zug nach \(richtung)",
+                stattdessen: "Griff unter dem Bild bei \(Int(oben)) pt, über der Timeline bei \(Int(unten)) pt")
+        }
+    }
+
+    /// Ein Zug um `strecke` pt senkrecht; das Ziel bleibt im Fenster.
+    private func ziehe(_ element: XCUIElement, um strecke: CGFloat) {
+        let rahmen = element.frame
+        let hoehe = app.windows.firstMatch.frame.height
+        let zielY = min(max(rahmen.midY + strecke, 40), hoehe - 40)
+        let ursprung = app.coordinate(withNormalizedOffset: .zero)
+        let start = ursprung.withOffset(CGVector(dx: rahmen.midX, dy: rahmen.midY))
+        let ziel = ursprung.withOffset(CGVector(dx: rahmen.midX, dy: zielY))
+        start.press(forDuration: 0.2, thenDragTo: ziel)
+        Thread.sleep(forTimeInterval: 0.6)
+    }
+
+    /// Die Lage (Mitte, pt) der beiden Griffe: unter dem Bild, über der Timeline.
+    private func griffLagen() throws -> (CGFloat, CGFloat) {
+        let oben = try warteAuf(RundgangZiele.griffBildText, frist: 5).frame.midY
+        let unten = try warteAuf(RundgangZiele.griffTextTimeline, frist: 5).frame.midY
+        return (oben, unten)
+    }
+
+    /// Tippt einen Platz eines Schalters und prüft, dass er danach gewählt ist.
+    private func waehle(_ platz: RundgangStelle) throws {
+        try tippe(platz, frist: 5)
+        guard warte(4, { self.gewaehlt(platz) }) else {
+            throw RundgangFehler(gesucht: platz.beschreibung + " gewählt", stattdessen: "nach dem Tipp nicht gewählt; " + sichtbar())
+        }
+    }
+
+    // MARK: Schnitt
+
+    /// Die Werte der Schnitt-Stücke („Take 2 · 0:05 · …“) in ihrer Reihenfolge.
+    private func schnittWerte() -> [String] {
+        var werte: [String] = []
+        for stelle in 0..<20 {
+            let element = finde(RundgangZiele.schnittStueck(stelle))
+            guard element.exists else { break }
+            werte.append(element.value as? String ?? "")
+        }
+        return werte
+    }
+
+    /// Was nach einem Neustart gleich sein muss: je Stück „Take N · m:ss“, dazu die Zeit des Films.
+    private func schnittMerkmale() -> [String] {
+        var merkmale = schnittWerte().map { $0.components(separatedBy: " · ").prefix(2).joined(separator: " · ") }
+        if let gesamt = Self.zeitenIn(wert(RundgangZiele.schnittFilm)).last {
+            merkmale.append("Film \(gesamt) s")
+        }
+        return merkmale
+    }
+
+    private func gesamtSekunden() -> Int? {
+        Self.zeitenIn(wert(RundgangZiele.schnittFilm)).last
+    }
+
+    /// Alle Zeiten „m:ss“ in einem Text, in Sekunden.
+    static func zeitenIn(_ text: String) -> [Int] {
+        guard let muster = try? NSRegularExpression(pattern: "([0-9]+):([0-9]{2})") else { return [] }
+        let ns = text as NSString
+        return muster.matches(in: text, range: NSRange(location: 0, length: ns.length)).compactMap { treffer -> Int? in
+            guard let minuten = Int(ns.substring(with: treffer.range(at: 1))),
+                  let sekunden = Int(ns.substring(with: treffer.range(at: 2))) else { return nil }
+            return minuten * 60 + sekunden
+        }
+    }
+
+    /// Die Nummer aus „Take 2 · …“.
+    static func takeNummer(_ text: String) -> Int? {
+        guard let bereich = text.range(of: "Take ") else { return nil }
+        return Int(text[bereich.upperBound...].prefix { $0.isNumber })
+    }
+
+    /// Im Schnitt-Modus das längste Stück wählen und sein Ende nach links ziehen: Stück oder Film werden kürzer.
+    private func stueckKuerzen() throws {
+        try tippe(RundgangZiele.filmModusSchnitt)
+        try warteAuf(RundgangZiele.schnittStueck(0), frist: 20)
+        let werte = schnittWerte()
+        let dauern = werte.map { Self.zeitenIn($0).first ?? 0 }
+        guard let laengste = dauern.indices.max(by: { dauern[$0] < dauern[$1] }) else { throw fehlt(RundgangZiele.schnittStueck) }
+        let filmVorher = gesamtSekunden()
+        try tippe(RundgangZiele.schnittStueck(laengste))
+        let kante = try warteAuf(RundgangZiele.kanteEnde, frist: 5)
+        let breite = finde(RundgangZiele.schnittStueck(laengste)).frame.width
+        let strecke = max(20, breite * 0.4)
+        let start = kante.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.2, thenDragTo: start.withOffset(CGVector(dx: -strecke, dy: 0)))
+        let kuerzer = warte(5) {
+            let jetzt = Self.zeitenIn(self.wert(RundgangZiele.schnittStueck(laengste))).first ?? Int.max
+            if jetzt < dauern[laengste] { return true }
+            if let vorher = filmVorher, let film = self.gesamtSekunden(), film < vorher { return true }
+            return false
+        }
+        let nachher = wert(RundgangZiele.schnittStueck(laengste))
+        vermerk = "Stück \(laengste + 1): „\(werte[laengste])“ → „\(nachher)“."
+        if !kuerzer {
+            throw RundgangFehler(gesucht: "Stück \(laengste + 1) kürzer nach dem Zug am Ende", stattdessen: vermerk)
+        }
+    }
+
+    /// Beim ersten Stück einen anderen Take wählen: Seine Nummer muss sich ändern.
+    private func anderenTakeWaehlen() throws {
+        try tippe(RundgangZiele.schnittStueck(0))
+        let vorher = Self.takeNummer(wert(RundgangZiele.schnittStueck(0)))
+        try tippe(RundgangZiele.schnittTakes, frist: 5)
+        try warteAuf(RundgangZiele.schnittTake, frist: 10)
+        let praefix = RundgangZiele.schnittTake.kennung
+        var nummern: [Int] = []
+        for element in abfrage(RundgangZiele.schnittTake, in: app.descendants(matching: .any)).allElementsBoundByIndex {
+            if let zahl = Int(element.identifier.dropFirst(praefix.count)), !nummern.contains(zahl) { nummern.append(zahl) }
+        }
+        guard let andere = nummern.first(where: { $0 != vorher }) else {
+            throw RundgangFehler(gesucht: "einen zweiten Take beim ersten Stück", stattdessen: "Takes: \(nummern)")
+        }
+        try tippe(RundgangStelle(absicht: "Take \(andere) (Schnitt)", kennung: praefix + String(andere)))
+        let gewechselt = warte(5) {
+            Self.takeNummer(self.wert(RundgangZiele.schnittStueck(0))) == andere
+        }
+        vermerk = "Take \(vorher.map { String($0) } ?? "?") → \(andere)."
+        if !gewechselt {
+            throw RundgangFehler(
+                gesucht: "Stück 1 mit Take \(andere)",
+                stattdessen: wert(RundgangZiele.schnittStueck(0)))
+        }
+        if da(RundgangZiele.blattZu) { try tippe(RundgangZiele.blattZu, frist: 2) }
+    }
 
     private func filmSichern() throws {
         let start = Date()
+        _ = warte(30) { self.da(RundgangZiele.filmSichern) && self.finde(RundgangZiele.filmSichern).isEnabled }
         try tippe(RundgangZiele.filmSichern)
-        let ende = warte(150) { self.da(RundgangZiele.filmInFotos) || self.da(RundgangZiele.filmNochmal) }
-        if !ende || da(RundgangZiele.filmNochmal) {
+        let ende = warte(150) { self.da(RundgangZiele.filmInFotos) || self.da(RundgangZiele.filmSichernNochmal) }
+        if !ende || da(RundgangZiele.filmSichernNochmal) {
             throw RundgangFehler(gesucht: RundgangZiele.filmInFotos.beschreibung, stattdessen: sichtbar())
         }
         vermerk = "Film nach \(Int(Date().timeIntervalSince(start))) s in Fotos gesichert."
+    }
+
+    // MARK: - Zeiten aus dem Protokoll der App (Nachtrag 2)
+
+    private var protokollPfad: String? {
+        let pfad = ProcessInfo.processInfo.environment["RUNDGANG_PROTOKOLL"] ?? ""
+        return pfad.isEmpty ? nil : pfad
+    }
+
+    private var protokollDa: Bool {
+        guard let pfad = protokollPfad else { return false }
+        return FileManager.default.isReadableFile(atPath: pfad)
+    }
+
+    /// Die Zeilen eines Bereichs („zeit“, „haupt-faden“). Die Datei wird ab 400 KB gekürzt: neue Zeilen nur über die Menge erkennen.
+    private func protokollZeilen(_ bereich: String) -> [String] {
+        guard let pfad = protokollPfad, let text = try? String(contentsOfFile: pfad, encoding: .utf8) else { return [] }
+        let marke = "[" + bereich + "] "
+        return text.split(separator: "\n").map { String($0) }.filter { $0.contains(marke) }
+    }
+
+    /// „… [zeit] Knopf start wirkt nach 123 ms“ → 123.
+    static func wirktNach(_ zeile: String, knopf: String) -> Int? {
+        guard let bereich = zeile.range(of: "Knopf " + knopf + " wirkt nach ") else { return nil }
+        return Int(zeile[bereich.upperBound...].prefix { $0.isNumber })
+    }
+
+    /// „… [haupt-faden] stand 812 ms“ → 812.
+    static func hauptFadenMs(_ zeile: String) -> Int? {
+        guard let bereich = zeile.range(of: "[haupt-faden] stand ") else { return nil }
+        return Int(zeile[bereich.upperBound...].prefix { $0.isNumber })
+    }
+
+    /// Tippt einen Knopf der Film-Seite und liest, wie lange er bis zur Wirkung brauchte. Fehlt die Zeile, war der Tipp ohne
+    /// Wirkung (oder, mit `mussZeile: false`, ein Weg ohne Messung wie Stopp im Nachlauf).
+    private func tippeGemessen(_ stelle: RundgangStelle, knopf: String, grenzeMs: Int, mussZeile: Bool = true) throws {
+        let vorher = Set(protokollZeilen("zeit"))
+        try tippe(stelle, frist: 5)
+        guard protokollDa else {
+            zeiten.append(RundgangZeit(weg: wegNummer, was: "Knopf " + knopf, ms: nil, grenzeMs: grenzeMs))
+            return
+        }
+        var ms: Int?
+        _ = warte(10) {
+            ms = self.protokollZeilen("zeit").filter { !vorher.contains($0) }.compactMap { Self.wirktNach($0, knopf: knopf) }.first
+            return ms != nil
+        }
+        zeiten.append(RundgangZeit(weg: wegNummer, was: "Knopf " + knopf, ms: ms, grenzeMs: grenzeMs))
+        guard let ms else {
+            if mussZeile {
+                throw RundgangFehler(
+                    gesucht: "Protokoll-Zeile „Knopf \(knopf) wirkt nach … ms“ nach dem Tipp auf " + stelle.absicht,
+                    stattdessen: "keine in 10 s (Tipp ohne Wirkung?); Stand „\(filmStand())“")
+            }
+            vermerkDazu("Knopf \(knopf) ohne Zeit-Zeile.")
+            return
+        }
+        if ms > grenzeMs {
+            throw RundgangFehler(gesucht: "Knopf \(knopf) wirkt in höchstens \(grenzeMs) ms", stattdessen: "\(ms) ms")
+        }
+    }
+
+    /// Stand der Haupt-Faden während eines Wegs länger als 0,5 s, wartete jeder Tipp in dieser Zeit so lange.
+    private func pruefeHauptFaden(seit vorher: Set<String>) throws {
+        guard protokollDa else {
+            vermerk = "Protokoll nicht lesbar: ohne Messung."
+            return
+        }
+        let neu = protokollZeilen("haupt-faden").filter { !vorher.contains($0) }
+        let lange = neu.compactMap { Self.hauptFadenMs($0) }.filter { $0 > Self.grenzeTipp }
+        for ms in lange { zeiten.append(RundgangZeit(weg: wegNummer, was: "Haupt-Faden stand", ms: ms, grenzeMs: Self.grenzeTipp)) }
+        vermerk = "\(neu.count) Meldungen über 400 ms, \(lange.count) über \(Self.grenzeTipp) ms."
+        if !lange.isEmpty {
+            throw RundgangFehler(
+                gesucht: "kein Stillstand des Haupt-Fadens über \(Self.grenzeTipp) ms",
+                stattdessen: lange.map { String($0) }.joined(separator: ", ") + " ms")
+        }
     }
 
     // MARK: - Suchen, Warten, Tippen
@@ -629,6 +1194,7 @@ final class Rundgang: XCTestCase {
                 : NSPredicate(format: "identifier == %@", stelle.kennung)
         ]
         if let beschriftung = stelle.beschriftung { teile.append(NSPredicate(format: "label CONTAINS %@", beschriftung)) }
+        if let muster = stelle.muster { teile.append(NSPredicate(format: "label MATCHES %@", muster)) }
         for ohne in stelle.ohne { teile.append(NSPredicate(format: "identifier != %@", ohne)) }
         return basis.matching(NSCompoundPredicate(andPredicateWithSubpredicates: teile))
     }
@@ -643,6 +1209,18 @@ final class Rundgang: XCTestCase {
     }
 
     private func da(_ stelle: RundgangStelle) -> Bool { finde(stelle).exists }
+
+    /// Der vorgelesene Wert einer Stelle, leer, wenn sie fehlt (Eigenschaften eines fehlenden Elements zählen als Testfehler).
+    private func wert(_ stelle: RundgangStelle) -> String {
+        let element = finde(stelle)
+        return element.exists ? element.value as? String ?? "" : ""
+    }
+
+    /// Ist die Stelle da und gewählt?
+    private func gewaehlt(_ stelle: RundgangStelle) -> Bool {
+        let element = finde(stelle)
+        return element.exists && element.isSelected
+    }
 
     private func anzahl(_ stelle: RundgangStelle) -> Int {
         abfrage(stelle, in: app.buttons).count
@@ -694,23 +1272,24 @@ final class Rundgang: XCTestCase {
         Thread.sleep(forTimeInterval: 0.4)
     }
 
-    private func schreibe(_ text: String, in feld: RundgangStelle, frist: TimeInterval = 10) throws {
+    /// Schreibt in ein Feld; Return schließt danach die Tastatur (Nachtrag 3) und schickt das Feld ab, wenn es das kann.
+    private func schreibe(_ text: String, in feld: RundgangStelle, frist: TimeInterval = 10, mitReturn: Bool = true) throws {
         try tippe(feld, frist: frist)
-        if !warte(4, { self.app.keyboards.firstMatch.exists }) {
-            vermerk = "Keine Bildschirm-Tastatur sichtbar; getippt wurde trotzdem."
+        if !warte(5, { self.app.keyboards.firstMatch.exists }) {
+            vermerkDazu("Keine Bildschirm-Tastatur sichtbar; getippt wurde trotzdem.")
         }
-        app.typeText(text)
-        Thread.sleep(forTimeInterval: 0.3)
+        app.typeText(mitReturn ? text + "\n" : text)
+        Thread.sleep(forTimeInterval: 0.4)
     }
 
-    /// Fragen des Systems (Kamera, Mikrofon, Fotos, lokales Netz) mit „Erlauben“ beantworten; `app/ci.sh rundgang` erteilt die
-    /// Rechte vorher, das hier ist der Rückfall.
+    /// Fragen des Systems (Kamera, Mikrofon, Fotos, lokales Netz, Tastatur-Hinweise) beantworten; `app/ci.sh rundgang` erteilt die
+    /// Rechte und schaltet die Hinweise vorher ab, das hier ist der Rückfall.
     private func erlaubeSystemFragen() {
         let frage = springboard.alerts.firstMatch
         guard frage.exists else { return }
         let worte = [
             "Allow", "Erlauben", "OK", "Allow Full Access", "Allow Access to All Photos", "Zugriff auf alle Fotos erlauben",
-            "Allow While Using App", "Beim Verwenden der App erlauben",
+            "Allow While Using App", "Beim Verwenden der App erlauben", "Continue", "Weiter",
         ]
         for wort in worte {
             let knopf = frage.buttons[wort]
@@ -726,6 +1305,10 @@ final class Rundgang: XCTestCase {
 
     private func fehlt(_ stelle: RundgangStelle) -> RundgangFehler {
         RundgangFehler(gesucht: stelle.beschreibung, stattdessen: sichtbar())
+    }
+
+    private func vermerkDazu(_ satz: String) {
+        vermerk = vermerk.isEmpty ? satz : vermerk + " " + satz
     }
 
     /// Was stattdessen auf dem Bildschirm steht: die ersten Kennungen und Texte (für die Fehlermeldung).
@@ -759,7 +1342,8 @@ final class Rundgang: XCTestCase {
 
     private var restzeit: TimeInterval { gesamtFrist - Date().timeIntervalSince(beginn) }
 
-    /// Ein Weg: läuft, bis ein Schritt nicht weitergeht (dann ist der Weg „nicht gut“) oder alle Schritte durch sind.
+    /// Ein Weg: läuft, bis ein Schritt nicht weitergeht (dann ist der Weg „nicht gut“) oder alle Schritte durch sind. Danach
+    /// prüft er, ob der Haupt-Faden während des Wegs länger als 0,5 s stand.
     private func weg(_ nummer: String, _ titel: String, mindestens: TimeInterval, _ ablauf: () throws -> Void) {
         wegNummer = nummer
         guard restzeit >= mindestens else {
@@ -768,20 +1352,19 @@ final class Rundgang: XCTestCase {
             return
         }
         let vorher = zeilen.count
+        let hauptVorher = Set(protokollZeilen("haupt-faden"))
+        var abbruch: String?
         do {
             try ablauf()
-        } catch let abbruch as RundgangAbbruch {
-            wege.append(RundgangWeg(nummer: nummer, titel: titel, gut: false, ergebnis: "bricht ab bei „\(abbruch.schritt)“"))
-            schreibeBericht()
-            return
+        } catch let fehler as RundgangAbbruch {
+            abbruch = "bricht ab bei „\(fehler.schritt)“"
         } catch {
-            wege.append(RundgangWeg(nummer: nummer, titel: titel, gut: false, ergebnis: "bricht ab: \(error)"))
-            schreibeBericht()
-            return
+            abbruch = "bricht ab: \(error)"
         }
-        let rote = zeilen[vorher...].filter { !$0.gut }.map(\.schritt)
-        let ergebnis = rote.isEmpty ? "durch" : "durch, aber nicht gut: " + rote.joined(separator: ", ")
-        wege.append(RundgangWeg(nummer: nummer, titel: titel, gut: rote.isEmpty, ergebnis: ergebnis))
+        try? schritt("Kein Tipp wartet länger als 0,5 s", weich: true) { try pruefeHauptFaden(seit: hauptVorher) }
+        let rote = zeilen[vorher...].filter { !$0.gut }.map { $0.schritt }
+        let ergebnis = abbruch ?? (rote.isEmpty ? "durch" : "durch, aber nicht gut: " + rote.joined(separator: ", "))
+        wege.append(RundgangWeg(nummer: nummer, titel: titel, gut: abbruch == nil && rote.isEmpty, ergebnis: ergebnis))
         schreibeBericht()
     }
 
@@ -842,12 +1425,18 @@ final class Rundgang: XCTestCase {
 
     /// Schreibt `rundgang.md` neu (nach jedem Schritt, damit auch ein harter Abbruch einen Bericht hinterlässt).
     private func schreibeBericht() {
-        var text = "# Rundgang (Auftrag RG)\n\n"
+        var text = "# Rundgang (Aufträge RG, RG2)\n\n"
         text += "Lauf seit \(Int(Date().timeIntervalSince(beginn))) s, Frist \(Int(gesamtFrist)) s. "
+        text += "Protokoll der App: " + (protokollDa ? "lesbar" : "nicht lesbar (Zeiten ohne Messung)") + ". "
         text += "Fotos und `_baum.txt` (bei Fehlern) liegen daneben.\n\n"
         text += "## Wege\n\n| Weg | Was | gut? | Ergebnis |\n|---|---|---|---|\n"
         for w in wege {
             text += "| \(w.nummer) | \(zelle(w.titel)) | \(w.gut ? "gut" : "**nicht**") | \(zelle(w.ergebnis)) |\n"
+        }
+        text += "\n## Zeiten (gemessen in der App)\n\n| Weg | Was | ms | Grenze | gut? |\n|---|---|---|---|---|\n"
+        for z in zeiten {
+            let gut = z.ms.map { $0 <= z.grenzeMs ? "gut" : "**nicht**" } ?? "ohne Messung"
+            text += "| \(z.weg) | \(z.was) | \(z.ms.map { String($0) } ?? "–") | \(z.grenzeMs) | \(gut) |\n"
         }
         text += "\n## Schritte\n\n| Nr | Weg | Schritt | Dauer | gut? | was fehlte / Vermerk | Foto |\n|---|---|---|---|---|---|---|\n"
         for z in zeilen {
@@ -887,4 +1476,12 @@ struct RundgangWeg {
     let titel: String
     let gut: Bool
     let ergebnis: String
+}
+
+/// Eine Zeit aus dem Protokoll der App (nil: nicht gemessen).
+struct RundgangZeit {
+    let weg: String
+    let was: String
+    let ms: Int?
+    let grenzeMs: Int
 }

@@ -287,7 +287,9 @@ struct KameraBlatt: View {
         }
         .padding(Abstand.rand)
         .frame(maxWidth: Mass.aufnahmeInfoBreite, maxHeight: Mass.kameraBlattHoehe)
-        .glassEffect(.regular, in: Rundung.rund(Radius.karte))
+        // Nachtrag FP2: eine dichte Fläche wie das Takes-Blatt (durchsichtig schienen Text und Timeline durch).
+        .background(Farbe.karte.wert, in: Rundung.rund(Radius.karte))
+        .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_blatt"))
     }

@@ -124,7 +124,7 @@ public struct FilmZonen: Hashable, Sendable, Codable {
 }
 
 /// Was sich die Film-Seite über Schließen und Neustart merkt (Nachtrag 3 zu FP): Schriftgröße, Kamera, Höhen der Bereiche,
-/// Bildhilfen. Gespeichert als JSON; was fehlt oder nicht passt, nimmt den Standard.
+/// Bildhilfen, seit FP2 der Maßstab der Timeline. Gespeichert als JSON; was fehlt oder nicht passt, nimmt den Standard.
 public struct FilmMerker: Hashable, Sendable, Codable {
     public var schriftStufe: Int
     public var kameraSeite: KameraSeite
@@ -133,14 +133,25 @@ public struct FilmMerker: Hashable, Sendable, Codable {
 
     public static let speicherSchluessel = "film_seite_merker"
 
-    public init(schriftStufe: Int = 1, kameraSeite: KameraSeite = .vorn, zonen: FilmZonen? = nil, bildHilfen: [AufnahmeBildHilfe] = []) {
+    /// Auftrag FP2: der Maßstab der Timeline (Punkte je Sekunde, `SchnittMassstab`); gilt auf Dreh und Schnitt gleich.
+    public var punkteJeSekunde: Double
+
+    public init(schriftStufe: Int = 1, kameraSeite: KameraSeite = .vorn, zonen: FilmZonen? = nil, bildHilfen: [AufnahmeBildHilfe] = [],
+                punkteJeSekunde: Double = SchnittMassstab.anfang) {
         self.schriftStufe = min(max(schriftStufe, 0), 2)
         self.kameraSeite = kameraSeite
         self.zonen = zonen
         self.bildHilfen = bildHilfen
+        self.punkteJeSekunde = SchnittMassstab(punkteJeSekunde: punkteJeSekunde).punkteJeSekunde
     }
 
-    private enum Schluessel: String, CodingKey { case schriftStufe, kameraSeite, zonen, bildHilfen }
+    /// Der gemerkte Maßstab (in den Grenzen von `SchnittMassstab`).
+    public var massstab: SchnittMassstab {
+        get { SchnittMassstab(punkteJeSekunde: punkteJeSekunde) }
+        set { punkteJeSekunde = newValue.punkteJeSekunde }
+    }
+
+    private enum Schluessel: String, CodingKey { case schriftStufe, kameraSeite, zonen, bildHilfen, punkteJeSekunde }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Schluessel.self)
@@ -148,8 +159,10 @@ public struct FilmMerker: Hashable, Sendable, Codable {
         let seite = (try? c.decodeIfPresent(KameraSeite.self, forKey: .kameraSeite)) ?? nil
         let zonen = (try? c.decodeIfPresent(FilmZonen.self, forKey: .zonen)) ?? nil
         let roh = (try? c.decodeIfPresent([String].self, forKey: .bildHilfen)) ?? nil
+        let punkte = (try? c.decodeIfPresent(Double.self, forKey: .punkteJeSekunde)) ?? nil
         self.init(schriftStufe: stufe ?? 1, kameraSeite: seite ?? .vorn, zonen: zonen,
-                  bildHilfen: (roh ?? []).compactMap { AufnahmeBildHilfe(rawValue: $0) })
+                  bildHilfen: (roh ?? []).compactMap { AufnahmeBildHilfe(rawValue: $0) },
+                  punkteJeSekunde: punkte.flatMap { $0.isFinite ? $0 : nil } ?? SchnittMassstab.anfang)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -158,6 +171,7 @@ public struct FilmMerker: Hashable, Sendable, Codable {
         try c.encode(kameraSeite, forKey: .kameraSeite)
         try c.encodeIfPresent(zonen, forKey: .zonen)
         try c.encode(bildHilfen.map { $0.rawValue }, forKey: .bildHilfen)
+        try c.encode(punkteJeSekunde, forKey: .punkteJeSekunde)
     }
 
     /// Aus den gespeicherten Daten; nil oder kaputt = Standard.

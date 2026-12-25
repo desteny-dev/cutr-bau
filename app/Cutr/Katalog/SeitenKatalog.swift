@@ -40,7 +40,6 @@ enum SeitenKatalog {
         alle.append(contentsOf: dreh)
         alle.append(contentsOf: KatalogDreh.eintraege)
         alle.append(contentsOf: KatalogVideoSeite.eintraege)
-        alle.append(contentsOf: KatalogAufnahme.eintraege)
         alle.append(contentsOf: baukasten)
         alle.append(contentsOf: baukastenTeile)
         alle.append(contentsOf: KatalogD10.eintraege)

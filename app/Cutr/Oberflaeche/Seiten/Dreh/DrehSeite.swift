@@ -19,7 +19,7 @@ struct DrehAnfang: Equatable, Sendable {
 ///   Videos; kein ＋ mehr, dafür gibt es „Neues Video“): so viele Videos, wie Platz haben (Regel im Kern:
 ///   `DrehFlaeche.tagesZeilen`); was nicht passt, steht als „+ 2 weitere“ in der letzten Zeile und öffnet ein Blatt mit allen
 ///   Videos des Tags. Ein leerer Tag (heute oder später) ist selbst der Eingang „Video für diesen Tag“;
-/// · unten fest (D12): Probe (Symbol) · „Neues Video“ · Geräte (Symbol).
+/// · unten fest (D12): „Neues Video“ · Geräte (Symbol); die Hör-Probe ist seit Auftrag FP2 nicht mehr in der App.
 /// Der Rhythmus steht seit D10 nur noch auf dem Dashboard; seitliches Wischen über den Kalender gibt es nicht mehr (die Pfeile
 /// blättern). Passt die Fläche nicht (Monat auf dem kleinen iPhone, größte Schrift), rollt dieselbe Fläche, statt etwas
 /// abzuschneiden. Die Seite rechnet nichts: Zahlen, Zeichen, Zeilen und alle Texte kommen aus dem Kern (`DrehUebersicht`,
@@ -311,13 +311,10 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
 
     // MARK: - Unten fest
 
-    /// D12 (Rückmeldung 20.12.): links die Probe, in der Mitte „Neues Video“ (Hauptknopf, nimmt den Platz), rechts die Geräte –
-    /// Probe und Geräte als runde Symbol-Knöpfe so hoch wie der Knopf.
+    /// D12 (Rückmeldung 20.12.): „Neues Video“ (Hauptknopf, nimmt den Platz), rechts die Geräte als runder Symbol-Knopf so hoch
+    /// wie der Knopf. Die Probe links ist mit Auftrag FP2 weg (die Hör-Probe ist ein Prüfwerkzeug, kein Teil der App).
     private var knoepfe: some View {
         HStack(spacing: Abstand.mittel) {
-            SymbolKnopf(symbol: "waveform.and.mic", vorlesen: "Probe", kennung: Bedienkennung.drehTab("probe")) {
-                oeffne(.probe)
-            }
             Knopf("Neues Video", symbol: "plus", kompakt: true) {
                 neuerTermin = nil
                 neuesOffen = true

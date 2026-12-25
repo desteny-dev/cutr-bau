@@ -16,12 +16,8 @@ struct CutrApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if ProbeEinstieg.zeigen() {
-                ProbeWurzel()
-            } else {
-                Geruest()
-                    .environment(zustand)
-            }
+            Geruest()
+                .environment(zustand)
         }
     }
 

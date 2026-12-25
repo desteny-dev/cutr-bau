@@ -87,8 +87,10 @@ jobs:
   rundgang:
     name: Rundgang
     if: inputs.rundgang
-    runs-on: macos-26-intel
-    timeout-minutes: 60
+    runs-on: macos-26
+    timeout-minutes: 75
+    env:
+      RUNDGANG_GRENZE_MIN: 30
     steps:
       - uses: actions/checkout@v4
       - name: Xcode-Projekt erzeugen
