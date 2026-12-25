@@ -126,9 +126,10 @@ jobs:
     needs: rundgang
     if: ${{ always() && inputs.rundgang && needs.rundgang.result != 'success' && needs.rundgang.outputs.gestartet != 'ja' }}
     runs-on: macos-26-intel
-    timeout-minutes: 110
+    timeout-minutes: 150
     env:
-      RUNDGANG_GRENZE_MIN: 60
+      RUNDGANG_GRENZE_MIN: 100
+      RUNDGANG_FAKTOR: 8
     steps:
       - uses: actions/checkout@v4
       - name: Xcode-Projekt erzeugen

@@ -396,6 +396,7 @@ case "${1:-}" in
     # Auftrag AF: Darf die App Fotos trotzdem nicht lesen, misst der Test den gesicherten Film in diesem Ordner selbst nach.
     export TEST_RUNNER_RUNDGANG_FOTOS="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Media/DCIM"
     export TEST_RUNNER_RUNDGANG_FRIST="$FRIST"
+    export TEST_RUNNER_RUNDGANG_FAKTOR="${RUNDGANG_FAKTOR:-1}"
     echo "Rundgang: Frist $FRIST s, Grenze des Schritts $((GRENZE / 60)) min"
     # Auftrag AS: Marke für „neuer als der Start“: Absturzberichte dieses Laufs werden danach eingesammelt.
     ABSTURZ_MARKE="$LAUF/logs/rundgang_start.marke"

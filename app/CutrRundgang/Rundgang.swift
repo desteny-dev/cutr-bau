@@ -29,10 +29,10 @@ import XCTest
 @MainActor
 final class Rundgang: XCTestCase {
 
-    /// Höchstens so lange (s) läuft der ganze Rundgang: `RUNDGANG_FRIST` aus `app/ci.sh rundgang` (Rest von `RUNDGANG_GRENZE_MIN`), sonst 1800; nie über 1 Stunde.
+    /// Höchstens so lange (s) läuft der ganze Rundgang: `RUNDGANG_FRIST` aus `app/ci.sh rundgang` (Rest von `RUNDGANG_GRENZE_MIN`), sonst 1800; nie über 2 Stunden.
     private var gesamtFrist: TimeInterval {
         let wert = TimeInterval(ProcessInfo.processInfo.environment["RUNDGANG_FRIST"] ?? "") ?? 1800
-        return min(max(wert, 120), 3600)
+        return min(max(wert, 120), 7200)
     }
 
     private lazy var app = XCUIApplication()
@@ -43,11 +43,14 @@ final class Rundgang: XCTestCase {
     private static let vorbereitetSchalter = "-rundgang-vorbereitet"
 
     /// Grenzen in ms (Auftrag RG2).
-    private static let grenzeStart = 2000
-    private static let grenzeStopp = 3000
-    private static let grenzeTipp = 500
+    /// Der Ersatz-Mac (Intel, ohne Grafik-Hilfe) ist rund fünfmal langsamer. Dort gelten die Zeiten mal `RUNDGANG_FAKTOR`,
+    /// sonst bricht jeder Weg an einer Zeit ab, bevor er etwas über die App sagt (Lauf 51821694558).
+    private static let faktor = max(1, Int(ProcessInfo.processInfo.environment["RUNDGANG_FAKTOR"] ?? "") ?? 1)
+    private static let grenzeStart = 2000 * faktor
+    private static let grenzeStopp = 3000 * faktor
+    private static let grenzeTipp = 500 * faktor
     /// Auftrag AS: eigene Arbeit der App (Kern `Stillstand.arbeitGrenzeMs`; der Test kennt den Kern nicht).
-    private static let grenzeArbeit = 100
+    private static let grenzeArbeit = 100 * faktor
 
     private var beginn = Date()
     private var wegNummer = "0"
