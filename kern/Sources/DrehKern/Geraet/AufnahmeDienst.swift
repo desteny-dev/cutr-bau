@@ -33,6 +33,9 @@ public actor AufnahmeDienst {
     /// Die zuletzt eingetragene eigene Aufnahme (bleibt nach dem Transkript): Ihr Eintrag mit Dreh-Zeit behält die Kennung.
     private var letzterClip: Clip?
     private var fehlerZahl = 0
+    /// Auftrag DN: hört, wenn ein Clip in der Ablage steht (`clipMelderSetzen`).
+    public typealias ClipMelder = @Sendable (Clip) -> Void
+    private var clipMelder: ClipMelder?
     /// Auftrag E07: Im Dreh mit Kameras heißt dieses Gerät wie in der Leitung (`leitung.eigeneId`); so stehen seine Clips und
     /// Ereignisse unter derselben Kennung, auch wenn die App für die Kopplung eine andere Kennung führt als `geraetId`.
     private var drehGeraet: Kennung?
@@ -85,6 +88,12 @@ public actor AufnahmeDienst {
     /// Ab jetzt gehören Aufnahmen und Wörter zu diesem Dreh.
     public func drehWaehlen(_ dreh: Kennung) {
         drehId = dreh
+    }
+
+    /// Auftrag DN: Gemeldet wird jeder Eintrag eines Clips, sobald er geschrieben ist: nach dem Stopp, wenn die Kamera ihre Datei fertig
+    /// hat, und wenn seine Dreh-Zeit dazukommt. Wer Bilder der Aufnahme zeigt, liest dann, statt immer wieder nachzusehen.
+    public func clipMelderSetzen(_ melder: ClipMelder?) {
+        clipMelder = melder
     }
 
     // MARK: Dreh-Steuerung
@@ -182,6 +191,16 @@ public actor AufnahmeDienst {
 
     // MARK: Innen
 
+    /// Der einzige Weg eines Clips in die Ablage: schreiben, dann melden.
+    private func eintragen(_ clip: Clip) {
+        do {
+            try ablage.clipEintragen(clip)
+            clipMelder?(clip)
+        } catch {
+            fehlerZahl += 1
+        }
+    }
+
     /// Ein Clip aus der Kopplungs-Steuerung. Der eigene ist beim Stopp schon eingetragen (ohne Dreh-Zeit): Der neue Eintrag
     /// behält dessen Kennung (das Transkript zeigt auf sie) und ersetzt ihn beim Lesen (gleicher Dateiname, der letzte gilt).
     private func clipFesthalten(_ clip: Clip) {
@@ -190,9 +209,7 @@ public actor AufnahmeDienst {
             eintrag.id = letzter.id
             if eintrag.aufnahmeId == nil { eintrag.aufnahmeId = letzter.aufnahmeId }
         }
-        do { try ablage.clipEintragen(eintrag) } catch {
-            fehlerZahl += 1
-        }
+        eintragen(eintrag)
     }
 
     private func clipZeitFesthalten(_ aufnahme: KameraClip, startDrehMs: Int) {
@@ -200,17 +217,13 @@ public actor AufnahmeDienst {
         eintrag.startDrehMs = startDrehMs
         eintrag.uhrGenauigkeitMs = 0
         letzterClip = eintrag
-        do { try ablage.clipEintragen(eintrag) } catch {
-            fehlerZahl += 1
-        }
+        eintragen(eintrag)
     }
 
     /// Auftrag AF: Nach App-Ende mitten in der Aufnahme liegt die Datei da, aber ohne Eintrag: Er wird hier nachgetragen.
     private func unfertigeNachtragen(_ dreh: Dreh, ereignisse: [Ereignis]) {
         for clip in ablage.unfertige(DrehMitEreignissen(dreh: dreh, ereignisse: ereignisse)) {
-            do { try ablage.clipEintragen(clip) } catch {
-                fehlerZahl += 1
-            }
+            eintragen(clip)
         }
     }
 
@@ -254,11 +267,7 @@ public actor AufnahmeDienst {
         if let drehId {
             let eintrag = Clip(id: id, drehId: drehId, geraetId: eigeneKennung, aufnahme: aufnahme, aufnahmeId: start)
             letzterClip = eintrag
-            do {
-                try ablage.clipEintragen(eintrag)
-            } catch {
-                fehlerZahl += 1
-            }
+            eintragen(eintrag)
         }
         return aufnahme
     }

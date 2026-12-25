@@ -85,14 +85,13 @@ struct FilmSeitenAnsicht: View {
     var takesOffenVorgabe = false
     /// Das Kamera-Blatt ist offen, mit dieser Zeile.
     var kameraBlattVorgabe: KameraFeld? = nil
-    var schliessenFrageVorgabe = false
     var zugVorgabe: StueckZug? = nil
     var bildschirmVorgabe: DrehBildschirm? = nil
 
     @Environment(\.dynamicTypeSize) private var schriftStufe
+    @Environment(\.ohneBewegung) private var ohneBewegung
     @State private var takesSichtbar = false
     @State private var kameraBlattOffen = false
-    @State private var schliessenFrage = false
     @State private var tastatur = 0.0
     @State private var uebergaenge = 0
     /// Ein Griff wird gezogen: welcher, und die Aufteilung beim Anfassen.
@@ -122,7 +121,6 @@ struct FilmSeitenAnsicht: View {
     private var blattOffen: Bool {
         kameraBlatt != nil && stand.modus == .dreh && (kameraBlattVorgabe != nil || kameraBlattOffen)
     }
-    private var frageSichtbar: Bool { schliessenFrageVorgabe || (schliessenFrage && laeuft) }
 
     var body: some View {
         GeometryReader { geo in
@@ -145,7 +143,6 @@ struct FilmSeitenAnsicht: View {
             kameraBlatt?.stand.aufnahmeSetzen(jetzt)
             guard vorher != jetzt else { return }
             takesSichtbar = false
-            schliessenFrage = false
             BildZaehler.beginnt(jetzt ? "Übergang Aufnahme" : "Übergang Stopp")
             uebergaenge += 1
         }
@@ -230,7 +227,7 @@ struct FilmSeitenAnsicht: View {
     @ViewBuilder
     private func kopf(_ a: DrehAufteilung) -> some View {
         if !laeuft, !blattOffen {
-            DrehKopf(modus: stand.modus, schalterFrei: stand.schalterFrei, plaetze: a.imBild, schliessen: schliessenTippen,
+            DrehKopf(modus: stand.modus, schalterFrei: stand.schalterFrei, plaetze: a.imBild, schliessen: aktionen.schliessen,
                      aktionen: aktionen)
                 .transition(.opacity)
             if stand.modus == .schnitt, let sicherer, let platz = a.imBild.hilfen.first {
@@ -246,11 +243,11 @@ struct FilmSeitenAnsicht: View {
             daten: DrehBildDaten(
                 modus: stand.modus, bild: stand.bild, titelkarte: stand.titelkarte, ton: stand.reihe.tonAmZeiger, mitte: stand.mitte,
                 laeuft: laeuft, problem: stand.problem, warnungen: stand.warnungen, kameraWahl: stand.kameraWahl, hilfen: bildHilfen,
-                platz: a.bild, buehne: a.buehne, plaetze: a.imBild, blattOffen: blattOffen, hatFilm: film != nil,
+                platz: a.bild, inhalt: a.bildInhalt, plaetze: a.imBild, blattOffen: blattOffen, hatFilm: film != nil,
                 hatWerte: kameraBlatt != nil, seite: kameraBlatt?.seite, kannWenden: aktionen.wenden != nil),
             kamera: kamera, film: film, hilfenQuelle: bildHilfenQuelle, kameraBlatt: kameraBlatt,
             blattOffen: Binding(get: { blattOffen }, set: { kameraBlattOffen = $0 }),
-            laufMs: laufMs, schliessen: schliessenTippen, aktionen: aktionen)
+            laufMs: laufMs, aktionen: aktionen)
             .equatable()
             .accessibilityHidden(tastatur > 0)
             .overlay(alignment: .topLeading) {
@@ -259,7 +256,7 @@ struct FilmSeitenAnsicht: View {
                     Color.clear
                         .contentShape(Rectangle())
                         .onTapGesture { Self.tastaturWeg() }
-                        .platz(a.buehne)
+                        .platz(a.bild)
                         .accessibilityLabel("Schreiben beenden")
                         .accessibilityAddTraits(.isButton)
                         .accessibilityIdentifier(Bedienkennung.film("schreiben_fertig"))
@@ -279,12 +276,20 @@ struct FilmSeitenAnsicht: View {
             .accessibilityHidden(true)
     }
 
+    /// Im Katalog läuft keine Uhr: Der Zeiger steht dort, wo er nach der gezeigten Aufnahme-Zeit in der App wäre.
+    private var gezeigteReihe: FilmReihe {
+        guard ohneBewegung, laeuft else { return stand.reihe }
+        var reihe = stand.reihe
+        reihe.zeigerMs = reihe.zeiger(nachMs: laufMs())
+        return reihe
+    }
+
     @ViewBuilder
     private func timelineFeld(_ a: DrehAufteilung) -> some View {
         if let platz = a.timeline {
             DrehTimelineFeld(
                 daten: DrehTimelineDaten(
-                    reihe: stand.reihe, massstab: massstab, bildFilm: bildFilm, hatBilder: bilder != nil, mitPlan: mitPlan,
+                    reihe: gezeigteReihe, massstab: massstab, bildFilm: bildFilm, hatBilder: bilder != nil, mitPlan: mitPlan,
                     laeuft: laeuft, zug: zugVorgabe),
                 bilder: bilder, aktionen: aktionen)
                 .equatable()
@@ -307,13 +312,12 @@ struct FilmSeitenAnsicht: View {
     }
 
     private func textFeld(_ a: DrehAufteilung) -> some View {
-        // Darüber passt noch der Satz davor, wenn drei große Zeilen Platz haben.
-        let hoch = a.text.hoehe >= 5 * DrehAufteilung.textAufnahme * a.textFaktor
-        return DrehTextFeld(
+        DrehTextFeld(
             daten: DrehTextDaten(
                 text: stand.text, stichworte: stichworte, mitPlan: mitPlan, laeuft: laeuft, takesOffen: takesOffen,
                 takes: takesOffen ? takes : [], takeBilder: takesOffen ? takeBilder : [:], hatBilder: bilder != nil,
-                faktor: a.textFaktor, eigener: textFaktor, infoFaktor: a.infoFaktor, takeZeile: a.takeZeile, hoch: hoch),
+                faktor: a.textFaktor, eigener: textFaktor, infoFaktor: a.infoFaktor, takeZeile: a.takeZeile, breite: a.text.breite,
+                hoehe: a.text.hoehe),
             bilder: bilder, aktionen: aktionen)
             .equatable()
     }
@@ -378,17 +382,17 @@ struct FilmSeitenAnsicht: View {
     /// Auftrag SN: die Schnitt-Fläche mit ihren eigenen Werkzeugen. Ihr Bild steht genau dort, wo im Dreh das Bild steht.
     private func schnittFlaeche(_ schnitt: AnyView, _ a: DrehAufteilung, schirm: DrehBildschirm) -> some View {
         let unten = schirm.hoehe - max(schirm.untenFrei, Double(Abstand.mittel))
-        let platz = BildRechteck(x: a.buehne.x, y: a.buehne.y, breite: a.buehne.breite, hoehe: max(0, unten - a.buehne.y))
+        let platz = BildRechteck(x: a.bild.x, y: a.bild.y, breite: a.bild.breite, hoehe: max(0, unten - a.bild.y))
         return schnitt
             .environment(\.schnittPlatz, SchnittPlatz(
-                bild: CGFloat(a.buehne.hoehe), luecke: CGFloat(a.karte.y - a.buehne.unten), griff: mitPlan))
+                bild: CGFloat(a.bild.hoehe), luecke: CGFloat(a.karte.y - a.bild.unten), griff: mitPlan))
             .platz(platz, ausrichtung: .top)
             .transition(.opacity)
     }
 
     // MARK: Darüber
 
-    /// Das Kamera-Blatt (unter dem Bild, das Bild bleibt frei und scharf), die Karte von „Film sichern“ und die Frage vor dem Schließen.
+    /// Das Kamera-Blatt (unter dem Bild, das Bild bleibt frei und scharf) und die Karte von „Film sichern“.
     @ViewBuilder
     private func ueberlagerung(_ a: DrehAufteilung, schirm: DrehBildschirm) -> some View {
         let oben = a.imBild.zurueck.unten + Double(Abstand.klein)
@@ -404,67 +408,12 @@ struct FilmSeitenAnsicht: View {
                 .platz(a.kameraBlatt(schirmHoehe: schirm.hoehe), ausrichtung: .top)
                 .transition(Bewegung.vonUnten)
         }
-        if stand.modus == .schnitt, let sicherer, sicherer.stand != .bereit, !frageSichtbar {
+        if stand.modus == .schnitt, let sicherer, sicherer.stand != .bereit {
             // Auftrag SI: Fertig und Fehler von „Film sichern“ ganz zu sehen, unter dem Knopf oben rechts.
             FilmSichernKarte(sicherer: sicherer)
                 .platz(frei, ausrichtung: .top)
                 .transition(.opacity)
         }
-        if frageSichtbar {
-            schliessenKarte
-                .platz(frei, ausrichtung: .top)
-                .transition(.opacity)
-        }
-    }
-
-    /// Schließen während der Aufnahme fragt nach (ein versehentlicher Tipp beendet sie sonst).
-    private func schliessenTippen() {
-        if laeuft {
-            Bewegung.mit(.ueberlagerung) { schliessenFrage = true }
-        } else {
-            aktionen.schliessen()
-        }
-    }
-
-    private var schliessenKarte: some View {
-        VStack(alignment: .leading, spacing: Abstand.normal) {
-            VStack(alignment: .leading, spacing: Abstand.klein) {
-                Text("Die Aufnahme läuft.")
-                    .font(Schrift.zeilenTitel.font)
-                    .foregroundStyle(Farbe.text.wert)
-                Text("Sie wird gespeichert, dann schließt der Dreh.")
-                    .font(Schrift.beschriftung.font)
-                    .foregroundStyle(Farbe.nebentext.wert)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: Abstand.mittel) {
-                Taste(haptik: .leicht, aktion: { Bewegung.mit(.ueberlagerung) { schliessenFrage = false } }) {
-                    Text("Weiter drehen")
-                        .font(Schrift.chip.font)
-                        .foregroundStyle(Farbe.text.wert)
-                        .frame(maxWidth: .infinity, minHeight: Mass.tippMin)
-                        .background(Farbe.fuellung.wert, in: Capsule())
-                }
-                .accessibilityIdentifier(Bedienkennung.film("schliessen_nein"))
-                Taste(haptik: .mittel, aktion: {
-                    schliessenFrage = false
-                    aktionen.schliessen()
-                }) {
-                    Text("Behalten und schließen")
-                        .font(Schrift.chip.font)
-                        .foregroundStyle(Farbe.aufAkzent.wert)
-                        .frame(maxWidth: .infinity, minHeight: Mass.tippMin)
-                        .background(Farbe.akzent.wert, in: Capsule())
-                }
-                .accessibilityIdentifier(Bedienkennung.film("schliessen_ja"))
-            }
-            .minimumScaleFactor(0.7)
-        }
-        .padding(Abstand.rand)
-        .background(Farbe.karte.wert, in: Rundung.rund(Radius.karte))
-        .overlay(Rundung.rund(Radius.karte).strokeBorder(Farbe.kartenKante.wert, lineWidth: Mass.haarlinie))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(Bedienkennung.film("schliessen_frage"))
     }
 
     // MARK: Für den Rundgang-Test

@@ -327,6 +327,96 @@ struct TLTimelineTests {
         #expect(g.fertig(uhr: 12_000))
     }
 
+    /// Auftrag DN, Nachtrag 2: Im Rundgang stand der Zeiger nach acht Sekunden Aufnahme bei 0:02.
+    @Test("Ohne erkannte Wörter läuft der Zeiger mit der Zeit; kommen welche, richtet er sich weich nach ihnen und geht nie zurück")
+    func zeigerOhneUndMitStimme() throws {
+        var e = DrehSollBeispiel.bereit()
+        // Eine Spanne über mehrere Sätze: die ganze Szene „Der Stand“.
+        let raster = try #require(e.sitzung.spanne?.raster)
+        let szene = try #require(raster.einheit(bereich: DrehSollBeispiel.b, satz: nil)?.szeneId)
+        e.sitzung.antippen(szene)
+        let spanne = try #require(e.sitzung.spanne)
+        let saetze = spanne.einheiten
+        #expect(saetze.count == 3)
+        e.phase = .aufnahme
+        e.live = FilmLive(bereichId: saetze[0].bereichId, satz: nil, gelaufenMs: 0)
+        let still = FilmSeite.bauen(e).reihe
+        #expect(still.zeigerMs == spanne.vonMs)
+        #expect(still.laeuftBisMs == spanne.bisMs)
+        #expect(still.zeiger(nachMs: 8_000) == spanne.vonMs + 8_000)
+        // Im Nachlauf nimmt die Kamera noch auf: Er läuft weiter.
+        e.phase = .nachlauf
+        #expect(FilmSeite.bauen(e).reihe.laeuftBisMs == spanne.bisMs)
+        e.phase = .aufnahme
+
+        // Der Reihe nach: ohne Wörter, dann hört die App den ersten, den zweiten und den dritten Satz, dann wieder nichts.
+        for stufig in [false, true] {
+            var g = ZeigerGleiten(ms: spanne.vonMs)
+            var uhr = 0.0
+            var zuletzt = Double(spanne.vonMs)
+            let lage: [(satz: Int?, dauer: Double)] = [(nil, 6_000), (0, 1_000), (1, 3_000), (2, 20_000), (nil, 2_000)]
+            for (satz, dauer) in lage {
+                let bereich = satz.map { saetze[$0].bereichId } ?? saetze[0].bereichId
+                e.live = FilmLive(bereichId: bereich, satz: satz.flatMap { saetze[$0].satz }, gelaufenMs: 0)
+                let reihe = FilmSeite.bauen(e).reihe
+                g.zu(reihe.zeigerMs, uhr: uhr, gleitet: !stufig, laeuftBis: reihe.laeuftBisMs, anlauf: reihe.anlauf, stufig: stufig)
+                #expect(g.stelle(uhr: uhr) >= zuletzt)
+                let ende = uhr + dauer
+                while uhr < ende {
+                    uhr += 50
+                    let jetzt = g.stelle(uhr: uhr)
+                    #expect(jetzt >= zuletzt)
+                    // Weich: In 50 ms rückt er nie um einen ganzen Satz.
+                    if !stufig { #expect(jetzt - zuletzt < 2_000) }
+                    zuletzt = jetzt
+                }
+                if satz == 2 { #expect(zuletzt == Double(saetze[2].bisMs)) }
+            }
+        }
+    }
+
+    @Test("Bewegung reduzieren: Der Zeiger rückt bei der Aufnahme jede Sekunde weiter, ohne zu gleiten")
+    func zeigerInStufen() {
+        var g = ZeigerGleiten(ms: 5_000)
+        g.zu(5_000, uhr: 0, gleitet: false, laeuftBis: 16_000, stufig: true)
+        #expect(g.stelle(uhr: 990) == 5_000)
+        #expect(g.stelle(uhr: 1_010) == 6_000)
+        #expect(g.stelle(uhr: 8_400) == 13_000)
+        #expect(g.stelle(uhr: 60_000) == 16_000)
+        #expect(g.fertig(uhr: 60_000))
+    }
+
+    @Test("Die Stelle der Stimme: nichts vor den Wörtern, dann Bereich und Satz; nach „Nochmal“ wieder nichts, bis Neues passt")
+    func stelleDerStimme() async throws {
+        let lauf = DA10Lauf(erkennung: true)
+        try await lauf.aufnahmeBeginnen()
+        #expect(await lauf.steuerung.stimme() == nil)
+        await lauf.sagen("Hello")
+        #expect(await lauf.steuerung.stimme() == nil)
+        await lauf.sagen("there my friend.")
+        #expect(await lauf.steuerung.stimme() == StimmenStelle(bereichId: SteuerungBau.t1.id, satz: 0))
+        await lauf.sagen("Welcome to the shop.")
+        #expect(await lauf.steuerung.stimme() == StimmenStelle(bereichId: SteuerungBau.t1.id, satz: 1))
+        await lauf.zeit(await lauf.pauseMachen())
+        try await lauf.steuerung.nochmal()
+        #expect(await lauf.steuerung.stimme() == nil)
+        await lauf.sagen("Um")
+        #expect(await lauf.steuerung.stimme() == nil)
+        await lauf.sagen("Hello there my friend.")
+        #expect(await lauf.steuerung.stimme() == StimmenStelle(bereichId: SteuerungBau.t1.id, satz: 0))
+        await lauf.sagen("Welcome to the shop. Today we cast a ring.")
+        #expect(await lauf.steuerung.stimme() == StimmenStelle(bereichId: SteuerungBau.t2.id, satz: 0))
+    }
+
+    @Test("Die Erkennung zählt Sätze im Bereich, die Seite im Text der Szene")
+    func satzImText() throws {
+        let raster = SpannenRaster.bauen(plan: DrehSollBeispiel.plan, tempo: DrehSollBeispiel.tempo)
+        // Abschnitt b beginnt beim zweiten Satz seiner Szene.
+        let b = StimmenStelle(bereichId: DrehSollBeispiel.b, satz: 0)
+        #expect(raster.imText(b) == StimmenStelle(bereichId: DrehSollBeispiel.b, satz: 1))
+        #expect(raster.imText(StimmenStelle(bereichId: DrehSollBeispiel.b, satz: 5)) == nil)
+    }
+
     @Test("Der Zeiger läuft nur, solange die Kamera aufnimmt: bis zum Ende des Satzes, nicht im Countdown")
     func laeuftNurBeiAufnahme() throws {
         var e = DrehSollBeispiel.aufnahme()
@@ -342,6 +432,19 @@ struct TLTimelineTests {
         #expect(FilmSeite.bauen(e).reihe.laeuftBisMs == nil)
         e.phase = .pause
         #expect(FilmSeite.bauen(e).reihe.laeuftBisMs == nil)
+    }
+
+    @Test("Soll-Bild 2: Vier Sekunden nach dem Start bei 0:37 steht der Zeiger auf 0:41, nie hinter dem Satz; ohne Aufnahme bleibt er")
+    func zeigerNachVierSekunden() throws {
+        let reihe = FilmSeite.bauen(DrehSollBeispiel.aufnahme()).reihe
+        #expect(DauerText.uhr(ms: reihe.zeigerMs) == "0:37")
+        let nach = reihe.zeiger(nachMs: DrehSollBeispiel.aufnahmeMs)
+        #expect(nach == reihe.zeigerMs + DrehSollBeispiel.aufnahmeMs)
+        #expect(DauerText.uhr(ms: nach) == "0:41")
+        let ende = try #require(reihe.laeuftBisMs)
+        #expect(reihe.zeiger(nachMs: 600_000) == ende)
+        let ruhe = FilmSeite.bauen(DrehSollBeispiel.bereit()).reihe
+        #expect(ruhe.zeiger(nachMs: DrehSollBeispiel.aufnahmeMs) == ruhe.zeigerMs)
     }
 
     // MARK: Treffer

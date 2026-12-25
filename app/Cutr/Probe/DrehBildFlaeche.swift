@@ -2,8 +2,8 @@ import SwiftUI
 import DrehKern
 
 // Auftrag DR: die Bild-Box der Dreh-Seite (`plan/soll_dreh/soll_1` und `soll_2`, `plan/skizzen_k13/05_wiedergabe.svg` und
-// `06_titelkarte.svg`). Sie hat immer das Seitenverhältnis des Videos. Steht der Zeiger auf Gedrehtem, zeigt sie den Film und die
-// Kamera wird klein; liegt dort nichts, die Titelkarte. Jede Stelle kommt aus dem Kern (`DrehAufteilung`), hier wird nur gezeichnet.
+// `06_titelkarte.svg`). Sie ist immer so breit wie die Seite; ist sie niedriger als das Bild, wird es oben und unten beschnitten. Steht
+// der Zeiger auf Gedrehtem, zeigt sie den Film und die Kamera wird klein; liegt dort nichts, die Titelkarte. Jede Stelle kommt aus dem Kern (`DrehAufteilung`), hier wird nur gezeichnet.
 
 /// Alles, was die Bild-Box zeigt. Nur wenn sich davon etwas ändert, wird sie neu gezeichnet.
 struct DrehBildDaten: Equatable, Sendable {
@@ -17,8 +17,10 @@ struct DrehBildDaten: Equatable, Sendable {
     var warnungen: [AufnahmeWarnung]
     var kameraWahl: [FilmKameraPunkt]
     var hilfen: Set<AufnahmeBildHilfe>
+    /// Die Box, die man sieht.
     var platz: BildRechteck
-    var buehne: BildRechteck
+    /// Das ganze Bild dahinter; was übersteht, schneidet die Box ab.
+    var inhalt: BildRechteck
     var plaetze: DrehBildPlaetze
     var blattOffen: Bool
     var hatFilm: Bool
@@ -35,16 +37,17 @@ struct DrehBildFlaeche: View, Equatable {
     let kameraBlatt: KameraBlattDaten?
     @Binding var blattOffen: Bool
     let laufMs: () -> Int
-    let schliessen: () -> Void
     let aktionen: FilmSeitenAktionen
 
     nonisolated static func == (links: DrehBildFlaeche, rechts: DrehBildFlaeche) -> Bool { links.daten == rechts.daten }
 
     private var live: Bool { daten.bild == .kamera }
+    /// Der Film liegt hinter der Box wie das Live-Bild; Titelkarte und „Film fehlt“ stehen ganz darin.
+    private var zeigtFilm: Bool { daten.bild == .kamera || daten.bild == .film }
 
     /// Die kleine Kamera oben rechts im Bild.
     private var klein: BildRechteck {
-        BildRechteck(x: daten.buehne.rechts - Self.kleinRand - Self.kleinBreite, y: daten.buehne.y + Self.kleinRand,
+        BildRechteck(x: daten.platz.rechts - Self.kleinRand - Self.kleinBreite, y: daten.platz.y + Self.kleinRand,
                      breite: Self.kleinBreite, hoehe: Self.kleinHoehe)
     }
 
@@ -52,7 +55,7 @@ struct DrehBildFlaeche: View, Equatable {
         ZStack(alignment: .topLeading) {
             inhalt
             if live {
-                AufnahmeBildUeberlagerung(hilfen: daten.hilfen, quelle: hilfenQuelle)
+                AufnahmeBildUeberlagerung(hilfen: daten.hilfen, quelle: hilfenQuelle, inhalt: daten.inhalt)
                     .clipShape(Rundung.rund(Radius.drehBox))
                     .platz(daten.platz)
                     .allowsHitTesting(false)
@@ -73,12 +76,11 @@ struct DrehBildFlaeche: View, Equatable {
             if !live {
                 amZeiger
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipShape(Rundung.rund(Radius.drehBox))
-                    .platz(daten.platz)
+                    .platz(daten.platz, inhalt: zeigtFilm ? daten.inhalt : daten.platz, rund: Radius.drehBox)
                     .transition(.opacity)
             }
             kamera
-                .platz(live ? daten.platz : klein, rund: live ? Radius.drehBox : Radius.pille)
+                .platz(live ? daten.platz : klein, inhalt: live ? daten.inhalt : klein, rund: live ? Radius.drehBox : Radius.pille)
         }
         // RG3/WG: die Kennung nur am Bild, nicht an den Knöpfen darauf, und als Behälter (vor_push prüft das).
         .accessibilityElement(children: .contain)
@@ -136,10 +138,8 @@ struct DrehBildFlaeche: View, Equatable {
     private var bedienung: some View {
         ZStack(alignment: .topLeading) {
             if daten.laeuft {
-                // Lange drücken schließt den Dreh (die Seite fragt nach): Zurück steht während der Aufnahme nicht da.
-                Taste(haptik: .mittel, aktion: aktionen.fahne, lang: schliessen) { BildKreis(symbol: "flag") }
+                Taste(haptik: .mittel, aktion: aktionen.fahne) { BildKreis(symbol: "flag") }
                     .accessibilityLabel("Stelle merken")
-                    .accessibilityAction(named: "Dreh beenden") { schliessen() }
                     .accessibilityIdentifier(Bedienkennung.film("fahne"))
                     .platz(daten.plaetze.zurueck)
                     .transition(.opacity)
@@ -159,13 +159,13 @@ struct DrehBildFlaeche: View, Equatable {
                 buchstaben.platz(platz)
             }
             if daten.mitte == .kameraStartet || daten.mitte == .vorgemerkt {
-                kameraStartet.platz(daten.buehne)
+                kameraStartet.platz(daten.platz)
                     .allowsHitTesting(false)
             }
             if let problem = daten.problem {
                 problemZeile(problem)
                     .padding(Abstand.mittel)
-                    .platz(daten.buehne, ausrichtung: .bottom)
+                    .platz(daten.platz, ausrichtung: .bottom)
                     .transition(.opacity)
             }
         }
@@ -235,9 +235,9 @@ struct DrehBildFlaeche: View, Equatable {
 
     static func punktFarbe(_ stand: AufnahmeKameraStand) -> Color {
         switch stand {
-        case .bereit: return StandFarbe.erledigt.wert
+        case .bereit: return DrehFarbe.gruen.wert
         case .nimmtAuf: return Farbe.rot.wert
-        case .verbindet: return Farbe.orange.wert
+        case .verbindet: return DrehFarbe.orange.wert
         case .weg: return Farbe.nebentext.wert
         }
     }
@@ -261,7 +261,7 @@ struct DrehBildFlaeche: View, Equatable {
     private func problemZeile(_ problem: FilmProblem) -> some View {
         HStack(spacing: Abstand.normal) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(Farbe.orange.wert)
+                .foregroundStyle(DrehFarbe.orange.wert)
                 .accessibilityHidden(true)
             Text(problem.satz)
                 .font(Schrift.dreh(14, .semibold))
@@ -365,6 +365,15 @@ extension View {
         frame(width: CGFloat(r.breite), height: CGFloat(r.hoehe))
             .clipShape(Rundung.rund(radius))
             .offset(x: CGFloat(r.x), y: CGFloat(r.y))
+    }
+
+    /// Ein Bild, das größer sein darf als seine Box: Es liegt mittig dahinter und wird abgeschnitten, auch für Berührungen.
+    func platz(_ box: BildRechteck, inhalt: BildRechteck, rund radius: CGFloat) -> some View {
+        frame(width: CGFloat(inhalt.breite), height: CGFloat(inhalt.hoehe))
+            .frame(width: CGFloat(box.breite), height: CGFloat(box.hoehe))
+            .clipShape(Rundung.rund(radius))
+            .contentShape(Rundung.rund(radius))
+            .offset(x: CGFloat(box.x), y: CGFloat(box.y))
     }
 }
 

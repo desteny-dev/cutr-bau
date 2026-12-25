@@ -499,16 +499,22 @@ final class Rundgang: XCTestCase {
             try warteAuf(RundgangZiele.filmText, frist: 5)
         }
         try schritt("Text mit zwei Fingern größer", weich: true) { try textGroesser() }
-        try schritt("Rote Zeit lange drücken: Frage, weiter drehen, stoppen") {
+        try schritt("Fähnchen setzen, stoppen, Stück prüfen") {
             try warteAufnahmeBereit()
+            let vorher = stueckStand()?.gedreht ?? 0
             try tippeGemessen(RundgangZiele.filmAufnahme, knopf: "start", grenzeMs: Self.grenzeStart)
             try warteAufnahmeLaeuft()
-            try warteAuf(RundgangZiele.filmFahne, frist: 5).press(forDuration: 1.2)
-            try tippe(RundgangZiele.filmSchliessenNein, frist: 5)
-            guard warte(3, { self.da(RundgangZiele.filmStopp) }) else {
-                throw RundgangFehler(gesucht: "Aufnahme läuft nach „Weiter drehen“ weiter", stattdessen: "Stand „\(filmStand())“; " + sichtbar())
+            Thread.sleep(forTimeInterval: 2)
+            try tippe(RundgangZiele.filmFahne, frist: 5)
+            Thread.sleep(forTimeInterval: 2)
+            guard da(RundgangZiele.filmStopp) else {
+                throw RundgangFehler(gesucht: "Aufnahme läuft nach dem Fähnchen weiter", stattdessen: "Stand „\(filmStand())“; " + sichtbar())
             }
             try stoppen()
+            guard warte(10, { (self.stueckStand()?.gedreht ?? 0) >= max(1, vorher) }) else {
+                throw RundgangFehler(gesucht: "das Stück ist gedreht (vorher \(vorher))", stattdessen: stueckStandText())
+            }
+            vermerk = "Vorher gedreht: \(vorher). Danach " + stueckStandText() + ", Stand „\(filmStand())“."
         }
     }
 
@@ -580,6 +586,19 @@ final class Rundgang: XCTestCase {
     private func wegAlleZiele() throws {
         try schritt("App bereit") { try startBereit() }
         try schritt("Rhythmus: Reihe aufklappen, Video darin öffnen", weich: true) { try rhythmusVideo() }
+        // Zwei Schritte: So zeigt das Foto des ersten das offene Fenster.
+        try schritt("Konto: Fehlerbericht teilen, Fenster geht auf", weich: true) { try fehlerberichtTeilen() }
+        try schritt("Konto: Teilen-Fenster wieder zu", weich: true) {
+            // „Zu“ heißt: Die Konto-Zeile lässt sich wieder antippen, egal wie Apples Fenster heißt.
+            guard teilenFensterSchliessen(bis: { !self.teilenFensterOffen() && self.kontoZeileFrei() }) else {
+                if !tabsErreichbar() {
+                    // Sonst läge das Fenster über allen Seiten, die noch kommen.
+                    starte([Self.schalter])
+                    _ = warte(120) { self.da(RundgangZiele.tabDashboard) }
+                }
+                throw RundgangFehler(gesucht: "die Konto-Seite nach dem Schließen", stattdessen: sichtbar())
+            }
+        }
         let seiten = [
             RundgangSeite(name: "Dashboard") { try self.tabGrundansicht(RundgangZiele.tabDashboard) },
             RundgangSeite(name: "Dreh") { try self.tabGrundansicht(RundgangZiele.tabDreh) },
@@ -614,6 +633,61 @@ final class Rundgang: XCTestCase {
         }
     }
 
+    /// Auftrag DN: Tippt „Fehlerbericht teilen“ und wartet, bis Apples Fenster offen ist; die Dauern kommen aus dem Protokoll der App.
+    private func fehlerberichtTeilen() throws {
+        try tabGrundansicht(RundgangZiele.tabDashboard)
+        try tippe(RundgangZiele.konto)
+        let vorher = Set(protokollZeilen("teilen"))
+        try tippe(RundgangZiele.kontoFehlerbericht)
+        var neu: [String] = []
+        /// Hat die App selbst gemeldet, dass das Fenster offen ist?
+        func gemeldet() -> Bool {
+            neu = protokollZeilen("teilen").filter { !vorher.contains($0) }
+            return neu.contains { $0.contains("Fenster offen nach ") }
+        }
+        // Apples Namen im Fenster können sich ändern: Es gilt auch als offen, wenn die App es meldet und es die Zeile verdeckt.
+        guard warte(12, { self.teilenFensterOffen() || (gemeldet() && !self.kontoZeileFrei()) }) else {
+            throw fehlt(RundgangZiele.kontoTeilenFenster)
+        }
+        _ = warte(4) { gemeldet() }
+        let texte = neu.map { zeile in zeile.components(separatedBy: "[teilen] ").last ?? zeile }
+        vermerk = texte.isEmpty ? "Fenster offen, Dauer nicht im Protokoll." : texte.joined(separator: " · ") + "."
+    }
+
+    /// Ist Apples Teilen-Fenster offen? Zuerst die Kennung der App, sonst Apples Liste darin.
+    private func teilenFensterOffen() -> Bool {
+        da(RundgangZiele.kontoTeilenFenster) || app.otherElements["ActivityListView"].exists
+    }
+
+    /// Lässt sich „Fehlerbericht teilen“ antippen? Nein, solange ein Fenster darüber liegt.
+    private func kontoZeileFrei() -> Bool {
+        let zeile = finde(RundgangZiele.kontoFehlerbericht)
+        return zeile.exists && zeile.isHittable
+    }
+
+    /// Schließt das Teilen-Fenster wie ein Mensch: ✕, sonst nach unten ziehen, sonst daneben tippen. true = `zu` gilt.
+    @discardableResult
+    private func teilenFensterSchliessen(bis zu: () -> Bool) -> Bool {
+        for versuch in 0..<3 {
+            if zu() { return true }
+            let kreuze = ["header.closeButton", "Close", "Schließen"].map { app.buttons[$0].firstMatch }
+            let bild = app.windows.firstMatch.frame
+            let null = app.coordinate(withNormalizedOffset: .zero)
+            if versuch == 0, let kreuz = kreuze.first(where: { $0.exists && $0.isHittable }) {
+                kreuz.tap()
+            } else if versuch < 2 {
+                let fenster = finde(RundgangZiele.kontoTeilenFenster)
+                let oben: CGFloat = fenster.exists ? max(fenster.frame.minY, 60) : bild.midY
+                null.withOffset(CGVector(dx: bild.midX, dy: oben + 12))
+                    .press(forDuration: 0.05, thenDragTo: null.withOffset(CGVector(dx: bild.midX, dy: bild.maxY - 20)))
+            } else {
+                null.withOffset(CGVector(dx: bild.midX, dy: 90)).tap()
+            }
+            _ = warte(3, zu)
+        }
+        return zu()
+    }
+
     /// Dashboard: eine Rhythmus-Reihe aufklappen; darunter erscheinen ihre Videos; eines öffnen, dann zurück.
     private func rhythmusVideo() throws {
         try tabGrundansicht(RundgangZiele.tabDashboard)
@@ -633,9 +707,23 @@ final class Rundgang: XCTestCase {
             video.tap()
             try warteAuf(RundgangZiele.videoDrehen, frist: 15)
             try zurueckBis(RundgangZiele.tabDashboard)
+            try rhythmusZuklappen(reihe)
             return
         }
         throw RundgangFehler(gesucht: RundgangZiele.irgendeinVideo.beschreibung + " in einer aufgeklappten Rhythmus-Reihe", stattdessen: sichtbar())
+    }
+
+    /// Klappt eine offene Reihe wieder zu: Danach darf nichts mehr aus ihr da sein, auch nicht für die Bedienungshilfe. Blieb sie
+    /// offen, sammelte `alleZiele` ihre Videos als Ziele des Dashboards und fand sie nach dem nächsten Zuklappen nicht mehr.
+    private func rhythmusZuklappen(_ reihe: XCUIElement) throws {
+        guard warte(5, { reihe.exists && reihe.isHittable }) else {
+            throw RundgangFehler(gesucht: "die offene Rhythmus-Reihe nach dem Rückweg", stattdessen: sichtbar())
+        }
+        // Nach dem Rückweg kann sie schon zu sein (neu geöffnete Seite).
+        if da(RundgangZiele.rhythmusNeu) { reihe.tap() }
+        guard warte(3, { !self.da(RundgangZiele.rhythmusNeu) }) else {
+            throw RundgangFehler(gesucht: "zugeklappte Reihe ohne ihre Videos", stattdessen: "noch da: " + RundgangZiele.rhythmusNeu.beschreibung)
+        }
     }
 
     /// Tippt jedes Ziel einer Seite an (höchstens `budget` Sekunden): Es muss den Bildschirm ändern, und von dort muss ein Weg zurück
@@ -699,6 +787,10 @@ final class Rundgang: XCTestCase {
             angetippt += 1
             Thread.sleep(forTimeInterval: 0.8)
             erlaubeSystemFragen()
+            if !warGewaehlt {
+                // Auftrag DN: Apples Fenster (Teilen) kommen erst nach Sekunden; „ohne Wirkung“ heißt es erst danach.
+                _ = warte(8) { self.app.state != .runningForeground || self.signatur() != basis }
+            }
             if app.state != .runningForeground {
                 // Ein Link nach außen hat die App verlassen: Das war eine Wirkung; zurück in die App.
                 app.activate()
@@ -812,8 +904,10 @@ final class Rundgang: XCTestCase {
         var versucht = false
         for _ in 0..<4 {
             if signatur() == basis { return .zurueck }
-            if let stelle = RundgangZiele.zurueck.first(where: { da($0) }) {
-                // Auch die Film-Seite: ✕, bei laufender Aufnahme „Behalten und schließen“ (beide in `zurueck`).
+            if teilenFensterOffen() {
+                teilenFensterSchliessen(bis: { !self.teilenFensterOffen() })
+            } else if let stelle = RundgangZiele.zurueck.first(where: { da($0) }) {
+                // Auch die Film-Seite: Zurück; bei laufender Aufnahme erst Stopp (beide in `zurueck`).
                 try? tippe(stelle, frist: 1)
             } else if let knopf = zurueckKnopf() {
                 knopf.tap()
@@ -997,7 +1091,9 @@ final class Rundgang: XCTestCase {
     private func zurueckBis(_ ziel: RundgangStelle) throws {
         for _ in 0..<5 {
             if warte(1.5, { self.da(ziel) && self.finde(ziel).isHittable }) { return }
-            if let stelle = RundgangZiele.zurueck.first(where: { da($0) }) {
+            if teilenFensterOffen() {
+                teilenFensterSchliessen(bis: { !self.teilenFensterOffen() })
+            } else if let stelle = RundgangZiele.zurueck.first(where: { da($0) }) {
                 try tippe(stelle, frist: 1)
             } else if let knopf = zurueckKnopf() {
                 knopf.tap()
@@ -1249,7 +1345,6 @@ final class Rundgang: XCTestCase {
         for _ in 0..<2 where da(RundgangZiele.blattZu) { try tippe(RundgangZiele.blattZu, frist: 2) }
         if da(RundgangZiele.filmStopp) { try stoppen() }
         try tippe(RundgangZiele.filmSchliessen, frist: 10)
-        if warte(3, { self.da(RundgangZiele.filmSchliessenJa) }) { try tippe(RundgangZiele.filmSchliessenJa) }
         try warteWeg(RundgangZiele.filmSchliessen, frist: 20)
     }
 

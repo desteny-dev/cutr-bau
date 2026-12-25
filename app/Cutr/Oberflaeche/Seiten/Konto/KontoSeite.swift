@@ -10,6 +10,7 @@ import DrehKern
 struct KontoSeite: View {
     @Environment(AppZustand.self) private var zustand
     let oeffne: (Ziel) -> Void
+    @State private var teilen = FehlerberichtTeilen()
 
     init(oeffne: @escaping (Ziel) -> Void = { _ in }) {
         self.oeffne = oeffne
@@ -40,16 +41,23 @@ struct KontoSeite: View {
                     .accessibilityIdentifier(Bedienkennung.kontoClaude)
                 }
                 Karte {
-                    ShareLink(item: Protokoll.geteilt.datei) {
+                    Taste(haptik: .leicht, stil: .zeile, aktion: { teilen.tippen() }) {
                         Zeile("Fehlerbericht teilen", unten: {
-                            Nebentext("Nur Technik, kein Bild, kein Ton")
+                            Nebentext(teilen.unterText)
                         }, hinten: {
-                            ZeilenPfeil()
+                            if teilen.stand == .vorbereiten {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(Farbe.nebentext.wert)
+                            } else {
+                                ZeilenPfeil()
+                            }
                         })
                     }
-                    .buttonStyle(.plain)
                     .accessibilityIdentifier(Bedienkennung.kontoFehlerbericht)
                 }
+                .background(TeilenHalter(teilen: teilen))
+                .onDisappear { teilen.abbrechen() }
                 if let anmeldung {
                     Knopf("Server ändern", art: .neben) {
                         Task { await anmeldung.serverAendernVorbereiten() }

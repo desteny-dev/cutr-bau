@@ -207,6 +207,13 @@ extension SpannenRaster {
         }
         return einheiten.first { $0.bereichId == bereich || $0.szeneId == bereich }
     }
+
+    /// Auftrag DN: Die Erkennung zählt die Sätze im Bereich, die Seite im Text der Szene. nil, wenn es den Satz nicht gibt.
+    public func imText(_ stimme: StimmenStelle) -> StimmenStelle? {
+        let saetze = einheiten.filter { $0.bereichId == stimme.bereichId }.compactMap { $0.satz }
+        guard saetze.indices.contains(stimme.satz) else { return nil }
+        return StimmenStelle(bereichId: stimme.bereichId, satz: saetze[stimme.satz])
+    }
 }
 
 // MARK: - Was die Seite zeigt
@@ -215,7 +222,7 @@ extension SpannenRaster {
 public struct FilmLive: Hashable, Sendable {
     /// Der Bereich unter dem Zeiger der Erkennung (`DrehSteuerung.bereichZeiger`).
     public var bereichId: Kennung?
-    /// Der Satz, an dem die Stimme ist (im Text der Szene, ab 0).
+    /// Der Satz, an dem die Stimme ist (im Text der Szene, ab 0). nil = noch keine Wörter erkannt: Der Zeiger läuft mit der Zeit.
     public var satz: Int?
     /// So lange läuft die Aufnahme schon.
     public var gelaufenMs: Int
@@ -480,7 +487,9 @@ public struct FilmSeitenStand: Hashable, Sendable {
 
 public enum FilmSeite {
     /// Die Seite aus ihrer Eingabe.
-    public static func bauen(_ e: FilmSeitenEingabe) -> FilmSeitenStand {
+    public static func bauen(_ eingabe: FilmSeitenEingabe) -> FilmSeitenStand {
+        var e = eingabe
+        if e.plan == nil { e.freiStuecke = gefilmte(e.freiStuecke, laufend: FilmLeiste.laeuft(e.phase) ? e.live?.bereichId : nil) }
         let s = e.sitzung
         let laeuft = FilmLeiste.laeuft(e.phase)
         let raster = s.spanne?.raster
@@ -488,13 +497,22 @@ public enum FilmSeite {
         var zeiger = s.zeigerMs
         var laeuftBis: Int?
         if laeuft, let live = e.live, let bereich = live.bereichId, let einheit = raster?.einheit(bereich: bereich, satz: live.satz) {
-            zeiger = einheit.vonMs
-            if e.phase == .aufnahme { laeuftBis = einheit.bisMs }
+            let nimmtAuf = e.phase == .aufnahme || e.phase == .nachlauf
+            if live.satz == nil, let spanne = s.spanne {
+                // Auftrag DN: Ohne erkannte Wörter läuft er mit der Zeit durch die ganze Spanne (vorher blieb er am Ende des ersten Satzes).
+                let vorn = spanne.einheiten.first.map { $0.bereichId == einheit.bereichId || $0.szeneId == bereich } ?? false
+                let ende = raster?.einheiten.last { $0.bereichId == einheit.bereichId }?.bisMs ?? einheit.bisMs
+                zeiger = vorn ? spanne.vonMs : einheit.vonMs
+                if nimmtAuf { laeuftBis = max(spanne.bisMs, ende) }
+            } else {
+                zeiger = einheit.vonMs
+                if nimmtAuf { laeuftBis = einheit.bisMs }
+            }
         }
         let zeigerBereich = raster?.einheit(beiMs: zeiger)?.bereichId
         let takeAmZeiger: Bool
         if e.plan == nil {
-            takeAmZeiger = s.stueck != nil
+            takeAmZeiger = s.stueck.map { id in e.freiStuecke.contains { $0.id == id } } ?? false
         } else {
             takeAmZeiger = zeigerBereich.map { e.stand.hatTake($0) } ?? false
         }
@@ -542,6 +560,12 @@ public enum FilmSeite {
             problem: e.problem, aufnahmeLaeuft: laeuft, schalterFrei: !laeuft,
             standWort: standWort(phase: e.phase, gestoppt: s.letzte != nil, stueck: stueck,
                                  take: e.plan == nil ? nil : info.take.nummer))
+    }
+
+    /// Auftrag DN: Beim Losfilmen ist ein Stück erst eines, wenn es einen Take hat oder gerade aufgenommen wird (`laufend`). Vor der ersten
+    /// Aufnahme liegt im Ersatz-Plan schon eine leere Szene (`OhnePlanDrehen`); mitgezählt hieß das erste Stück „Stück 2“.
+    static func gefilmte(_ stuecke: [FilmFreiStueck], laufend: Kennung? = nil) -> [FilmFreiStueck] {
+        stuecke.filter { $0.dauerMs > 0 || $0.id == laufend }
     }
 
     /// „bereit“, „läuft“ oder „gestoppt“ (nach einem Stopp), dazu „Stück n“ und „Take n“, wenn bekannt.
@@ -928,7 +952,7 @@ extension FilmSeite {
         } else {
             let lage = FilmLosReihe(stuecke)
             let amZeiger = lage.stueck(beiMs: sitzung.zeigerMs)
-            guard let id = amZeiger?.id ?? sitzung.stueck ?? stuecke.last?.id,
+            guard let id = amZeiger?.id ?? sitzung.stueck ?? gefilmte(stuecke).last?.id,
                   let take = stueckTake(id, takes: takes, imFilm: imFilm) else { return nil }
             ziel = (take, amZeiger?.id == id ? amZeiger?.imStueckMs ?? 0 : 0)
         }

@@ -43,11 +43,6 @@ enum KatalogFP {
             eintrag("film_kamera_blatt", zustand: "Der Knopf mit den Werten öffnet das Kamera-Blatt; unter „Mehr“ stehen Codec und Farbe") {
                 ansicht(eingabe(vor()), kameraBlatt: kameraBlatt(), kameraZeile: .codec)
             },
-            eintrag("film_schliessen_frage", zustand: "Lange auf die rote Zeit gedrückt: die kurze Frage, ob die Aufnahme behalten und geschlossen werden soll") {
-                ansicht(eingabe(aufnahme(), phase: .aufnahme,
-                                live: FilmLive(bereichId: Beispiel.raketen, satz: 0, gelaufenMs: 4_000)),
-                        schliessenFrage: true)
-            },
             eintrag("film_stueck_gewaehlt", zustand: "Losfilmen, das zweite Stück ist angetippt: ein Rahmen um das Stück, rechts Stück 2 (seine Takes liegen hinter dem Feld)") {
                 ansicht(ohnePlan(gewaehlt: Beispiel.kennung(52)), mitPlan: false, stichworte: stichworte)
             },
@@ -206,7 +201,7 @@ enum KatalogFP {
     @MainActor
     private static func ansicht(_ eingabe: FilmSeitenEingabe, mitPlan: Bool = true, stichworte: [String] = [],
                                 takes: [DrehTakeZeile] = [], takesOffen: Bool = false, kameraBlatt: KameraBlattDaten? = nil,
-                                kameraZeile: KameraFeld? = nil, schliessenFrage: Bool = false,
+                                kameraZeile: KameraFeld? = nil,
                                 schnitt: AnyView? = nil, massstab: SchnittMassstab = SchnittMassstab(),
                                 zug: StueckZug? = nil, sicherer: FilmSicherer? = nil) -> FilmSeitenAnsicht {
         FilmSeitenAnsicht(
@@ -214,7 +209,7 @@ enum KatalogFP {
             film: AnyView(AufnahmeBildPlatzhalter()), stichworte: stichworte, takes: takes,
             laufMs: { eingabe.live?.gelaufenMs ?? 0 }, kameraBlatt: kameraBlatt, schnitt: schnitt, massstab: massstab,
             sicherer: sicherer, aktionen: FilmSeitenAktionen(wenden: {}), takesOffenVorgabe: takesOffen, kameraBlattVorgabe: kameraZeile,
-            schliessenFrageVorgabe: schliessenFrage, zugVorgabe: zug)
+            zugVorgabe: zug)
     }
 
     @MainActor

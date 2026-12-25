@@ -36,6 +36,18 @@ public struct LaufenderStand: Hashable, Sendable {
     }
 }
 
+/// Auftrag DN: Wo die Stimme gerade ist: der Bereich und der Satz.
+public struct StimmenStelle: Hashable, Sendable {
+    public var bereichId: Kennung
+    /// Der Satz ab 0: bei `LaufendeErkennung.stimme` im Bereich, nach `SpannenRaster.imText` im Text der Szene.
+    public var satz: Int
+
+    public init(bereichId: Kennung, satz: Int) {
+        self.bereichId = bereichId
+        self.satz = satz
+    }
+}
+
 /// Die laufende Erkennung einer Aufnahme (ein Wert-Typ; die App hält ihn während der Aufnahme und füttert ihn).
 public struct LaufendeErkennung: Sendable {
     /// Ab so langer Stille nach dem letzten Wort wird neu gerechnet (Sprechpause).
@@ -63,6 +75,13 @@ public struct LaufendeErkennung: Sendable {
     private(set) var tipps: [ErkennungsTipp] = []
     /// Nur bei Ablesen mit Text: der Vorwärts-Abgleich.
     private(set) var vorwaerts: VorwaertsWeg?
+
+    /// Auftrag DN: Wo die Stimme zuletzt sicher war (für den Zeiger der Timeline); nil, solange noch nichts Passendes gehört wurde, und
+    /// nach „Nochmal“ und einer Pille wieder, bis Neues passt. Ein einzelnes passendes Wort zählt nicht.
+    public private(set) var stimme: StimmenStelle?
+    /// Der Lauf des Abgleichs beim letzten Tipp und seine Treffer: Sie zählen für die Stelle danach nicht mehr.
+    private var vorTipp: (lauf: Int, treffer: Int)?
+    static let stimmeWoerter = 2
 
     /// Der feste Punkt: Ende des letzten festen Takes.
     public private(set) var festBisMs: Int
@@ -120,6 +139,7 @@ public struct LaufendeErkennung: Sendable {
         offeneWoerter.append(w)
         let gehoert = folge.gehoert(w)   // erst lesen, dann ändern (Swift 6.2 am Mac verlangt exklusiven Zugriff)
         vorwaerts?.hinzu(gehoert)
+        stimmeNachfuehren()
         neuSeitRechnung = true
         if jetztMs - letzteRechnungMs >= Self.spaetestensMs { rechnen(jetztMs) }
     }
@@ -129,7 +149,27 @@ public struct LaufendeErkennung: Sendable {
         guard t.zeitMs > startMs else { return }
         tipps.append(t)
         jetztMs = max(jetztMs, t.zeitMs)
+        if t.grenze.tipp != .weiter {
+            stimme = nil
+            vorTipp = vorwaerts.map { weg in
+                let spur = weg.abgleicher.spuren[weg.abgleicher.bester]
+                return (lauf: spur.lauf, treffer: spur.treffer)
+            }
+        }
         rechnen(jetztMs)
+    }
+
+    /// Die Stelle aus dem besten Weg des Abgleichs. Nach einem Sprung im Text gilt sie erst, wenn er wie ein Neustart sicher ist.
+    private mutating func stimmeNachfuehren() {
+        guard let abgleicher = vorwaerts?.abgleicher, abgleicher.bester > 0 else { return }
+        let spur = abgleicher.spuren[abgleicher.bester]
+        var treffer = spur.treffer
+        if let vorTipp, vorTipp.lauf == spur.lauf { treffer -= vorTipp.treffer }
+        if spur.gesprungen {
+            guard spur.treffer >= regeln.neustartWoerter, spur.fruehFehler <= regeln.neustartFehler else { return }
+        }
+        guard treffer >= Self.stimmeWoerter, let stelle = folge.stelle(zustand: abgleicher.bester) else { return }
+        stimme = StimmenStelle(bereichId: stelle.teilId, satz: stelle.satz)
     }
 
     /// Die Uhr (z. B. alle 100 ms): rechnet bei einer Sprechpause nach neuen Wörtern und spätestens alle `spaetestensMs`.

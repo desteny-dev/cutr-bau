@@ -20,17 +20,21 @@ actor FilmBilder {
     static let toleranzMs = 200
 
     private let ordner: URL
+    /// Fertige Bilder je Dateiname, nur für den Katalog (dort gibt es keine Aufnahmen und keine Zeit zum Lesen).
+    let beispiele: [String: FilmBildDaten]
     private var vorrat: [String: FilmBildDaten] = [:]
     private var reihe: [String] = []
 
     /// - Parameter ordner: der Ordner mit den Filmen der Ablage (`SchnittLader.filmOrdner`).
-    init(ordner: URL) {
+    init(ordner: URL, beispiele: [String: FilmBildDaten] = [:]) {
         self.ordner = ordner
+        self.beispiele = beispiele
     }
 
     /// Ein Bild, höchstens `kante` Punkte lang an der längeren Seite. `genau`: genau an der Stelle (Bild an der Kante); sonst ein
     /// Bild in der Nähe. nil, wenn die Datei fehlt, sich nicht lesen lässt oder die Frist abläuft.
     func bild(_ b: SchnittBild, kante: CGFloat, genau: Bool) async -> FilmBildDaten? {
+        if let beispiel = beispiele[b.dateiname] { return beispiel }
         let stelle = genau ? b.ms : (b.ms / Self.toleranzMs) * Self.toleranzMs
         let schluessel = b.dateiname + "@" + String(stelle) + (genau ? "g" : "") + "#" + String(Int(kante))
         if let da = vorrat[schluessel] { return da }

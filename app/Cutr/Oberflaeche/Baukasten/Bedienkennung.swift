@@ -213,6 +213,8 @@ enum Bedienkennung {
     static let kontoServerAendern = "konto_server_aendern"
     /// Auftrag PE: „Fehlerbericht teilen“ im Konto.
     static let kontoFehlerbericht = "konto_fehlerbericht"
+    /// Auftrag DN: Apples Teilen-Fenster, das danach aufgeht.
+    static let kontoTeilenFenster = "konto_teilen_fenster"
     /// Im Schritt Server: die vorgegebene Adresse einsetzen.
     static let anmeldenServerVorgabe = "anmelden_server_vorgabe"
     /// Die Seite „Claude verbinden“; die Stelle schreibt die Seite selbst („adresse“, „kopieren“, „liste“, „trennen_<id>“).

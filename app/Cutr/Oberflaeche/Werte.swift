@@ -244,6 +244,28 @@ enum StandFarbe: String, CaseIterable, Sendable {
     }
 }
 
+/// Auftrag DN: Grün und Orange des Dreh-Modus, genau wie in den Soll-Bildern (`plan/soll_dreh`, dort nur dunkel). Auf Schwarz und auf den
+/// Farben der Kapitel wirkt das gedämpfte Paar aus `StandFarbe` blass; Haken und Punkte sind hier klein und müssen sofort zu sehen sein.
+/// Hell gelten die Töne aus VORGABE, Version 6.
+enum DrehFarbe: String, CaseIterable, Sendable {
+    /// Gedreht, bereit: der Haken.
+    case gruen
+    /// Angefangen, neu, Hinweis: der Punkt.
+    case orange
+
+    var ui: UIColor {
+        UIColor { merkmale in
+            let dunkel = merkmale.userInterfaceStyle == .dark
+            switch self {
+            case .gruen: return dunkel ? rgb(0x6F, 0xD0, 0x8A) : rgb(0x17, 0x66, 0x30)
+            case .orange: return dunkel ? rgb(0xFF, 0xA2, 0x4D) : rgb(0x92, 0x45, 0x00)
+            }
+        }
+    }
+
+    var wert: Color { Color(uiColor: ui) }
+}
+
 // MARK: - Schrift
 
 /// Schriften: System-Schrift (SF Pro) mit Dynamic Type; Zahlen mit gleich breiten Ziffern.
@@ -349,6 +371,11 @@ extension Schrift {
     /// damit Zeilen und Schrift zusammen wachsen und nichts überlappt. Darum hier die nackte Größe, ohne Dynamic Type obendrauf.
     static func dreh(_ groesse: Double, _ gewicht: Font.Weight = .regular) -> Font {
         .system(size: CGFloat(groesse), weight: gewicht)
+    }
+
+    /// Dieselbe Schrift für Ebenen, die ihre Wörter als fertiges Bild zeigen (`TimelineBrett`).
+    static func drehUI(_ groesse: Double, _ gewicht: UIFont.Weight = .regular) -> UIFont {
+        .systemFont(ofSize: CGFloat(groesse), weight: gewicht)
     }
 }
 
@@ -647,6 +674,11 @@ enum Werte {
             for grund in [Farbe.hintergrund, Farbe.karte] {
                 paare.append(TextPaar(
                     name: "Stand \(farbe.rawValue) auf \(grund.rawValue)", text: farbe.ui, grund: farbe.flaeche(auf: grund.ui)))
+            }
+        }
+        for farbe in DrehFarbe.allCases {
+            for grund in [Farbe.hintergrund, Farbe.karte] {
+                paare.append(TextPaar(name: "Dreh \(farbe.rawValue) auf \(grund.rawValue)", text: farbe.ui, grund: grund.ui))
             }
         }
         // D10: Text auf den Füllungen der Ebenen (Kopf der Aufnahme, Pillen der Timeline): jede Stufe aus dem Kern, jeder Ton.

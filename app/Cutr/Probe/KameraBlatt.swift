@@ -130,7 +130,7 @@ struct KameraBlatt: View {
             if let hinweis = ansicht.hinweis {
                 Text(hinweis)
                     .font(Schrift.nebentext.font)
-                    .foregroundStyle(Farbe.orange.wert)
+                    .foregroundStyle(DrehFarbe.orange.wert)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Abstand.mittel)

@@ -65,6 +65,8 @@ enum RundgangZiele {
     static let tabDreh = RundgangStelle(absicht: "Tab Dreh", kennung: Bedienkennung.tabDreh)
     static let tabKanal = RundgangStelle(absicht: "Tab Kanal", kennung: Bedienkennung.tabKanal)
     static let konto = RundgangStelle(absicht: "Konto (Kopf)", kennung: Bedienkennung.konto)
+    static let kontoFehlerbericht = RundgangStelle(absicht: "Fehlerbericht teilen (Konto)", kennung: Bedienkennung.kontoFehlerbericht)
+    static let kontoTeilenFenster = RundgangStelle(absicht: "Apples Teilen-Fenster", kennung: Bedienkennung.kontoTeilenFenster)
 
     // MARK: Kanal anlegen und wählen
 
@@ -157,11 +159,6 @@ enum RundgangZiele {
     /// Unsichtbar: „läuft|gestoppt|bereit · Stück n · Take n“ im Wert.
     static let filmStand = RundgangStelle(absicht: "Stand der Film-Seite", kennung: Bedienkennung.film("stand"))
     static let filmSchliessen = RundgangStelle(absicht: "Zurück (Film-Seite)", kennung: Bedienkennung.film("schliessen"))
-    static let filmSchliessenFrage = RundgangStelle(
-        absicht: "Frage nach langem Druck auf die rote Zeit", kennung: Bedienkennung.film("schliessen_frage"))
-    static let filmSchliessenNein = RundgangStelle(absicht: "„Weiter drehen“ (Frage)", kennung: Bedienkennung.film("schliessen_nein"))
-    static let filmSchliessenJa = RundgangStelle(
-        absicht: "„Behalten und schließen“ (Frage)", kennung: Bedienkennung.film("schliessen_ja"))
     static let filmModusDreh = RundgangStelle(absicht: "Schalter „Dreh“", kennung: Bedienkennung.film("modus_dreh"))
     static let filmModusSchnitt = RundgangStelle(absicht: "Schalter „Schnitt“", kennung: Bedienkennung.film("modus_schnitt"))
     /// Der große Knopf je Lage (Kern: `FilmMitte`).
@@ -186,7 +183,7 @@ enum RundgangZiele {
     static let griffBild = RundgangStelle(absicht: "Griff unter dem Bild", kennung: Bedienkennung.film("griff_0"))
     static let griffTimeline = RundgangStelle(absicht: "Griff unter der Timeline", kennung: Bedienkennung.film("griff_1"))
     /// Die rote Zeit im Bild: antippen merkt die Stelle, lange drücken fragt nach dem Beenden.
-    static let filmFahne = RundgangStelle(absicht: "Rote Zeit im Bild", kennung: Bedienkennung.film("fahne"))
+    static let filmFahne = RundgangStelle(absicht: "Fähnchen im Bild (Stelle merken)", kennung: Bedienkennung.film("fahne"))
     /// Das Take-Feld in der Info-Zone und was es statt des Textes zeigt.
     static let filmTakes = RundgangStelle(absicht: "Take-Feld", kennung: Bedienkennung.film("takes"))
     static let filmTakeListe = RundgangStelle(absicht: "Liste der Takes", kennung: Bedienkennung.film("take_liste"))
@@ -271,7 +268,6 @@ enum RundgangZiele {
         RundgangStelle(absicht: "✕ im Blatt", kennung: Bedienkennung.blattSchliessen),
         RundgangStelle(absicht: "Fläche neben der Kanal-Pille", kennung: Bedienkennung.kanalZu),
         RundgangStelle(absicht: "„Fertig“ im Kamera-Blatt", kennung: Bedienkennung.aufnahme("kamera_blatt_zu")),
-        RundgangStelle(absicht: "„Behalten und schließen“ (Frage)", kennung: Bedienkennung.film("schliessen_ja")),
         // Während der Aufnahme gibt es oben kein Zurück: erst Stopp.
         filmStopp,
         RundgangStelle(absicht: "Zurück (Film-Seite)", kennung: Bedienkennung.film("schliessen")),

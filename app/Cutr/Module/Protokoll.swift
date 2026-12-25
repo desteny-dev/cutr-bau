@@ -133,6 +133,28 @@ final class Protokoll: @unchecked Sendable {
         }
     }
 
+    /// Eine Kopie zum Teilen: Das Protokoll schreibt weiter, während das Teilen-Fenster offen ist. Wartet höchstens so lange;
+    /// nil = ging nicht oder kam nicht rechtzeitig.
+    func kopieZumTeilen(hoechstensMs ms: Int) async -> URL? {
+        let fertig = Einmalig<URL?>()
+        warteschlange.async(qos: .userInitiated, flags: .enforceQoS) { [self] in fertig.setzen(kopieren()) }
+        return await fertig.warten(hoechstensMs: ms) ?? nil
+    }
+
+    /// Nur auf `warteschlange`.
+    private func kopieren() -> URL? {
+        let ordner = FileManager.default.temporaryDirectory.appendingPathComponent("teilen", isDirectory: true)
+        let ziel = ordner.appendingPathComponent("Cutr-Fehlerbericht.txt")
+        do {
+            try FileManager.default.createDirectory(at: ordner, withIntermediateDirectories: true)
+            try Data(contentsOf: datei).write(to: ziel, options: .atomic)
+            return ziel
+        } catch {
+            anhaengen(Date(), "teilen", "Kopie ging nicht: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
     private func kuerzen() {
         guard let alles = try? Data(contentsOf: datei) else { return }
         try? Data(alles.suffix(Self.hoechstensBytes / 2)).write(to: datei)

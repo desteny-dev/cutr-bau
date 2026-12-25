@@ -22,8 +22,9 @@ struct DrehTextDaten: Equatable, Sendable {
     var eigener: Double
     var infoFaktor: Double
     var takeZeile: Double
-    /// Der Platz ist hoch genug, dass über dem Satz auch der davor steht.
-    var hoch: Bool
+    /// So groß ist der Platz für den Text.
+    var breite: Double
+    var hoehe: Double
 }
 
 struct DrehTextFeld: View, Equatable {
@@ -41,15 +42,44 @@ struct DrehTextFeld: View, Equatable {
                     .transition(.opacity)
             } else if !daten.mitPlan {
                 StichwortFeld(stichworte: daten.stichworte, laeuft: daten.laeuft, faktor: daten.faktor, eigener: daten.eigener,
-                              sichern: aktionen.stichworte, groesser: aktionen.textFaktor)
+                              breite: daten.breite, hoehe: daten.hoehe, sichern: aktionen.stichworte, groesser: aktionen.textFaktor)
                     .transition(.opacity)
             } else if let text = daten.text {
-                AbleseText(text: text, laeuft: daten.laeuft, faktor: daten.faktor, eigener: daten.eigener, hoch: daten.hoch,
-                           groesser: aktionen.textFaktor)
+                AbleseText(text: text, woerter: WortBreite(text.zeilen), laeuft: daten.laeuft, faktor: daten.faktor,
+                           eigener: daten.eigener, breite: daten.breite, hoehe: daten.hoehe, groesser: aktionen.textFaktor)
                     .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+// MARK: - Breite der Wörter
+
+/// Auftrag DN: Kein Wort bricht mittendrin um. Die breitesten Wörter eines Texts, einmal herausgesucht; gemessen werden dann nur noch
+/// sie, auch während zwei Finger die Größe ändern. Die Regel steht im Kern (`DrehText.passend`).
+private struct WortBreite {
+    private let breiteste: [String]
+
+    init(_ zeilen: [String]) {
+        let punkte = DrehAufteilung.textRuhig
+        let sortiert = DrehText.woerter(zeilen)
+            .map { wort in (wort: wort, breite: Self.breite(wort, punkte: punkte)) }
+            .sorted { $0.breite > $1.breite }
+        breiteste = sortiert.prefix(5).map { $0.wort }
+    }
+
+    /// Die gewünschte Größe oder die größte, in der jedes Wort in eine Zeile passt.
+    func passend(_ gewuenscht: Double, breite: Double, stichworte: Bool) -> Double {
+        DrehText.passend(gewuenscht, breite: breite, stichworte: stichworte) { punkte in
+            breiteste.map { Self.breite($0, punkte: punkte) }.max() ?? 0
+        }
+    }
+
+    /// Fett gemessen: So breit wird ein Wort höchstens (der Satz, der dran ist).
+    private static func breite(_ wort: String, punkte: Double) -> Double {
+        let schrift = Schrift.drehUI(punkte, .bold)
+        return Double((wort as NSString).size(withAttributes: [.font: schrift]).width)
     }
 }
 
@@ -85,39 +115,52 @@ private struct TextZiehen: ViewModifier {
 /// Der Text zum Ablesen (oder die Stichworte aus dem Plan).
 private struct AbleseText: View {
     let text: FilmText
+    let woerter: WortBreite
     let laeuft: Bool
     let faktor: Double
     let eigener: Double
-    let hoch: Bool
+    let breite: Double
+    let hoehe: Double
     let groesser: (Double) -> Void
 
     @State private var gezogen: Double?
 
-    private var f: Double { faktor * (gezogen ?? eigener) }
+    /// Die Schrift einer Zeile in Punkten.
+    private func punkte(dran: Bool, eigener: Double) -> Double {
+        let soll = DrehText.sollSchrift(stichworte: text.stichworte, dran: dran, laeuft: laeuft)
+        return woerter.passend(soll * faktor * eigener, breite: breite, stichworte: text.stichworte)
+    }
+    /// Die Zeile, die in Ruhe oben steht.
+    private var oben: Int { DrehText.oben(text, davorPasst: DrehText.davorPasst(hoehe: hoehe, faktor: faktor)) }
 
     var body: some View {
-        ScrollViewReader { leser in
+        let gross = punkte(dran: true, eigener: gezogen ?? eigener)
+        let ruhig = punkte(dran: false, eigener: gezogen ?? eigener)
+        let abstand = gross / DrehAufteilung.textStichwort
+        return ScrollViewReader { leser in
             ScrollView {
-                VStack(alignment: .leading, spacing: Abstand.mittel) {
+                // Der Abstand gehört zur Zeile (`DrehText`): Rollt sie nach oben, steht sie frei unter der Linie.
+                VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(text.zeilen.enumerated()), id: \.offset) { stelle, zeile in
-                        satz(zeile, stelle: stelle)
+                        satz(zeile, stelle: stelle, punkte: stelle == text.aktiv ? gross : ruhig)
+                            .padding(.top, CGFloat(DrehText.abstandDavor(stelle, in: text, oben: oben, faktor: abstand)))
                             .id(stelle)
                         if stelle == text.linieNach {
                             RoteLinie()
-                                .padding(.bottom, 6)
+                                .padding(.top, Abstand.mittel)
                                 .accessibilityLabel("Bis hier geht die Aufnahme")
                                 .accessibilityIdentifier(Bedienkennung.film("linie"))
                         }
                     }
                 }
-                .padding(.top, Abstand.normal)
                 // So kommt auch der letzte Satz bis nach oben.
-                .padding(.bottom, Abstand.bereich)
+                .padding(.bottom, CGFloat(DrehText.untenFrei(hoehe: hoehe)))
             }
             .scrollIndicators(.hidden)
-            .weicheKanten(.vertical, breite: Abstand.normal)
+            .weicheKanten(.vertical, breite: CGFloat(DrehText.kante))
             .onAppear { zeigen(leser) }
-            .onChange(of: Stelle(szene: text.szeneId, aktiv: text.aktiv, laeuft: laeuft)) {
+            .onChange(of: Stelle(szene: text.szeneId, aktiv: text.aktiv, oben: oben, laeuft: laeuft,
+                                 schrift: punkte(dran: true, eigener: eigener))) {
                 Bewegung.mit(.wechsel) { zeigen(leser) }
             }
         }
@@ -129,25 +172,20 @@ private struct AbleseText: View {
     private struct Stelle: Equatable {
         let szene: Kennung
         let aktiv: Int?
+        let oben: Int
         let laeuft: Bool
+        /// Mit anderer Schrift sind die Zeilen darüber anders hoch.
+        let schrift: Double
     }
 
     /// Der Satz, der dran ist, steht oben; ist genug Platz, bleibt der davor noch zu sehen.
     private func zeigen(_ leser: ScrollViewProxy) {
-        guard let aktiv = text.aktiv else { return }
-        leser.scrollTo(hoch ? max(0, aktiv - 1) : aktiv, anchor: .top)
+        leser.scrollTo(oben, anchor: .top)
     }
 
-    private func satz(_ zeile: String, stelle: Int) -> some View {
+    private func satz(_ zeile: String, stelle: Int, punkte: Double) -> some View {
         let dran = stelle == text.aktiv
-        let punkte: Double
-        if text.stichworte {
-            punkte = DrehAufteilung.textStichwort
-        } else if dran {
-            punkte = laeuft ? DrehAufteilung.textAufnahme : DrehAufteilung.textJetzt
-        } else {
-            punkte = DrehAufteilung.textRuhig
-        }
+        let soll = DrehText.sollSchrift(stichworte: text.stichworte, dran: dran, laeuft: laeuft)
         let farbe: Color
         if dran || text.aktiv == nil {
             farbe = Farbe.text.wert
@@ -155,11 +193,11 @@ private struct AbleseText: View {
             farbe = Farbe.nebentext.wert.opacity(Self.ruhig)
         }
         return HStack(alignment: .firstTextBaseline, spacing: 0) {
-            if text.stichworte { StichwortPunkt(faktor: f) }
+            if text.stichworte { StichwortPunkt(faktor: punkte / soll) }
             Text(zeile)
-                .font(Schrift.dreh(punkte * f, dran ? .bold : (text.stichworte ? .semibold : .regular)))
+                .font(Schrift.dreh(punkte, dran ? .bold : (text.stichworte ? .semibold : .regular)))
                 .foregroundStyle(farbe)
-                .lineSpacing(CGFloat(4 * f))
+                .lineSpacing(CGFloat(4 * punkte / soll))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -169,7 +207,7 @@ private struct AbleseText: View {
     private static let ruhig = 0.65
 }
 
-/// Der Punkt vor einem Stichwort; das Wort beginnt 20 Punkte weiter rechts.
+/// Der Punkt vor einem Stichwort; dahinter beginnt das Wort.
 private struct StichwortPunkt: View {
     let faktor: Double
 
@@ -177,7 +215,7 @@ private struct StichwortPunkt: View {
         Text("•")
             .font(Schrift.dreh(DrehAufteilung.textStichwort * faktor, .bold))
             .foregroundStyle(Farbe.nebentext.wert)
-            .frame(width: CGFloat(20 * faktor), alignment: .leading)
+            .frame(width: CGFloat(DrehText.einzugStichwort * faktor), alignment: .leading)
             .accessibilityHidden(true)
     }
 }
@@ -205,73 +243,132 @@ private struct StichwortFeld: View {
     let laeuft: Bool
     let faktor: Double
     let eigener: Double
+    let breite: Double
+    let hoehe: Double
     let sichern: ([String]) -> Void
     let groesser: (Double) -> Void
 
     @State private var zeilen: [String] = []
     @State private var gezogen: Double?
+    /// Wie hoch jede Zeile ist (ein langes Stichwort hat mehrere).
+    @State private var hoehen: [Int: Double] = [:]
     @FocusState private var stelle: Int?
 
-    private var f: Double { faktor * (gezogen ?? eigener) }
-
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 9 * f) {
-                if laeuft {
-                    ForEach(Array(stichworte.enumerated()), id: \.offset) { _, wort in
-                        HStack(alignment: .firstTextBaseline, spacing: 0) {
-                            StichwortPunkt(faktor: f)
-                            Text(wort)
-                                .font(schrift)
-                                .foregroundStyle(Farbe.text.wert)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        let f = schriftFaktor
+        let anzahl = laeuft ? stichworte.count : StichwortTippen.gezeigt(zeilen)
+        let oben = obenSteht(anzahl: anzahl, f: f)
+        return ScrollViewReader { leser in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(0..<anzahl), id: \.self) { nummer in
+                        eintrag(nummer, f: f)
+                            .onGeometryChange(for: Double.self) { Double($0.size.height) } action: { hoehen[nummer] = $0 }
+                            .padding(.top, CGFloat(DrehText.abstandStichwort(nummer, oben: oben ?? 0, faktor: f)))
+                            .id(nummer)
                     }
-                } else {
-                    ForEach(Array(0..<(zeilen.count + 1)), id: \.self) { nummer in schreibZeile(nummer) }
                 }
+                // Beim Schreiben kommt jede Zeile bis nach oben.
+                .padding(.bottom, stelle == nil ? Abstand.gross : CGFloat(DrehText.untenFrei(hoehe: hoehe)))
             }
-            .padding(.top, 18)
-            .padding(.bottom, Abstand.gross)
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .weicheKanten(.vertical, breite: CGFloat(DrehText.kante))
+            // Eine andere Zeile, die Tastatur, eine Zeile bricht um: Die Zeile mit der Schreibmarke bleibt ganz zu sehen.
+            .onChange(of: Sicht(stelle: stelle, oben: oben, hoehe: hoehe)) { _, neu in
+                guard let ziel = neu.oben else { return }
+                Bewegung.mit(.wechsel) { leser.scrollTo(ziel, anchor: .top) }
+            }
         }
-        .scrollIndicators(.hidden)
-        .scrollDismissesKeyboard(.interactively)
-        .weicheKanten(.vertical, breite: Abstand.normal)
         .modifier(TextZiehen(eigener: eigener, gezogen: $gezogen, fertig: groesser))
         .onAppear { zeilen = stichworte }
         .onChange(of: stichworte) { _, neu in
             if stelle == nil { zeilen = neu }
         }
         .onChange(of: stelle) { _, neu in
-            guard neu == nil else { return }
-            fertigSchreiben()
+            guard let neu else {
+                fertigSchreiben()
+                return
+            }
+            // Beim Wechsel in eine andere Zeile bleibt keine leere zurück.
+            let rest = StichwortTippen.ohneLeere(zeilen, stelle: neu)
+            if rest.zeilen != zeilen { zeilen = rest.zeilen }
+            if rest.stelle != neu { stelle = rest.stelle }
         }
         .onDisappear { fertigSchreiben() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Bedienkennung.film("stichworte"))
     }
 
-    private var schrift: Font { Schrift.dreh(DrehAufteilung.textStichwort * f, .semibold) }
+    private struct Sicht: Equatable {
+        let stelle: Int?
+        let oben: Int?
+        let hoehe: Double
+    }
 
-    /// Eine Zeile zum Schreiben; die letzte ist immer leer („Stichwort …“).
-    private func schreibZeile(_ nummer: Int) -> some View {
-        let leer = nummer >= zeilen.count
-        return HStack(alignment: .firstTextBaseline, spacing: 0) {
+    /// Wie viel größer als im Soll; höchstens so, dass das längste Wort in eine Zeile passt.
+    private var schriftFaktor: Double {
+        let soll = DrehAufteilung.textStichwort
+        let woerter = WortBreite(laeuft ? stichworte : zeilen + [Self.leer])
+        return woerter.passend(soll * faktor * (gezogen ?? eigener), breite: breite, stichworte: true) / soll
+    }
+
+    /// Die Zeile, die oben steht; nil, wenn das iPhone selbst der Schreibmarke folgt.
+    private func obenSteht(anzahl: Int, f: Double) -> Int? {
+        guard !laeuft, let stelle else { return 0 }
+        let eine = DrehAufteilung.textStichwort * f * 1.2
+        return DrehText.obenBeimSchreiben(stelle: stelle, hoehen: (0..<anzahl).map { hoehen[$0] ?? eine }, feld: hoehe, faktor: f)
+    }
+
+    @ViewBuilder
+    private func eintrag(_ nummer: Int, f: Double) -> some View {
+        if laeuft {
+            reihe(stichworte.indices.contains(nummer) ? stichworte[nummer] : "", f: f)
+        } else {
+            schreibZeile(nummer, f: f)
+        }
+    }
+
+    private func schrift(_ f: Double) -> Font { Schrift.dreh(DrehAufteilung.textStichwort * f, .semibold) }
+
+    /// Punkt und Wort. Jede Zeile bekommt hier ihre Höhe, auch die zum Schreiben und die leere: So ist der Abstand überall gleich.
+    private func reihe(_ wort: String, f: Double) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
             StichwortPunkt(faktor: f)
-                .opacity(leer ? 0 : 1)
-            TextField(
-                "Stichwort", text: zeile(nummer),
-                prompt: Text("Stichwort …").foregroundStyle(Farbe.nebentext.wert.opacity(0.6)), axis: .vertical)
-                .font(schrift)
+            Text(wort)
+                .font(schrift(f))
                 .foregroundStyle(Farbe.text.wert)
-                .tint(Farbe.text.wert)
-                .focused($stelle, equals: nummer)
-                .accessibilityIdentifier(Bedienkennung.film("stichwort_" + String(nummer + 1)))
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .onTapGesture { stelle = nummer }
+    }
+
+    private static let leer = "Stichwort …"
+
+    /// Eine Zeile zum Schreiben; höchstens eine ist leer („Stichwort …“). Das Feld liegt auf einer unsichtbaren Zeile mit demselben
+    /// Wort: Ein leeres Feld ist sonst anders hoch als eines mit Text. Punkt und Feld beginnen beide an deren oberem Rand, nicht auf
+    /// der Grundlinie: Ein leeres Feld meldet eine falsche, dann steht „Stichwort …“ eine halbe Zeile unter seinem Punkt.
+    private func schreibZeile(_ nummer: Int, f: Double) -> some View {
+        let wort = zeilen.indices.contains(nummer) ? zeilen[nummer] : ""
+        return reihe(wort.isEmpty ? Self.leer : wort, f: f)
+            .hidden()
+            .overlay(alignment: .topLeading) {
+                HStack(alignment: .top, spacing: 0) {
+                    StichwortPunkt(faktor: f)
+                        .opacity(nummer < zeilen.count ? 1 : 0)
+                    TextField(
+                        "Stichwort", text: zeile(nummer),
+                        prompt: Text(Self.leer).foregroundStyle(Farbe.nebentext.wert.opacity(0.6)), axis: .vertical)
+                        .font(schrift(f))
+                        .foregroundStyle(Farbe.text.wert)
+                        .tint(Farbe.text.wert)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .focused($stelle, equals: nummer)
+                        .accessibilityIdentifier(Bedienkennung.film("stichwort_" + String(nummer + 1)))
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { stelle = nummer }
     }
 
     private func zeile(_ nummer: Int) -> Binding<String> {
@@ -368,7 +465,7 @@ private struct DrehTakeListe: View {
                                         .font(Schrift.dreh(14 * faktor, .medium))
                                         .minimumScaleFactor(0.7)
                                 }
-                                .foregroundStyle(Farbe.orange.wert)
+                                .foregroundStyle(DrehFarbe.orange.wert)
                             }
                         }
                     }

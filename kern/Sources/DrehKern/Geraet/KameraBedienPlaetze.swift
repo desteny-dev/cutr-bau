@@ -38,8 +38,8 @@ extension DrehBildPlaetze {
 extension DrehAufteilung {
     /// Das Kamera-Blatt: unter dem Bild bis zum unteren Rand des Bildschirms, in voller Breite. So bleibt das Bild frei (Soll-Bild 4).
     public func kameraBlatt(schirmHoehe: Double) -> BildRechteck {
-        let oben = buehne.unten + 14
-        return BildRechteck(x: 0, y: oben, breite: buehne.x * 2 + buehne.breite, hoehe: max(0, schirmHoehe - oben))
+        let oben = bild.unten + 14
+        return BildRechteck(x: 0, y: oben, breite: bild.x * 2 + bild.breite, hoehe: max(0, schirmHoehe - oben))
     }
 }
 

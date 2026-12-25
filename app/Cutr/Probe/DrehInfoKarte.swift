@@ -224,13 +224,17 @@ struct DrehInfoKarte: View, Equatable {
             .foregroundStyle(schrift)
             .frame(width: 22 * f, height: 22 * f)
             .background(grund, in: Circle())
-            .overlay(alignment: .topTrailing) {
+            .overlay {
+                // Soll: ein voller grüner Kreis (Radius 6), seine Mitte 8 rechts und 8 über der Mitte des Buchstabens.
                 if kreis.gedreht {
-                    Image(systemName: "checkmark.circle.fill")
-                        .symbolRenderingMode(.palette)
-                        .font(Schrift.dreh(11 * f, .bold))
-                        .foregroundStyle(Farbe.hintergrund.wert, StandFarbe.erledigt.wert)
-                        .offset(x: 3 * f, y: -3 * f)
+                    Circle()
+                        .fill(DrehFarbe.gruen.wert)
+                        .overlay {
+                            HakenForm()
+                                .stroke(Farbe.hintergrund.wert, style: StrokeStyle(lineWidth: 1.6 * f, lineCap: .round, lineJoin: .round))
+                        }
+                        .frame(width: 12 * f, height: 12 * f)
+                        .offset(x: 8 * f, y: -8 * f)
                 }
             }
     }
@@ -250,7 +254,7 @@ struct DrehInfoKarte: View, Equatable {
         HStack(spacing: Abstand.normal * f) {
             Text("Neu")
                 .font(Schrift.dreh(13 * f, .bold))
-                .foregroundStyle(Farbe.orange.wert)
+                .foregroundStyle(DrehFarbe.orange.wert)
             ForEach(info.neu, id: \.self) { eintrag in
                 HStack(spacing: 6 * f) {
                     if eintrag.art == .kamera {
@@ -328,5 +332,17 @@ struct DrehInfoKarte: View, Equatable {
         .background(offen ? Farbe.akzent.wert : Farbe.fuellung.wert, in: form)
         .background(offen ? Farbe.akzent.wert : Farbe.fuellung.wert, in: form)
         .contentShape(form)
+    }
+}
+
+/// Der kleine Haken im grünen Kreis, gezeichnet auf 12 × 12 Punkten wie im Soll-Bild.
+private struct HakenForm: Shape {
+    func path(in rect: CGRect) -> Path {
+        let e = rect.width / 12
+        var weg = Path()
+        weg.move(to: CGPoint(x: rect.midX - 3 * e, y: rect.midY + 0.2 * e))
+        weg.addLine(to: CGPoint(x: rect.midX - 0.8 * e, y: rect.midY + 2.4 * e))
+        weg.addLine(to: CGPoint(x: rect.midX + 3.2 * e, y: rect.midY - 2.4 * e))
+        return weg
     }
 }

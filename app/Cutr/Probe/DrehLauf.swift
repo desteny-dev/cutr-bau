@@ -93,6 +93,8 @@ final class DrehLauf {
     private(set) var geraetZustand: GeraetZustand?
     /// Der Bereich unter dem Zeiger der Erkennung und die Dreh-Zeit (aus der Steuerung, während der Aufnahme).
     private var zeigerBereich: Kennung?
+    /// Auftrag DN: Wo die Stimme ist (Satz im Text der Szene); nil, solange keine Wörter erkannt sind.
+    private var stimme: StimmenStelle?
     private var drehZeitMs = 0
     /// Die Dreh-Zeit, als die laufende Aufnahme begann (für die Zeit in der Info-Zone).
     private var aufnahmeBeginnMs = 0
@@ -119,7 +121,7 @@ final class DrehLauf {
     private(set) var bilder: FilmBilder?
     /// Der zuletzt gelöschte Take oder (ohne Plan) das zuletzt gelöschte Stück, solange „Rückgängig“ dasteht.
     var loeschHinweis: RueckgaengigEintrag?
-    @ObservationIgnored private var bildTakesGelesen: [Kennung: Take]?
+    @ObservationIgnored private var bildSuche = BildSuche()
     @ObservationIgnored private var bildTask: Task<Void, Never>?
     /// Im Dreh mit Kameras: das Bild dieser Kamera ist gewählt.
     private(set) var bildKamera: KameraBuchstabe?
@@ -302,7 +304,8 @@ final class DrehLauf {
         var live: FilmLive?
         if laeuft {
             // Die laufende Zeit zeichnet ihre eigene Ansicht (`laufMs`); hier stünde sie nur im Weg (die Seite änderte sich dauernd).
-            live = FilmLive(bereichId: zeigerBereich, satz: stand?.satz, gelaufenMs: 0, anlauf: anlauf)
+            live = FilmLive(bereichId: stimme?.bereichId ?? zeigerBereich ?? stand?.teilId, satz: stimme?.satz, gelaufenMs: 0,
+                            anlauf: anlauf)
         }
         return FilmSeitenEingabe(
             plan: filmPlan, video: video, tempo: tempo,
@@ -378,6 +381,10 @@ final class DrehLauf {
                 try AufnahmeAusruestung.standard(abgleich: abgleich, format: format, seite: kameraSeite)
             }
             ausruestung = neu
+            // Auftrag DN: Die Kamera hat eine Datei fertig: Jetzt gibt es ihr Vorschaubild.
+            await neu.dienst.clipMelderSetzen { @Sendable [weak self] _ in
+                Task { @MainActor [weak self] in self?.dateiFertig() }
+            }
             // Auftrag KE: Das Blatt hört schon vor dem Vorbereiten zu; danach liest es alles und legt die Bildrate fest, die
             // die Clips des Videos schon haben.
             let ablage = neu.dienst.ablage
@@ -709,6 +716,7 @@ final class DrehLauf {
         steuerung = nil
         stand = nil
         zeigerBereich = nil
+        stimme = nil
         drehZeitMs = 0
     }
 
@@ -878,7 +886,9 @@ final class DrehLauf {
         wiedergabeBeenden()
         if losfilmen {
             if !sitzung.siehtFilm {
-                guard let stueck = sitzung.stueck ?? gewaehltesStueck ?? plan.alleTeile.last?.id else { return }
+                guard let stueck = sitzung.stueck ?? gewaehltesStueck ?? grundlage.freiStuecke.last(where: { $0.dauerMs > 0 })?.id else {
+                    return
+                }
                 sitzung.stueckAntippen(stueck, stuecke: grundlage.freiStuecke)
             }
         } else {
@@ -1121,6 +1131,12 @@ final class DrehLauf {
     /// Was die Daten der App von diesem Dreh schon haben (`umgebung.merken`).
     @ObservationIgnored private var gemerkteEreignisse: [Ereignis] = []
 
+    /// Bei fester Reihenfolge der Teile (Dreh mit Kameras) steht die Stimme in der Ansicht: erst, wenn Wörter erkannt sind.
+    private static func stimme(_ ansicht: SteuerungsAnsicht) -> StimmenStelle? {
+        guard ansicht.stelle != nil, let teil = ansicht.teilId, let satz = ansicht.satz else { return nil }
+        return StimmenStelle(bereichId: teil, satz: satz)
+    }
+
     /// Holt den Stand der Steuerung; läuft ein Countdown, ein Take oder der Nachlauf, tickt der Takt alle 250 ms.
     private func auffrischen() async {
         guard let steuerung else {
@@ -1130,9 +1146,11 @@ final class DrehLauf {
             return
         }
         let neu: DrehSeitenStand
+        var gehoert: StimmenStelle?
         if let kopplung {
             let ansicht = await kopplung.ansicht()
             neu = DrehSeitenStand(ansicht)
+            gehoert = Self.stimme(ansicht.drehen)
             let punkte = ansicht.geraete.map { AufnahmeGeraet($0) }
             if punkte != kameraGeraete { kameraGeraete = punkte }
         } else if dreh?.art == .dynamisch {
@@ -1140,13 +1158,16 @@ final class DrehLauf {
             let ansicht = await steuerung.ansicht()
             let bereich = await steuerung.bereichZeiger()
             if bereich != zeigerBereich { zeigerBereich = bereich }
+            if let stelle = await steuerung.stimme() { gehoert = sitzung.spanne?.raster.imText(stelle) }
             drehZeitMs = ansicht.zeitMs
             neu = DrehSeite.dynamischerStand(ansicht, zeigerBereich: zeigerBereich, plan: plan)
         } else {
             let ansicht = await steuerung.ansicht()
             drehZeitMs = ansicht.zeitMs
             neu = DrehSeitenStand(ansicht)
+            gehoert = Self.stimme(ansicht)
         }
+        if gehoert != stimme { stimme = gehoert }
         // Nur setzen, was sich geändert hat: Der Takt kommt viermal in der Sekunde, die Seite soll dabei stehen bleiben.
         let neueEreignisse = mitNachgetragenen(await steuerung.ereignisse())
         if neueEreignisse != ereignisse { ereignisse = neueEreignisse }
@@ -1184,7 +1205,7 @@ final class DrehLauf {
     }
 
     /// Auftrag FP2: Liest die Bilder der gedrehten Stücke neu, sobald sich ein Take geändert hat (abseits des Haupt-Fadens; nicht
-    /// während einer Aufnahme).
+    /// während einer Aufnahme). Auftrag DN: und sobald die Kamera eine Datei fertig hat (`dateiFertig`).
     private func bilderAuffrischen() {
         guard !FilmLeiste.laeuft(phase) else { return }
         let drehs = eigeneDrehs
@@ -1192,8 +1213,7 @@ final class DrehLauf {
         var takes = FilmSeite.bildTakes(lage.takes, ohnePlan: losfilmen, imFilm: DrehTakes.imFilm(lage))
         // Auftrag DR: Auch jeder Take der Liste hat sein Bild (unter seiner eigenen Kennung).
         for take in lage.takes { if let id = take.takeId { takes[id] = take } }
-        guard takes != bildTakesGelesen else { return }
-        bildTakesGelesen = takes
+        guard bildSuche.beginnt(takes) else { return }
         let ordner = AufnahmeAusruestung.ordner()
         bildTask?.cancel()
         let gesucht = takes
@@ -1201,10 +1221,16 @@ final class DrehLauf {
             let gelesen = await Task.detached(priority: .utility) {
                 FilmQuelle.stellen(gesucht, drehs: drehs, ordner: ordner)
             }.value
-            guard let self, !Task.isCancelled, let gelesen else { return }
-            self.bildStellen = gelesen.stellen
+            guard !Task.isCancelled, let self, let gelesen else { return }
+            if gelesen.stellen != self.bildStellen { self.bildStellen = gelesen.stellen }
             if self.bilder == nil { self.bilder = FilmBilder(ordner: gelesen.filme) }
         }
+    }
+
+    /// Eine Aufnahme steht in der Ablage (`AufnahmeDienst.clipMelderSetzen`). Läuft schon die nächste, kommt ihr Bild nach deren Stopp.
+    private func dateiFertig() {
+        bildSuche.dateiFertig()
+        bilderAuffrischen()
     }
 
     private func taktAnpassen() {

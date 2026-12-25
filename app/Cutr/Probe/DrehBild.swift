@@ -46,10 +46,12 @@ struct AufnahmeEckWarnung: View {
 
 /// Was SwiftUI über das Live-Bild legt: das Gitter genau auf dem Rechteck, in dem das Bild liegt, und der Satz, wenn die Haltung
 /// nicht zum Format passt. Schärfe, Zu hell und Wasserwaage zeichnet die Vorschau selbst (`KameraHilfenAnsicht`); sie erfährt von
-/// hier, welche Hilfen an sind, und nur von hier. Ohne Quelle (Platzhalter, Test-Video) liegt das Gitter auf der ganzen Fläche.
+/// hier, welche Hilfen an sind, und nur von hier. Ohne Quelle (Platzhalter, Test-Video) liegt das Gitter auf dem ganzen Bild.
 struct AufnahmeBildUeberlagerung: View {
     let hilfen: Set<AufnahmeBildHilfe>
     let quelle: BildHilfenQuelle?
+    /// Das ganze Bild (`DrehAufteilung.bildInhalt`), mittig hinter dieser Fläche. Darauf liegt das Gitter; der Satz bleibt in der Fläche.
+    let inhalt: BildRechteck
 
     /// Haltung und Format ändern sich selten: Zweimal je Sekunde nachsehen reicht.
     private static let nachsehenS = 0.5
@@ -70,12 +72,14 @@ struct AufnahmeBildUeberlagerung: View {
 
     private func zeichnen(_ stand: BildHilfenStand?) -> some View {
         GeometryReader { flaeche in
-            let bild = stand?.bildRechteck(flaecheBreite: flaeche.size.width, flaecheHoehe: flaeche.size.height)
-                ?? BildRechteck(x: 0, y: 0, breite: flaeche.size.width, hoehe: flaeche.size.height)
+            let bild = stand?.bildRechteck(flaecheBreite: inhalt.breite, flaecheHoehe: inhalt.hoehe)
+                ?? BildRechteck(x: 0, y: 0, breite: inhalt.breite, hoehe: inhalt.hoehe)
             ZStack(alignment: .top) {
                 if hilfen.contains(.gitter) {
                     gitter(bild)
                         .stroke(Farbe.text.wert.opacity(0.26), lineWidth: 1)
+                        .frame(width: CGFloat(inhalt.breite), height: CGFloat(inhalt.hoehe))
+                        .frame(width: flaeche.size.width, height: flaeche.size.height)
                         .accessibilityHidden(true)
                 }
                 if let satz = stand?.hinweis {

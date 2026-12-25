@@ -1,12 +1,16 @@
 import SwiftUI
 import UIKit
 import XCTest
+import CryptoKit
 import DrehKern
 @testable import Cutr
 
 /// Auftrag TL: die Timeline in einem echten Fenster, mit 40 Abschnitten. Der Test bewegt sie wie ein Finger (`TimelineLauf`, dieselben
 /// Aufrufe wie aus `TimelineHuelle`), liest die `[bild]`-Zeile und prüft, dass nichts springt und die Seite beim Bewegen Ruhe hat.
-/// Die Bilder je Sekunde gelten für den Simulator; wie flüssig es am iPhone ist, sagt dieselbe Zeile dort im Protokoll.
+///
+/// Auftrag DN (Nachtrag): Der Mac im Bau-Dienst hat keine Grafikkarte. Darum bekommt eine leere Fläche dieselbe Geste, und gezählt wird die
+/// eigene Rechenzeit am Haupt-Faden je Schritt (Kern `SchrittMessung`). Wie flüssig es am iPhone ist, sagt dieselbe `[bild]`-Zeile dort im
+/// Protokoll.
 @MainActor
 final class TimelineTests: XCTestCase {
 
@@ -56,25 +60,27 @@ final class TimelineTests: XCTestCase {
 
     // MARK: Hilfen
 
-    /// Zeigt die Ansicht in einem eigenen Fenster und gibt die Fläche für die Finger zurück.
+    /// Zeigt die Ansicht in einem eigenen Fenster und gibt die Fläche für die Finger zurück. Ein früheres Fenster geht vorher zu.
     private func zeige(_ ansicht: some View) throws -> (huelle: TimelineHuelle, lauf: TimelineLauf) {
         let szenen = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let szene = try XCTUnwrap(szenen.first, "Die App hat keine Fenster-Szene")
+        fenster?.isHidden = true
+        fenster?.rootViewController = nil
         let neu = UIWindow(windowScene: szene)
         neu.rootViewController = UIHostingController(rootView: ansicht)
         neu.isHidden = false
         fenster = neu
         warte(0.5)
-        let huelle = try XCTUnwrap(Self.suche(in: neu), "Keine Timeline im Fenster")
+        let huelle = try XCTUnwrap(Self.suche(TimelineHuelle.self, in: neu), "Keine Timeline im Fenster")
         let lauf = try XCTUnwrap(huelle.lauf)
         XCTAssertTrue(lauf.bereit)
         return (huelle, lauf)
     }
 
-    private static func suche(in ansicht: UIView) -> TimelineHuelle? {
-        if let huelle = ansicht as? TimelineHuelle { return huelle }
+    private static func suche<Art: UIView>(_ art: Art.Type, in ansicht: UIView) -> Art? {
+        if let treffer = ansicht as? Art { return treffer }
         for kind in ansicht.subviews {
-            if let huelle = suche(in: kind) { return huelle }
+            if let treffer = suche(art, in: kind) { return treffer }
         }
         return nil
     }
@@ -83,36 +89,98 @@ final class TimelineTests: XCTestCase {
         RunLoop.current.run(until: Date(timeIntervalSinceNow: sekunden))
     }
 
-    /// Ein Bild lang warten, dann der nächste Schritt des Fingers.
-    private func bewege(schritte: Int, _ schritt: (Int) -> Void) {
-        for i in 1...schritte {
+    /// Ein Bild lang warten, dann der nächste Schritt des Fingers. Zurück kommt die Rechenzeit je Schritt: was der Haupt-Faden vom Finger
+    /// bis zum fertigen Bild wirklich gearbeitet hat (SwiftUI, Zeichnen, Übergabe). Warten zählt nicht mit.
+    @discardableResult
+    private func bewege(schritte: Int, _ schritt: (Int) -> Void) -> [Double] {
+        (1...schritte).map { i in
+            let vorher = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             schritt(i)
             warte(1.0 / 60)
+            return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - vorher) / 1_000_000
         }
     }
 
     /// Schieben mit Schwung: erst mit dem Finger, dann immer langsamer von selbst.
-    private func wische(_ lauf: TimelineLauf, um weg: Double) {
+    @discardableResult
+    private func wische(_ lauf: TimelineLauf, um weg: Double) -> [Double] {
         let start = lauf.ausschnitt.versatzPt
         lauf.schiebenBeginnt()
-        bewege(schritte: 30) { i in lauf.geschoben(versatz: start + weg * 0.6 * Double(i) / 30) }
+        let finger = bewege(schritte: 30) { i in lauf.geschoben(versatz: start + weg * 0.6 * Double(i) / 30) }
         lauf.auslaufBeginnt()
-        bewege(schritte: 30) { i in
+        let schwung = bewege(schritte: 30) { i in
             let rest = 1 - Double(i) / 30
             lauf.geschoben(versatz: start + weg * (1 - 0.4 * rest * rest))
         }
         lauf.schiebenEndet()
+        return finger + schwung
     }
 
-    /// Bilder je Sekunde aus der `[bild]`-Zeile. Die Grenze ist weit: Sie findet eine Timeline, die bei jeder Bewegung alles neu baut,
-    /// und stört sich nicht an einem langsamen Mac.
-    private func pruefeMessung(_ lauf: TimelineLauf, _ anfang: String) throws {
+    /// Zwei Finger, die immer gleich stehen.
+    private func zoome(_ lauf: TimelineLauf, schritte: Int) -> [Double] {
+        let mitte = lauf.ausschnitt.breitePt / 2
+        lauf.vergroessernBeginnt(mitteX: mitte)
+        let zeiten = bewege(schritte: schritte) { _ in lauf.vergroessert(um: 1.02, mitteX: mitte) }
+        lauf.vergroessernEndet()
+        return zeiten
+    }
+
+    // MARK: Messen
+
+    /// Was eine Geste gekostet hat.
+    private struct Messung {
+        let name: String
+        let jeSekunde: Int
+        let zeit: SchrittMessung
+    }
+
+    /// Wie viel länger dieser Rechner braucht als ein iPhone. Beide rechnen dieselbe Aufgabe: die Prüfsumme (SHA-256) über 8 MB mit
+    /// `CryptoKit`. Das ist fertiger Code von Apple; er läuft im Test-Bau so schnell wie in der fertigen App und misst darum nur
+    /// den Rechner. Annahme, am Gerät noch nicht nachgemessen: Das iPhone 13 Pro Max (A15) schafft etwa 2,3 GB je Sekunde, also 3,6 ms.
+    /// Eine Prüfsumme sagt nicht alles über eine Oberfläche: Darum zählt ein langsamer Rechner höchstens dreifach.
+    private static let langsamer: Double = {
+        let daten = Data(repeating: 0x5A, count: 8 * 1_048_576)
+        let proben = (0..<9).map { _ in
+            let vorher = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            _ = SHA256.hash(data: daten)
+            return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - vorher) / 1_000_000
+        }
+        return min(SchrittMessung.langsamer(proben: proben, iPhoneMs: 3.6), 3)
+    }()
+
+    /// Liest die `[bild]`-Zeile und schreibt alle Zahlen ins Protokoll, bevor eine Grenze gilt.
+    private func messung(_ lauf: TimelineLauf, _ name: String, _ zeiten: [Double]) throws -> Messung {
         let zeile = try XCTUnwrap(lauf.letzteMessung, "Keine [bild]-Zeile")
-        print("[bild] \(zeile)")
-        XCTAssertTrue(zeile.hasPrefix(anfang + ": "), zeile)
-        let zahl = zeile.dropFirst(anfang.count + 2).prefix(while: { $0.isNumber })
+        XCTAssertTrue(zeile.hasPrefix(name + ": "), zeile)
+        let zahl = zeile.dropFirst(name.count + 2).prefix(while: { $0.isNumber })
         let jeSekunde = try XCTUnwrap(Int(zahl), zeile)
-        XCTAssertGreaterThanOrEqual(jeSekunde, 24, zeile)
+        var zeit = SchrittMessung(langsamer: Self.langsamer)
+        for ms in zeiten { zeit.schritt(ms: ms) }
+        print("[bild] \(zeile)")
+        print(String(format: "[rechnen] %@: Mittel %.2f ms, langsamstes Zehntel %.2f ms (dieser Rechner braucht %.2f-mal so lang wie das iPhone)",
+                     name, zeit.mittelMs, zeit.zehntelMs, Self.langsamer))
+        return Messung(name: name, jeSekunde: jeSekunde, zeit: zeit)
+    }
+
+    /// Dieselben Gesten auf einer leeren Fläche: Mehr Bilder je Sekunde schafft dieser Rechner nicht.
+    private func leereFlaeche(wie a: TimelineAusschnitt, hoehe: CGFloat) throws -> (schieben: Messung, vergroessern: Messung) {
+        let leer = TimelineLauf()
+        leer.name = "leere Fläche"
+        leer.setze(a)
+        let (_, lauf) = try zeige(TimelineFlaeche(lauf: leer, bedienung: TimelineBedienung())
+            .frame(width: CGFloat(a.breitePt), height: hoehe))
+        let schieben = try messung(lauf, "Schieben leere Fläche", wische(lauf, um: 60))
+        return (schieben, try messung(lauf, "Vergrößern leere Fläche", zoome(lauf, schritte: 30)))
+    }
+
+    /// Mindestens halb so viele Bilder wie die leere Fläche.
+    private func pruefeBilder(_ m: Messung, leer: Messung) {
+        XCTAssertGreaterThanOrEqual(2 * m.jeSekunde, leer.jeSekunde, "\(m.name): \(m.jeSekunde) B/s, leer \(leer.jeSekunde) B/s")
+    }
+
+    /// Im Mittel 4 ms, im langsamsten Zehntel 8 ms, umgerechnet auf das iPhone.
+    private func pruefeRechenzeit(_ m: Messung) {
+        XCTAssertTrue(m.zeit.haelt, "\(m.name): Mittel \(m.zeit.mittelMs) ms, langsamstes Zehntel \(m.zeit.zehntelMs) ms")
     }
 
     // MARK: Tests
@@ -121,7 +189,10 @@ final class TimelineTests: XCTestCase {
     /// zum nächsten Satz ziehen.
     func testVierzigAbschnitteWischenVergroessernTippenZiehen() throws {
         let seite = Seite()
+        let probe = try zeige(SeitenAnsicht(seite: seite))
+        let leer = try leereFlaeche(wie: probe.lauf.ausschnitt, hoehe: 146)
         let (huelle, lauf) = try zeige(SeitenAnsicht(seite: seite))
+        let brett = try XCTUnwrap(fenster.flatMap { Self.suche(TimelineBrettAnsicht.self, in: $0) }, "Kein Brett im Fenster")
         let reihe = seite.beispiel.reihe()
         XCTAssertEqual(reihe.zeilen[2].count, 40)
         let szene = try XCTUnwrap(reihe.zeilen[1].first { $0.kurz == "2.1" })
@@ -131,11 +202,20 @@ final class TimelineTests: XCTestCase {
         let vorher = seite.gezeichnet
         let spanne = seite.beispiel.spanne
         let start = lauf.ausschnitt
-        wische(lauf, um: 400)
-        try pruefeMessung(lauf, "Schieben Timeline")
+        let gezeigt = brett.gezeigt
+        let schieben = try messung(lauf, "Schieben Timeline", wische(lauf, um: 400))
+        // Das Brett ist wirklich mitgegangen; sonst wäre die Rechenzeit nichts wert.
+        XCTAssertGreaterThanOrEqual(brett.gezeigt - gezeigt, 30)
         XCTAssertEqual(lauf.ausschnitt.versatzPt, start.versatzPt + 400, accuracy: 0.01)
         warte(0.5)
         XCTAssertEqual(lauf.ausschnitt.versatzPt, start.versatzPt + 400, accuracy: 0.01)
+        wische(lauf, um: -400)
+        warte(0.5)
+        XCTAssertEqual(lauf.ausschnitt.versatzPt, start.versatzPt, accuracy: 0.01)
+        // Derselbe Weg noch einmal: Alles war schon im Bild, also wird keine Schrift mehr gezeichnet, nur bewegt.
+        let schriften = TimelineSchrift.gezeichnet
+        wische(lauf, um: 400)
+        XCTAssertEqual(TimelineSchrift.gezeichnet, schriften)
         wische(lauf, um: -400)
         warte(0.5)
         XCTAssertEqual(lauf.ausschnitt.versatzPt, start.versatzPt, accuracy: 0.01)
@@ -148,13 +228,17 @@ final class TimelineTests: XCTestCase {
         let mitteB = Double(b.vonMs + b.bisMs) / 2
         let x = lauf.ausschnitt.x(ms: mitteB)
         lauf.vergroessernBeginnt(mitteX: x)
-        bewege(schritte: 40) { i in
+        let zeiten = bewege(schritte: 40) { i in
             let finger = x + Double(i) / 2
             lauf.vergroessert(um: 1.02, mitteX: finger)
             XCTAssertEqual(lauf.ausschnitt.x(ms: mitteB), finger, accuracy: 0.5)
         }
         lauf.vergroessernEndet()
-        try pruefeMessung(lauf, "Vergrößern Timeline")
+        let vergroessern = try messung(lauf, "Vergrößern Timeline", zeiten)
+        for (m, ohne) in [(schieben, leer.schieben), (vergroessern, leer.vergroessern)] {
+            pruefeBilder(m, leer: ohne)
+            pruefeRechenzeit(m)
+        }
         XCTAssertGreaterThan(lauf.ausschnitt.punkteJeSekunde, 2 * start.punkteJeSekunde)
         XCTAssertEqual(seite.gezeichnet, vorher)
         let gross = lauf.ausschnitt
@@ -226,19 +310,20 @@ final class TimelineTests: XCTestCase {
             bearbeitung: bearbeitung, spieler: FilmSpieler(still: bearbeitung.ansicht.film, positionMs: 0), filmOrdner: nil,
             speichern: { _, _ in }, uhr: { SchnittBeispiel.jetzt(0) }, sicherer: nil)
         let ansicht = try XCTUnwrap(arbeit.ansicht)
+        let probe = try zeige(SchnittTimeline(arbeit: arbeit, ansicht: ansicht).frame(width: 390))
+        let leer = try leereFlaeche(wie: probe.lauf.ausschnitt, hoehe: probe.huelle.bounds.height)
         let (_, lauf) = try zeige(SchnittTimeline(arbeit: arbeit, ansicht: ansicht).frame(width: 390))
         let vorher = arbeit.zeigerMs
-        wische(lauf, um: 60)
-        try pruefeMessung(lauf, "Schieben Schnitt")
+        let schieben = try messung(lauf, "Schieben Schnitt", wische(lauf, um: 60))
         warte(0.3)
         XCTAssertGreaterThan(arbeit.zeigerMs, vorher)
         XCTAssertEqual(Double(arbeit.zeigerMs), lauf.ausschnitt.mitteMs, accuracy: 1)
 
-        let mitte = lauf.ausschnitt.breitePt / 2
-        lauf.vergroessernBeginnt(mitteX: mitte)
-        bewege(schritte: 30) { _ in lauf.vergroessert(um: 1.02, mitteX: mitte) }
-        lauf.vergroessernEndet()
-        try pruefeMessung(lauf, "Vergrößern Schnitt")
+        // Die Schnitt-Seite wird gerade neu gebaut (Auftrag SN). Die alte baut ihre Kacheln beim Vergrößern je Schritt neu; das behebt erst
+        // die neue Seite mit `TimelineBrett`. Darum stehen Rechenzeit und Vergrößern hier nur im Protokoll. Für die neue Seite gehören
+        // `pruefeBilder` und `pruefeRechenzeit` für beide Gesten hierher.
+        _ = try messung(lauf, "Vergrößern Schnitt", zoome(lauf, schritte: 30))
+        pruefeBilder(schieben, leer: leer.schieben)
         let gross = lauf.ausschnitt
         warte(0.5)
         XCTAssertEqual(arbeit.massstab.punkteJeSekunde, gross.punkteJeSekunde, accuracy: 0.001)

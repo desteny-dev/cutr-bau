@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import DrehKern
 
 /// Katalog-Einträge zu Auftrag DR: die Dreh-Seite mit genau den Inhalten der Soll-Bilder (`plan/soll_dreh/soll_1` bis `soll_5`), damit
@@ -66,6 +67,47 @@ enum KatalogDR {
         ]
     }
 
+    // MARK: - Die Bilder (Auftrag DN)
+
+    /// So viele verschiedene Beispiele gibt es: Ausschnitte des freien Katalog-Fotos.
+    private static let ausschnitte = [
+        CGRect(x: 0.30, y: 0.22, width: 0.45, height: 0.45), CGRect(x: 0, y: 0, width: 0.6, height: 0.6),
+        CGRect(x: 0.4, y: 0.4, width: 0.6, height: 0.6),
+    ]
+
+    private static func bildName(_ nummer: Int) -> String { "beispiel_\(nummer % ausschnitte.count).mov" }
+
+    /// Statt der Aufnahmen: Jedes Stück und jeder Take zeigt ein anderes Bild, sofort da und auf demselben Weg wie in der App.
+    @MainActor
+    private static let beispielBilder: FilmBilder = {
+        var bilder: [String: FilmBildDaten] = [:]
+        let foto = Bundle.main.url(forResource: "schneeflocke", withExtension: "jpg").flatMap { UIImage(contentsOfFile: $0.path) }?.cgImage
+        if let foto {
+            for (nummer, teil) in ausschnitte.enumerated() {
+                let flaeche = CGRect(
+                    x: teil.minX * CGFloat(foto.width), y: teil.minY * CGFloat(foto.height),
+                    width: teil.width * CGFloat(foto.width), height: teil.height * CGFloat(foto.height)).integral
+                if let bild = foto.cropping(to: flaeche) { bilder[bildName(nummer)] = FilmBildDaten(bild: bild) }
+            }
+        }
+        return FilmBilder(ordner: FileManager.default.temporaryDirectory, beispiele: bilder)
+    }()
+
+    private static var takeBilder: [String: SchnittBild] {
+        var bilder: [String: SchnittBild] = [:]
+        for (nummer, take) in DrehSollBeispiel.takes.enumerated() { bilder[take.id] = SchnittBild(dateiname: bildName(nummer), ms: 0) }
+        return bilder
+    }
+
+    /// Ohne Plan: die Stücke der Reihe als Film, gerechnet wie in der App (`FilmSeite.drehFilm`).
+    private static func stueckFilm(_ reihe: FilmReihe) -> Film {
+        var stellen: [Kennung: DateiStelle] = [:]
+        for (nummer, stueck) in (reihe.zeilen.first ?? []).enumerated() {
+            stellen[stueck.id] = DateiStelle(dateiname: bildName(nummer), vonMs: 0, bisMs: stueck.bisMs - stueck.vonMs)
+        }
+        return FilmSeite.drehFilm(reihe, stellen: stellen)
+    }
+
     // MARK: - Die Seiten
 
     private static var iPhone: [AufnahmeGeraet] { [KatalogFP.einIPhone(nimmtAuf: false)] }
@@ -91,11 +133,14 @@ enum KatalogDR {
     private static func seite(_ eingabe: FilmSeitenEingabe, mitPlan: Bool = true, massstab: SchnittMassstab = DrehSollBeispiel.massstab,
                               takesOffen: Bool = false, kameraBlattOffen: Bool = false,
                               schirm: DrehBildschirm? = nil) -> FilmSeitenAnsicht {
-        FilmSeitenAnsicht(
-            stand: FilmSeite.bauen(eingabe), mitPlan: mitPlan, kamera: AnyView(AufnahmeBildPlatzhalter()),
+        let stand = FilmSeite.bauen(eingabe)
+        return FilmSeitenAnsicht(
+            stand: stand, mitPlan: mitPlan, kamera: AnyView(AufnahmeBildPlatzhalter()),
             film: AnyView(AufnahmeBildPlatzhalter()), stichworte: mitPlan ? [] : DrehSollBeispiel.stichworte,
-            takes: mitPlan ? DrehSollBeispiel.takes : [], laufMs: { DrehSollBeispiel.aufnahmeMs },
+            takes: mitPlan ? DrehSollBeispiel.takes : [], takeBilder: mitPlan ? takeBilder : [:],
+            laufMs: { DrehSollBeispiel.aufnahmeMs },
             kameraBlatt: KatalogFP.kameraBlatt(), bildHilfen: [.gitter], massstab: massstab,
+            bildFilm: mitPlan ? nil : stueckFilm(stand.reihe), bilder: beispielBilder,
             aktionen: FilmSeitenAktionen(wenden: {}), takesOffenVorgabe: takesOffen,
             kameraBlattVorgabe: kameraBlattOffen ? .belichtung : nil, bildschirmVorgabe: schirm)
     }

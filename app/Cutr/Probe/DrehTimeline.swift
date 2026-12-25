@@ -6,8 +6,8 @@ import DrehKern
 //
 // Ein Finger schiebt, zwei Finger vergrößern um die Stelle zwischen ihnen, ein Tipp wählt. Alles, was sich dabei bewegt, wohnt in
 // `TimelineLauf` und nicht in der Seite: Die Seite zeichnet sich beim Schieben nicht neu und erfährt nur Ergebnisse (gewählt, Strich
-// losgelassen, neuer Maßstab). Wo was liegt und was ein Finger trifft, sagt der Kern (`TimelineLage`); gezeichnet wird in
-// `TimelineZeichnung.swift`.
+// losgelassen, neuer Maßstab). Wo was liegt und was ein Finger trifft, sagt der Kern (`TimelineLage`); zu sehen ist es in
+// `TimelineBrett.swift`.
 
 /// Ein Stück wird gezogen: welches und wie weit (Punkte).
 struct StueckZug: Equatable {
@@ -93,7 +93,7 @@ struct DrehTimeline: View {
         let start = anfang(lage)
         let eingang = TimelineEingang(
             gesamtMs: reihe.gesamtMs, vonMs: reihe.spanneVonMs, bisMs: reihe.spanneBisMs, zeigerMs: reihe.zeigerMs,
-            laeuftBisMs: ohneBewegung || Bewegung.reduziert ? nil : reihe.laeuftBisMs, anlauf: reihe.anlauf,
+            laeuftBisMs: ohneBewegung ? nil : reihe.laeuftBisMs, anlauf: reihe.anlauf,
             neuGewaehlt: reihe.neuGewaehlt, mitPlan: mitPlan, zurueck: zurueck, breite: lage.breite)
         return ZStack(alignment: .topLeading) {
             TimelineGrundEbene(lauf: lauf, lage: lage, start: start, reihe: reihe, spanne: spanne)
@@ -343,7 +343,7 @@ struct DrehTimeline: View {
 // MARK: - Ebenen
 // Jede Ebene liest den Lauf selbst: Beim Schieben zeichnen sich nur diese neu, nicht `DrehTimeline` und nicht die Seite.
 
-/// Lineal und Stücke (ohne Plan: das nächste, leere Stück).
+/// Lineal und Stücke (ohne Plan: das nächste, leere Stück). SwiftUI gibt nur den neuen Ausschnitt weiter; die Ebenen wandern.
 private struct TimelineGrundEbene: View {
     let lauf: TimelineLauf
     let lage: TimelineLage
@@ -354,12 +354,12 @@ private struct TimelineGrundEbene: View {
     var body: some View {
         let a = lauf.bereit ? lauf.ausschnitt : start
         let zeigerMs = lauf.bereit ? lauf.zeigerMs : Double(reihe.zeigerMs)
-        Canvas { ctx, _ in
-            let kapsel = TimelineMaler.kapsel(ctx, lage: lage, zeigerX: a.x(ms: zeigerMs), ms: zeigerMs)
-            TimelineMaler.lineal(ctx, lage: lage, a, kapsel: kapsel)
-            TimelineMaler.reihen(ctx, lage: lage, zeilen: reihe.zeilen, a, spanne: spanne)
+        ZStack(alignment: .topLeading) {
+            TimelineBrett(lage: lage, zeilen: reihe.zeilen, ausschnitt: a, zeigerMs: zeigerMs, spanne: spanne)
             if reihe.neu {
-                TimelineMaler.neu(ctx, lage: lage, a, nummer: (reihe.zeilen.first?.count ?? 0) + 1, gewaehlt: reihe.neuGewaehlt)
+                Canvas { ctx, _ in
+                    TimelineMaler.neu(ctx, lage: lage, a, nummer: (reihe.zeilen.first?.count ?? 0) + 1, gewaehlt: reihe.neuGewaehlt)
+                }
             }
         }
         .accessibilityHidden(true)
@@ -378,10 +378,7 @@ private struct TimelineVornEbene: View {
     var body: some View {
         let a = lauf.bereit ? lauf.ausschnitt : start
         let ms = lauf.bereit ? lauf.zeigerMs : Double(zeigerMs)
-        Canvas { ctx, _ in
-            if let spanne { TimelineMaler.spanne(ctx, lage: lage, a, spanne, mitGriffen: mitGriffen) }
-            TimelineMaler.zeiger(ctx, lage: lage, x: a.x(ms: ms), ms: ms)
-        }
+        TimelineVornBrett(lage: lage, ausschnitt: a, zeigerMs: ms, spanne: spanne, mitGriffen: mitGriffen)
         .accessibilityHidden(true)
     }
 }

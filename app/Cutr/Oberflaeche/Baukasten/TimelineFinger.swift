@@ -90,10 +90,10 @@ final class TimelineLauf {
     }
 
     /// Der Zeiger soll dort stehen. `folgt`: Die Ansicht läuft mit ihm mit. `laeuftBis`: Bis dahin läuft er selbst mit der Uhr weiter;
-    /// ein neuer `anlauf` („Nochmal“) beginnt auch im selben Satz wieder vorn.
+    /// ein neuer `anlauf` („Nochmal“) beginnt auch im selben Satz wieder vorn. Bei „Bewegung reduzieren“ rückt er dabei jede Sekunde weiter.
     func zeiger(_ ms: Int, gleitet: Bool, folgt: Bool, laeuftBis: Int? = nil, anlauf: Int = 0) {
         laeuftMit = folgt
-        gleiten.zu(ms, uhr: Self.uhr, gleitet: gleitet, laeuftBis: laeuftBis, anlauf: anlauf)
+        gleiten.zu(ms, uhr: Self.uhr, gleitet: gleitet, laeuftBis: laeuftBis, anlauf: anlauf, stufig: Bewegung.reduziert)
         zeigerMs = gleiten.stelle(uhr: Self.uhr)
         if mittig {
             fahrt = nil

@@ -255,7 +255,10 @@ struct RhythmusAbschnitt: View {
                         .contentShape(Rectangle())
                     }
                     .accessibilityIdentifier(Bedienkennung.rhythmus("reihe_" + schluessel(zeile)))
-                    if istOffen { videos(zeile) }
+                    if istOffen {
+                        VStack(alignment: .leading, spacing: 0) { videos(zeile) }
+                            .transition(.modifier(active: RhythmusZugeklappt(zu: true), identity: RhythmusZugeklappt(zu: false)))
+                    }
                 }
             }
         }
@@ -276,6 +279,19 @@ struct RhythmusAbschnitt: View {
             })
         }
         .accessibilityIdentifier(Bedienkennung.rhythmus("neu_" + schluessel(zeile)))
+    }
+}
+
+/// Zugeklappt heißt: nicht vorhanden. Beim Zuklappen blenden die Videos noch kurz aus; für VoiceOver und für Tipps sind sie dabei
+/// schon weg.
+private struct RhythmusZugeklappt: ViewModifier {
+    let zu: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(zu ? 0 : 1)
+            .allowsHitTesting(!zu)
+            .accessibilityHidden(zu)
     }
 }
 

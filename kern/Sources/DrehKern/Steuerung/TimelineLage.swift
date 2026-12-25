@@ -403,7 +403,9 @@ extension TimelineAusschnitt {
 }
 
 /// Auftrag TL: Die Seite meldet den Zeiger nur ab und zu. Dazwischen gleitet er; ein großer Sprung (oder zurück) steht sofort. Während
-/// der Aufnahme kommt nur der Anfang jedes Satzes: Dann läuft er mit der Uhr weiter und wartet am Ende des Satzes auf die Stimme.
+/// der Aufnahme kommt nur, ab wo er läuft und bis wohin: ohne erkannte Wörter der Anfang der Spanne, sonst der Anfang des Satzes, an dem
+/// die Stimme ist. Dann läuft er mit der Uhr weiter und wartet am Ende auf die Stimme.
+/// Auftrag DN: Solange er läuft, geht er nie zurück. Ist die Stimme weiter, holt er weich auf; ist sie dahinter, wartet er auf sie.
 public struct ZeigerGleiten: Hashable, Sendable {
     /// So weit reicht ein Schritt, der gleitet, und so lange dauert er.
     public static let schrittHoechstensMs = 1_200
@@ -418,6 +420,10 @@ public struct ZeigerGleiten: Hashable, Sendable {
     /// Der wievielte Anlauf das ist: Ein neuer beginnt auch im selben Satz wieder vorn.
     public private(set) var anlauf = 0
     private var seitMs = 0.0
+    /// So weit war er schon: Dahinter geht er nicht zurück.
+    private var mindestensMs = 0.0
+    /// „Bewegung reduzieren“: Er gleitet nicht, sondern rückt jede Sekunde weiter.
+    private var stufig = false
 
     public init(ms: Int, dauer: Double = ZeigerGleiten.dauerMs) {
         self.dauer = max(1, dauer)
@@ -426,12 +432,24 @@ public struct ZeigerGleiten: Hashable, Sendable {
     }
 
     /// Der Zeiger soll jetzt bei `ms` stehen; `uhr` = Uhr in ms.
-    public mutating func zu(_ ms: Int, uhr: Double, gleitet: Bool, laeuftBis: Int? = nil, anlauf neuerAnlauf: Int = 0) {
+    public mutating func zu(_ ms: Int, uhr: Double, gleitet: Bool, laeuftBis: Int? = nil, anlauf neuerAnlauf: Int = 0,
+                            stufig neuStufig: Bool = false) {
+        stufig = neuStufig
         guard ms != zielMs || laeuftBis != laeuftBisMs || neuerAnlauf != anlauf else { return }
         let jetzt = stelle(uhr: uhr)
+        if neuerAnlauf == anlauf, laeuftBisMs != nil, laeuftBis != nil {
+            // Er läuft und läuft weiter. Bleibt der Anfang derselbe, läuft auch die Uhr weiter; sonst zählt sie ab hier.
+            mindestensMs = jetzt
+            laeuftBisMs = laeuftBis
+            guard ms != zielMs else { return }
+            vonMs = gleitet && Double(ms) > jetzt ? jetzt : Double(ms)
+            zielMs = ms
+            seitMs = uhr
+            return
+        }
+        mindestensMs = 0
         let schritt = Double(ms) - jetzt
-        // Ist die Stimme schneller als geplant, holt er den Rest des Satzes auf, auch wenn der lang ist.
-        let nah = schritt <= Double(Self.schrittHoechstensMs) || ms == laeuftBisMs
+        let nah = schritt <= Double(Self.schrittHoechstensMs)
         vonMs = gleitet && schritt > 0 && nah ? jetzt : Double(ms)
         zielMs = ms
         laeuftBisMs = laeuftBis
@@ -441,7 +459,7 @@ public struct ZeigerGleiten: Hashable, Sendable {
 
     public func stelle(uhr: Double) -> Double {
         let anteil = min(max((uhr - seitMs) / dauer, 0), 1)
-        return vonMs + (Double(zielMs) + gelaufen(uhr: uhr) - vonMs) * anteil
+        return max(mindestensMs, vonMs + (Double(zielMs) + gelaufen(uhr: uhr) - vonMs) * anteil)
     }
 
     public func fertig(uhr: Double) -> Bool {
@@ -451,5 +469,18 @@ public struct ZeigerGleiten: Hashable, Sendable {
 
     private var laufweite: Double { max(0, Double((laeuftBisMs ?? zielMs) - zielMs)) }
 
-    private func gelaufen(uhr: Double) -> Double { min(max(uhr - seitMs, 0), laufweite) }
+    private func gelaufen(uhr: Double) -> Double {
+        let ms = max(uhr - seitMs, 0)
+        return min(stufig ? (ms / 1_000).rounded(.down) * 1_000 : ms, laufweite)
+    }
+}
+
+extension FilmReihe {
+    /// Auftrag DN: Wo der Zeiger steht, wenn die Uhr seit dem Anfang des Satzes `ms` weiter ist: dieselbe Rechnung wie in der laufenden
+    /// App (`ZeigerGleiten`), für Seiten, die nur einen Moment zeigen (Katalog). Läuft keine Aufnahme, bleibt er stehen.
+    public func zeiger(nachMs ms: Int) -> Int {
+        var gleiten = ZeigerGleiten(ms: zeigerMs)
+        gleiten.zu(zeigerMs, uhr: 0, gleitet: false, laeuftBis: laeuftBisMs, anlauf: anlauf)
+        return Int(gleiten.stelle(uhr: Double(max(0, ms))).rounded())
+    }
 }

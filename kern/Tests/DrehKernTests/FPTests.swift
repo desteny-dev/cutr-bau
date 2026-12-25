@@ -405,6 +405,37 @@ struct FPTests {
         #expect(FilmSeite.bauen(e).text?.zeilen == ["Begrüßung"])
     }
 
+    /// Auftrag DN: Vor der ersten Aufnahme hat der Ersatz-Plan schon eine leere Szene. Sie ist kein Stück.
+    @Test func losfilmenBeginntMitStueckEins() throws {
+        let a = try FPTests.acht()
+        let plan = OhnePlanDrehen.planFuerDreh(gespeichert: nil, video: a.video)
+        let stuecke = FilmSeite.losStuecke(plan: plan, takes: [])
+        #expect(stuecke.count == 1)
+        let sitzung = FilmSitzung(plan: nil, tempo: nil, stand: FilmTakeStand())
+        var e = FilmSeitenEingabe(plan: nil, video: a.video, tempo: nil, stand: FilmTakeStand(), sitzung: sitzung, freiStuecke: stuecke)
+        let vorher = FilmSeite.bauen(e)
+        #expect(vorher.info.take.text == "Stück 1")
+        #expect(vorher.info.ueber == InfoZone.nochNichtsGedreht)
+        #expect(vorher.standWort == "bereit · Stück 1")
+        #expect(vorher.leiste == FilmLeiste(mitte: [.aufnahme]))
+        #expect(vorher.reihe.istLeer)
+        #expect(vorher.reihe.stueckWort == "Stücke 0 · gewählt keins · gedreht 0")
+        #expect(FilmSeite.spielStelle(sitzung, takes: [], stuecke: stuecke) == nil)
+        // Die Aufnahme füllt genau diese Szene: Sie ist Stück 1.
+        e.phase = .aufnahme
+        e.live = FilmLive(bereichId: stuecke[0].id, satz: nil, gelaufenMs: 0)
+        let imLauf = FilmSeite.bauen(e)
+        #expect(imLauf.info.take.text == "Stück 1")
+        #expect(imLauf.reihe.zeilen.first?.count == 1)
+        // Danach kommt Stück 2, und es gibt etwas abzuspielen.
+        e.phase = .pause
+        e.live = nil
+        e.freiStuecke[0].dauerMs = 3_000
+        let danach = FilmSeite.bauen(e)
+        #expect(danach.info.take.text == "Stück 2")
+        #expect(danach.leiste == FilmLeiste(links: .abspielen, mitte: [.aufnahme]))
+    }
+
     @Test func ohnePlanStueckAntippenHeisstAnsehen() throws {
         let a = try FPTests.acht()
         var sitzung = FilmSitzung(plan: nil, tempo: nil, stand: FilmTakeStand())

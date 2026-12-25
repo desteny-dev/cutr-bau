@@ -9,7 +9,7 @@ struct KameraBedienPlaetzeTests {
     typealias B = KameraBeispiel
 
     private static func jede(_ tun: (DrehAufteilung, A.Geraet, String) -> Void) {
-        for geraet in A.geraete {
+        for geraet in A.alleGeraete {
             for stufe in A.stufen {
                 for verhaeltnis in [16.0 / 9, 4.0 / 3, 1, 9.0 / 16] {
                     for bild in [0, 0.5, 1] {
@@ -37,7 +37,7 @@ struct KameraBedienPlaetzeTests {
             knoepfe.append(p.kameras ?? p.wenden)
             let schilder = [p.zoomWert] + p.hilfen.indices.map { p.hilfeName($0) }
             for (i, schild) in schilder.enumerated() {
-                if !a.buehne.umfasst(schild) { fehler.insert("Schild \(i) ragt hinaus: \(wo)") }
+                if !a.bild.umfasst(schild) { fehler.insert("Schild \(i) ragt hinaus: \(wo)") }
                 if schild.breite < 48 { fehler.insert("Schild \(i) zu schmal: \(wo)") }
                 if knoepfe.contains(where: { $0.ueberschneidet(schild) }) { fehler.insert("Schild \(i) auf einem Knopf: \(wo)") }
             }
@@ -49,7 +49,7 @@ struct KameraBedienPlaetzeTests {
         var fehler: Set<String> = []
         Self.jede { a, geraet, wo in
             let blatt = a.kameraBlatt(schirmHoehe: geraet.hoehe)
-            if blatt.ueberschneidet(a.buehne) { fehler.insert("Blatt auf dem Bild: \(wo)") }
+            if blatt.ueberschneidet(a.bild) { fehler.insert("Blatt auf dem Bild: \(wo)") }
             if blatt.ueberschneidet(a.imBild.zoom) { fehler.insert("Blatt auf dem Zoom: \(wo)") }
             if blatt.hoehe - geraet.unten < 360 { fehler.insert("Blatt nur \(Int(blatt.hoehe)) hoch: \(wo)") }
         }

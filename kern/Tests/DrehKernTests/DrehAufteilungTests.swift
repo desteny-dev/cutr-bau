@@ -2,12 +2,13 @@ import Foundation
 import Testing
 @testable import DrehKern
 
-/// Auftrag DR: Auf der Dreh-Seite überlappt nichts, auf keinem iPhone ab 6,1 Zoll, bei keiner Schriftgröße, quer wie hoch gefilmt, bei
+/// Auftrag DR, DN: Auf der Dreh-Seite überlappt nichts, auf keinem iPhone, bei keiner Schriftgröße, quer wie hoch gefilmt, bei
 /// jeder Stellung der Griffe (`plan/soll_dreh/DREH_SOLL.md`).
 @Suite struct DrehAufteilungTests {
     struct Geraet: Sendable {
         let name: String
         let breite: Double, hoehe: Double, oben: Double, unten: Double
+        var tastatur = 336.0
     }
 
     static let soll = Geraet(name: "18 Pro Max", breite: 440, hoehe: 956, oben: 62, unten: 34)
@@ -20,6 +21,10 @@ import Testing
         Geraet(name: "15 Pro Max", breite: 430, hoehe: 932, oben: 59, unten: 34),
         soll,
     ]
+    /// Das kleinste iPhone (SE, Größe `klein` im Katalog-Test): Dort weicht schon bei normaler Schrift etwas, darum steht es nicht in
+    /// `geraete` („normale Schrift braucht nichts wegzulassen“).
+    static let klein = Geraet(name: "SE", breite: 375, hoehe: 667, oben: 20, unten: 0, tastatur: 260)
+    static let alleGeraete = geraete + [klein]
     static let stufen = Array(0...DrehAufteilung.groessteSchriftStufe)
 
     static func eingabe(_ g: Geraet, stufe: Int = DrehAufteilung.normaleSchriftStufe) -> DrehAufteilungEingabe {
@@ -30,7 +35,7 @@ import Testing
     /// Alles, was sich auf der Seite nicht überdecken darf.
     static func flaechen(_ a: DrehAufteilung) -> [(String, BildRechteck)] {
         var alle: [(String, BildRechteck)] = [
-            ("Bühne", a.buehne), ("Griff Bild", a.griffBild), ("Name", a.nameZeile), ("Take-Feld", a.takeFeld), ("Trennung", a.trennung),
+            ("Bild", a.bild), ("Griff Bild", a.griffBild), ("Name", a.nameZeile), ("Take-Feld", a.takeFeld), ("Trennung", a.trennung),
             ("Text", a.text), ("Leiste", a.leiste),
         ]
         if let t = a.timeline { alle.append(("Timeline", t)) }
@@ -76,19 +81,24 @@ import Testing
             if r.breite <= 0 || r.hoehe <= 0 { fehler.append("\(name) ist leer") }
         }
         for (name, r) in tippflaechen(a) where r.breite < 44 || r.hoehe < 44 { fehler.append("\(name) ist zu klein zum Tippen") }
-        for r in a.imBild.alle where !a.buehne.umfasst(r) { fehler.append("ein Knopf ragt aus dem Bild") }
+        // Auftrag DN: gegen die Box, die man sieht. Vorher stand hier die volle Breite; so fiel nicht auf, dass das Bild schmaler war.
+        for r in a.imBild.alle where !a.bild.umfasst(r) { fehler.append("ein Knopf ragt aus dem Bild") }
+        if abs(a.bild.breite - (e.breite - 16)) > 0.01 { fehler.append("Bild nicht über die volle Breite") }
         for r in a.imBild.alle where r != a.imBild.warnungen && r.ueberschneidet(a.imBild.warnungen) { fehler.append("Warnung über Knopf") }
         let inKarte = [a.nameZeile, a.takeFeld, a.text] + [a.timeline, a.kapitelZeile, a.detailZeile, a.neuZeile].compactMap { $0 }
         if !inKarte.allSatisfy({ a.karte.umfasst($0) }) { fehler.append("etwas ragt aus der Karte") }
-        if a.karte.ueberschneidet(a.leiste) || a.karte.ueberschneidet(a.buehne) { fehler.append("Karte überdeckt") }
-        if !a.buehne.umfasst(a.bild) { fehler.append("Bild ragt aus der Bühne") }
-        if abs(a.bild.breite / a.bild.hoehe - e.verhaeltnis) > 0.001 { fehler.append("Bild hat ein falsches Verhältnis") }
+        if a.karte.ueberschneidet(a.leiste) || a.karte.ueberschneidet(a.bild) { fehler.append("Karte überdeckt") }
+        if abs(a.bildInhalt.breite / a.bildInhalt.hoehe - e.verhaeltnis) > 0.001 { fehler.append("Bild hat ein falsches Verhältnis") }
+        if !a.bildInhalt.umfasst(a.bild) { fehler.append("schwarze Fläche um das Bild") }
+        if abs(a.bildInhalt.mitteX - a.bild.mitteX) > 0.01 || abs(a.bildInhalt.mitteY - a.bild.mitteY) > 0.01 {
+            fehler.append("Bild nicht mittig")
+        }
         let zeilen = (DrehAufteilung.textJetzt + DrehAufteilung.textRuhig) * 1.3 * a.textFaktor
         if a.text.hoehe < zeilen { fehler.append("keine zwei Zeilen Text") }
         return fehler
     }
 
-    @Test(arguments: geraete) func nichtsUeberlappt(_ geraet: Geraet) {
+    @Test(arguments: alleGeraete) func nichtsUeberlappt(_ geraet: Geraet) {
         var fehler: Set<String> = []
         for stufe in Self.stufen {
             for verhaeltnis in [16.0 / 9, 4.0 / 3, 1, 9.0 / 16] {
@@ -114,17 +124,17 @@ import Testing
         #expect(gefunden.isEmpty, "\(geraet.name)")
     }
 
-    @Test(arguments: geraete) func mitTastaturBleibtPlatzZumSchreiben(_ geraet: Geraet) {
+    @Test(arguments: alleGeraete) func mitTastaturBleibtPlatzZumSchreiben(_ geraet: Geraet) {
         var fehler: Set<String> = []
         for stufe in Self.stufen {
             for verhaeltnis in [16.0 / 9, 9.0 / 16] {
                 var e = Self.eingabe(geraet, stufe: stufe)
                 e.mitPlan = false
                 e.verhaeltnis = verhaeltnis
-                e.tastatur = 336
+                e.tastatur = geraet.tastatur
                 let a = DrehAufteilung.rechnen(e)
                 #expect(a.timeline == nil && a.griffTimelineTipp == nil)
-                if a.karte.unten > geraet.hoehe - 336 { fehler.insert("Karte unter der Tastatur") }
+                if a.karte.unten > geraet.hoehe - geraet.tastatur { fehler.insert("Karte unter der Tastatur") }
                 if a.text.hoehe < 60 { fehler.insert("Schrift \(stufe): Text nur \(a.text.hoehe)") }
                 for satz in Self.ueberlappungen(Self.flaechen(a).filter { $0.0 != "Leiste" }) { fehler.insert(satz) }
             }
@@ -152,6 +162,7 @@ import Testing
         e.hatNeu = true
         let a = DrehAufteilung.rechnen(e)
         #expect(a.bild == BildRechteck(x: 8, y: 58, breite: 424, hoehe: 238.5))
+        #expect(a.bildInhalt == a.bild)
         #expect(abs(a.karte.y - 314) < 1)
         #expect(abs(a.karte.unten - 826) < 1)
         #expect(abs((a.griffTimeline?.y ?? 0) - 472) < 1)
@@ -217,8 +228,42 @@ import Testing
         #expect(abs(klein.bild.hoehe - (vorher.bild.hoehe - 40)) < 0.01)
         #expect(abs(klein.text.hoehe - (vorher.text.hoehe + 40)) < 0.01)
         #expect(klein.timeline?.hoehe == vorher.timeline?.hoehe)
+        // Das Bild dahinter bleibt gleich groß, es wird nur oben und unten beschnitten.
+        #expect(klein.bild.breite == vorher.bild.breite)
+        #expect(klein.bildInhalt.breite == vorher.bildInhalt.breite && abs(klein.bildInhalt.hoehe - vorher.bildInhalt.hoehe) < 0.01)
         #expect(vorher.gezogen(.bild, um: -2000, griffe: DrehGriffe()).bild == 0)
         #expect(vorher.gezogen(.bild, um: 2000, griffe: DrehGriffe()).bild == 1)
+    }
+
+    /// Nachtrag 2 (Foto 063): Der Griff steht ganz oben am Anschlag, gezogen wie auf der Seite. Die Box bleibt so breit wie die Seite,
+    /// alle Knöpfe stehen darin.
+    @Test(arguments: alleGeraete) func griffAmAnschlagHaeltDieKnoepfeImBild(_ geraet: Geraet) {
+        var fehler: Set<String> = []
+        for stufe in Self.stufen {
+            for verhaeltnis in [16.0 / 9, 4.0 / 3, 1, 9.0 / 16] {
+                for lage in 0..<8 {
+                    for kameras in [1, 2, 4] {
+                        var e = Self.eingabe(geraet, stufe: stufe)
+                        e.verhaeltnis = verhaeltnis
+                        e.mitPlan = lage & 1 == 0
+                        e.kameras = kameras
+                        e.griffe = DrehAufteilung.rechnen(e).gezogen(.bild, um: -2000, griffe: e.griffe)
+                        e.laeuft = lage & 2 != 0
+                        e.tastatur = lage & 4 != 0 && !e.laeuft ? geraet.tastatur : 0
+                        let a = DrehAufteilung.rechnen(e)
+                        #expect(e.griffe.bild == 0 || a.bildMax == a.bildMin)
+                        if a.bild.breite != geraet.breite - 16 { fehler.insert("Schrift \(stufe): Bild nur \(a.bild.breite) breit") }
+                        for r in a.imBild.alle where !a.bild.umfasst(r) { fehler.insert("Schrift \(stufe): ein Knopf ragt aus dem Bild") }
+                        for (nummer, erste) in a.imBild.alle.enumerated() {
+                            for zweite in a.imBild.alle[(nummer + 1)...] where erste.ueberschneidet(zweite) {
+                                fehler.insert("Schrift \(stufe): Knöpfe übereinander")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        #expect(fehler.isEmpty, "\(geraet.name)")
     }
 
     @Test func griffDerTimelineAendertDasBildNicht() {
@@ -237,7 +282,10 @@ import Testing
         e.hatNeu = true
         let a = DrehAufteilung.rechnen(e)
         #expect(a.bild.hoehe >= 238)
-        #expect(a.bild.breite < a.buehne.breite)
+        // Die Box bleibt so breit wie die Seite; vom hohen Bild sieht man die Mitte.
+        #expect(a.bild.breite == 424)
+        #expect(a.bildInhalt.breite == 424)
+        #expect(a.bildInhalt.hoehe > a.bild.hoehe)
         #expect(a.neuZeile != nil && a.kapitelZeile != nil)
         #expect(a.timeline?.hoehe == DrehAufteilung.timelineMitPlan)
     }

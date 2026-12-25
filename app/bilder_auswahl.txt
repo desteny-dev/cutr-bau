@@ -1,6 +1,3 @@
-# Welche Seiten zeichnet der nächste Lauf bei Codemagic?
-# Je Zeile der Anfang eines Seiten-Namens (z. B. anmelden, konto). Gezeichnet werden diese Seiten und immer dashboard.
-# Zeilen mit # sind Kommentar. Ohne eine einzige Zeile zeichnet der Lauf ALLE Seiten (der Master leert die Datei vor `main`).
-# Die Zeile +video startet auch bei Auswahl die Vorführung (im vollen Lauf läuft sie immer).
-# Trifft ein Anfang keine Seite, endet der Bilder-Schritt rot („Auswahl ‚xyz‘ trifft keine Seite“).
-# Vor dem Push auf main wieder leeren (Auftrag E00 hat sie geleert).
+soll_
+tl_
+kamera_

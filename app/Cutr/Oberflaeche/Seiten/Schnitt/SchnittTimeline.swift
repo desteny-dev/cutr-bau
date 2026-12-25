@@ -790,8 +790,8 @@ struct FilmBildKachel: View {
         ZStack {
             // Genau (über dem Film): durchsichtig, bis das Bild da ist; sonst die ruhige Fläche.
             if genau { Color.clear } else { Farbe.vorschau.wert }
-            if let geladen {
-                Image(decorative: geladen.bild, scale: 1)
+            if let daten = geladen ?? bild.flatMap({ bilder?.beispiele[$0.dateiname] }) {
+                Image(decorative: daten.bild, scale: 1)
                     .resizable()
                     .scaledToFill()
             }

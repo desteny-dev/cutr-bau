@@ -4,10 +4,14 @@ import Foundation
 // gerechnet und nirgends sonst; die Ansicht zeichnet genau in diese Rechtecke und nimmt genau diese Schriftgrößen. Darum gilt der Test
 // „nichts überlappt“ (`DrehAufteilungTests`) auch für das, was man sieht.
 //
-// Von oben: das Bild (immer im Seitenverhältnis des Videos), ein Griff, die Karte mit Timeline, zweitem Griff, Info-Zone und Text, ganz
-// unten die Leiste. Wird es eng (große Schrift, kleines iPhone, hoch gefilmt), weicht immer in dieser Reihenfolge etwas:
+// Von oben: das Bild (immer so breit wie die Seite, im Soll genau im Seitenverhältnis des Videos), ein Griff, die Karte mit Timeline,
+// zweitem Griff, Info-Zone und Text, ganz unten die Leiste. Wird es eng (große Schrift, kleines iPhone, hoch gefilmt), weicht immer in dieser Reihenfolge etwas:
 // hoch gefilmtes Bild auf die Höhe eines quer gefilmten → die Zeile „Neu“ → die Timeline bis zu ihrer Mindesthöhe → die Schrift der
-// Info-Zone bis zur normalen Größe → die Kapitel-Zeile → das Bild bis zu seiner Mindesthöhe. Zwei Zeilen Text bleiben.
+// Info-Zone bis zur normalen Größe → die Kapitel-Zeile → das Bild bis zu seiner Mindesthöhe → die Schrift des Texts bis zur normalen
+// Größe. Zwei Zeilen Text bleiben.
+//
+// Auftrag DN: Ein niedriges Bild wird nie schmaler, sonst ragten seine Knöpfe hinaus (die untere Reihe braucht 346 Punkte). Es wird oben
+// und unten beschnitten: `bild` ist die Box, die man sieht, `bildInhalt` das ganze Bild dahinter.
 
 extension BildRechteck {
     public var rechts: Double { x + breite }
@@ -117,10 +121,10 @@ public struct DrehBildPlaetze: Hashable, Sendable {
 
 /// Alle Plätze der Dreh-Seite in Punkten des ganzen Bildschirms.
 public struct DrehAufteilung: Hashable, Sendable {
-    /// Das Bild, im Seitenverhältnis des Videos.
+    /// Die Bild-Box: immer die volle Breite. Darin stehen die Knöpfe.
     public var bild: BildRechteck
-    /// Die volle Breite in der Höhe des Bildes: Darin stehen die Knöpfe, damit sie bei schmalem Bild (hoch gefilmt, klein gezogen) nicht wandern.
-    public var buehne: BildRechteck
+    /// Das ganze Bild im Seitenverhältnis des Videos, mittig hinter der Box. Es füllt sie ganz; was übersteht, wird abgeschnitten.
+    public var bildInhalt: BildRechteck
     public var imBild: DrehBildPlaetze
     /// Die Karte unter dem Bild.
     public var karte: BildRechteck
@@ -226,7 +230,13 @@ public struct DrehAufteilung: Hashable, Sendable {
         var infoFaktor: Double
         var kapitel: Bool
         var neu: Bool
+        var textFaktor: Double
+
+        /// Zwei Zeilen Text: eine groß, eine ruhig, dazu der Abstand zur Linie.
+        var textMin: Double { karteInnen + zweiZeilen * textFaktor }
     }
+
+    private static let zweiZeilen = (textAufnahme + textRuhig) * zeileJeGroesse
 
     public static func rechnen(_ e: DrehAufteilungEingabe) -> DrehAufteilung {
         let schrift = e.schrift.isFinite && e.schrift > 0 ? e.schrift : 1
@@ -237,19 +247,16 @@ public struct DrehAufteilung: Hashable, Sendable {
         let leiste = BildRechteck(x: (e.breite - leisteBreite) / 2, y: e.hoehe - e.untenFrei - leisteUnten - leisteHoehe,
                                   breite: leisteBreite, hoehe: leisteHoehe)
         let karteUnten = leiste.y - karteInnen
-        let textFaktor = min(schrift, textHoechstens)
-        // Zwei Zeilen Text: eine groß, eine ruhig, dazu der Abstand zur Linie.
-        let textMin = karteInnen + (textAufnahme + textRuhig) * zeileJeGroesse * textFaktor
         let bildMin = mindestBild(breite: innenBreite, kameras: e.kameras)
 
         let timelineMin = e.mitPlan ? timelineMinMitPlan : timelineMinOhnePlan
         let timelineSoll = e.mitPlan ? timelineMitPlan : timelineOhnePlan
         var wahl = Wahl(bild: innenBreite / verhaeltnis, timeline: min(max(e.griffe.timeline ?? timelineSoll, timelineMin), timelineMax),
-                        infoFaktor: min(schrift, infoHoechstens), kapitel: true, neu: e.mitPlan)
+                        infoFaktor: min(schrift, infoHoechstens), kapitel: true, neu: e.mitPlan, textFaktor: min(schrift, textHoechstens))
         func fehlt() -> Double {
             let info = infoHoehe(faktor: wahl.infoFaktor, kapitel: wahl.kapitel, neu: wahl.neu, mitPlan: e.mitPlan)
             let belegt = oben + wahl.bild + luecke + timelineOben + wahl.timeline + 2 * griffAbstand + info
-            return textMin - (karteUnten - belegt)
+            return wahl.textMin - (karteUnten - belegt)
         }
         // Hoch gefilmt: das Bild höchstens so hoch, dass alles andere ganz Platz hat, aber nie niedriger als ein quer gefilmtes.
         let querHoehe = innenBreite * 9 / 16
@@ -261,9 +268,10 @@ public struct DrehAufteilung: Hashable, Sendable {
         while fehlt() > 0, wahl.infoFaktor > 1 { wahl.infoFaktor = max(1, wahl.infoFaktor - 0.05) }
         if fehlt() > 0 { wahl.kapitel = false }
         if fehlt() > 0 { wahl.bild = max(bildMin, wahl.bild - fehlt()) }
+        if fehlt() > 0, wahl.textFaktor > 1 { wahl.textFaktor = max(1, wahl.textFaktor - fehlt() / zweiZeilen) }
 
-        return bauen(e, wahl: wahl, verhaeltnis: verhaeltnis, oben: oben, leiste: leiste, karteUnten: karteUnten, textMin: textMin,
-                     textFaktor: textFaktor, leisteFaktor: min(schrift, leisteHoechstens), bildMin: bildMin, bildMax: bildMax)
+        return bauen(e, wahl: wahl, verhaeltnis: verhaeltnis, oben: oben, leiste: leiste, karteUnten: karteUnten,
+                     leisteFaktor: min(schrift, leisteHoechstens), bildMin: bildMin, bildMax: bildMax)
     }
 
     /// Vom Ende der Timeline zum Strich des Griffs und von dort zur Info-Zone.
@@ -356,8 +364,7 @@ public struct DrehAufteilung: Hashable, Sendable {
     }
 
     private static func bauen(_ e: DrehAufteilungEingabe, wahl: Wahl, verhaeltnis: Double, oben: Double, leiste: BildRechteck,
-                              karteUnten: Double, textMin: Double, textFaktor: Double, leisteFaktor: Double, bildMin: Double,
-                              bildMax: Double) -> DrehAufteilung {
+                              karteUnten: Double, leisteFaktor: Double, bildMin: Double, bildMax: Double) -> DrehAufteilung {
         let tastatur = max(0, e.tastatur)
         let schreibt = tastatur > 0
         let neu = wahl.neu && e.hatNeu && !e.laeuft && !e.takesOffen && !schreibt
@@ -368,13 +375,16 @@ public struct DrehAufteilung: Hashable, Sendable {
         var bildHoehe = wahl.bild
         if schreibt {
             let frei = unten - (oben + bildHoehe + luecke + griffAbstand + info)
-            if frei < textMin { bildHoehe = max(bildMin, bildHoehe - (textMin - frei)) }
+            if frei < wahl.textMin { bildHoehe = max(bildMin, bildHoehe - (wahl.textMin - frei)) }
         }
-        let buehne = BildRechteck(x: rand, y: oben, breite: max(0, e.breite - 2 * rand), hoehe: bildHoehe)
-        let bildBreite = min(buehne.breite, bildHoehe * verhaeltnis)
-        let bild = BildRechteck(x: buehne.mitteX - bildBreite / 2, y: oben, breite: bildBreite, hoehe: bildHoehe)
-        let karteOben = buehne.unten + luecke
-        let karte = BildRechteck(x: rand, y: karteOben, breite: buehne.breite, hoehe: max(0, unten - karteOben))
+        let bild = BildRechteck(x: rand, y: oben, breite: max(0, e.breite - 2 * rand), hoehe: bildHoehe)
+        // Höher als das Bild ist die Box nur mit vielen Kameras auf einem kleinen iPhone; dann steht links und rechts etwas über.
+        let inhaltBreite = max(bild.breite, bildHoehe * verhaeltnis)
+        let inhaltHoehe = inhaltBreite / verhaeltnis
+        let bildInhalt = BildRechteck(x: bild.mitteX - inhaltBreite / 2, y: bild.mitteY - inhaltHoehe / 2, breite: inhaltBreite,
+                                      hoehe: inhaltHoehe)
+        let karteOben = bild.unten + luecke
+        let karte = BildRechteck(x: rand, y: karteOben, breite: bild.breite, hoehe: max(0, unten - karteOben))
         let mitte = e.breite / 2
         func strich(_ y: Double) -> BildRechteck {
             BildRechteck(x: mitte - strichBreite / 2, y: y, breite: strichBreite, hoehe: strichHoehe)
@@ -382,7 +392,6 @@ public struct DrehAufteilung: Hashable, Sendable {
 
         var timeline: BildRechteck?
         var griffTimeline: BildRechteck?
-        var griffTipp: BildRechteck?
         var infoOben = karteOben + griffAbstand
         if !schreibt {
             let platz = BildRechteck(x: rand + timelineInnen, y: karteOben + timelineOben, breite: max(0, karte.breite - 2 * timelineInnen),
@@ -391,9 +400,6 @@ public struct DrehAufteilung: Hashable, Sendable {
             let griff = strich(platz.unten + (e.laeuft ? 6 : griffAbstand))
             griffTimeline = griff
             infoOben = griff.y + griffAbstand
-            if !e.laeuft {
-                griffTipp = BildRechteck(x: mitte - griffTippBreite / 2, y: platz.unten, breite: griffTippBreite, hoehe: tipp)
-            }
         }
 
         let links = karte.x + karteInnen
@@ -401,6 +407,12 @@ public struct DrehAufteilung: Hashable, Sendable {
         let feld = BildRechteck(x: karte.rechts - timelineInnen - takeBreite * takeFaktor,
                                 y: infoOben + takeOben(kapitel: wahl.kapitel, mitPlan: e.mitPlan),
                                 breite: takeBreite * takeFaktor, hoehe: takeHoehe * takeFaktor)
+        var griffTipp: BildRechteck?
+        if !e.laeuft, let timeline {
+            // Auf dem kleinen iPhone reicht ein großes Take-Feld fast bis zur Mitte: Die Tippfläche des Griffs endet davor.
+            let breite = min(griffTippBreite, 2 * (feld.x - mitte))
+            griffTipp = BildRechteck(x: mitte - breite / 2, y: timeline.unten, breite: breite, hoehe: tipp)
+        }
         let zeileBreite = max(0, feld.x - 12 - links)
         func zeile(_ von: Double, _ hoehe: Double, breite: Double) -> BildRechteck {
             BildRechteck(x: links, y: infoOben + von * f, breite: breite, hoehe: hoehe * f)
@@ -411,9 +423,9 @@ public struct DrehAufteilung: Hashable, Sendable {
         let knopf = leiste.hoehe
         let seitenBreite = 80.0
         return DrehAufteilung(
-            bild: bild, buehne: buehne, imBild: imBild(buehne, kameras: e.kameras), karte: karte, timeline: timeline,
-            griffBild: strich(buehne.unten + luecke / 2),
-            griffBildTipp: BildRechteck(x: mitte - griffTippBreite / 2, y: buehne.unten - 10, breite: griffTippBreite, hoehe: tipp),
+            bild: bild, bildInhalt: bildInhalt, imBild: imBild(bild, kameras: e.kameras), karte: karte, timeline: timeline,
+            griffBild: strich(bild.unten + luecke / 2),
+            griffBildTipp: BildRechteck(x: mitte - griffTippBreite / 2, y: bild.unten - 10, breite: griffTippBreite, hoehe: tipp),
             griffTimeline: griffTimeline, griffTimelineTipp: griffTipp,
             kapitelZeile: wahl.kapitel ? zeile(0, 24, breite: zeileBreite) : nil,
             nameZeile: zeile(vorName, nameHoehe, breite: zeileBreite),
@@ -423,7 +435,7 @@ public struct DrehAufteilung: Hashable, Sendable {
             aufnahme: BildRechteck(x: leiste.mitteX - knopf / 2, y: leiste.y, breite: knopf, hoehe: knopf),
             leisteLinks: BildRechteck(x: leiste.x + 12, y: leiste.y + 4, breite: seitenBreite, hoehe: leiste.hoehe - 8),
             leisteRechts: BildRechteck(x: leiste.rechts - 12 - seitenBreite, y: leiste.y + 4, breite: seitenBreite, hoehe: leiste.hoehe - 8),
-            infoFaktor: f, takeFaktor: takeFaktor, textFaktor: textFaktor, leisteFaktor: leisteFaktor, takeZeile: 72 * f,
+            infoFaktor: f, takeFaktor: takeFaktor, textFaktor: wahl.textFaktor, leisteFaktor: leisteFaktor, takeZeile: 72 * f,
             bildMax: bildMax, bildMin: bildMin)
     }
 
@@ -439,7 +451,7 @@ public struct DrehAufteilung: Hashable, Sendable {
         switch griff {
         case .bild:
             guard bildMax > bildMin else { return griffe }
-            neu.bild = (min(max(buehne.hoehe + um, bildMin), bildMax) - bildMin) / (bildMax - bildMin)
+            neu.bild = (min(max(bild.hoehe + um, bildMin), bildMax) - bildMin) / (bildMax - bildMin)
         case .timeline:
             guard let timeline else { return griffe }
             neu.timeline = min(max(timeline.hoehe + um, Self.timelineMinOhnePlan), Self.timelineMax)

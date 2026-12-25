@@ -524,6 +524,11 @@ public actor DrehSteuerung {
         erkennung?.stand
     }
 
+    /// Auftrag DN: Wo die Stimme in dieser Aufnahme ist (Satz im Bereich); nil, solange nichts Passendes gehört wurde.
+    public func stimme() -> StimmenStelle? {
+        erkennung?.stimme
+    }
+
     /// Womit die nächste Aufnahme beginnt. Die erste: kein Bereich (das ganze Video), nicht „Ab hier“. Danach (nach einer Pause): beim Zeiger,
     /// und „Ab hier“ war schon gewählt oder die erste Aufnahme hatte keinen Bereich (dann reicht die Auswahl bis zum Ende, wie vorher).
     private func dynamischerStart() -> DynamischerStart {
