@@ -1,62 +1,47 @@
 import Foundation
 
-// Auftrag KE: was das Kamera-Blatt zeigt. Wenige Gruppen (Bild, Objektiv, Belichtung, Weiß und Fokus, Hilfen), je Feld der Wert,
-// die Angebote dieser Kamera (`KameraRegel.angebot`) und die Regler zum Ziehen. Die Seite rechnet nichts: Sie zeigt eine Zeile mit
-// bis zu drei Angeboten als Schalter, mit mehr als Regler in Stufen, mit einem nur als Wert.
+// Auftrag KB: was das Kamera-Blatt zeigt (Soll-Bild 4). Oben Auflösung und Bilder je Sekunde, darunter Belichtung, Fokus,
+// Weißabgleich und Stabilisierung, unter „Mehr“ das Seltene. Zoom, Linse und Bild-Hilfen stehen im Bild, nicht hier. Die Seite
+// rechnet nichts: Sie zeigt Zeilen, und eine davon ist offen.
 
-/// Eine Gruppe im Kamera-Blatt (oben als Symbol zu wählen).
+/// Eine Karte im Kamera-Blatt.
 public enum KameraGruppe: String, CaseIterable, Hashable, Sendable {
     case bild
-    case objektiv
-    case belichtung
-    case weissFokus
-    case hilfen
+    case werte
+    case mehr
 
-    public var wort: String {
-        switch self {
-        case .bild: return "Bild"
-        case .objektiv: return "Objektiv"
-        case .belichtung: return "Belichtung"
-        case .weissFokus: return "Weiß · Fokus"
-        case .hilfen: return "Hilfen"
-        }
-    }
-
-    public var symbol: String {
-        switch self {
-        case .bild: return "film"
-        case .objektiv: return "camera.aperture"
-        case .belichtung: return "sun.max"
-        case .weissFokus: return "thermometer.sun"
-        case .hilfen: return "grid"
-        }
-    }
-
-    /// Die Felder der Gruppe (die Hilfen sind keine Kamera-Felder, sie kommen von der Seite).
     public var felder: [KameraFeld] {
         switch self {
-        case .bild: return [.aufloesung, .bildrate, .codec, .farbe, .stabilisierung]
-        case .objektiv: return [.linse, .zoom]
-        case .belichtung: return [.belichtung]
-        case .weissFokus: return [.weiss, .fokus]
-        case .hilfen: return []
+        case .bild: return [.aufloesung, .bildrate]
+        case .werte: return [.belichtung, .fokus, .weiss, .stabilisierung]
+        case .mehr: return [.codec, .farbe]
+        }
+    }
+}
+
+extension KameraFeld {
+    /// Der volle Name in der Zeile des Blatts.
+    public var zeilenWort: String {
+        switch self {
+        case .bildrate: return "Bilder je Sekunde"
+        case .stabilisierung: return "Stabilisierung"
+        case .weiss: return "Weißabgleich"
+        default: return wort
         }
     }
 }
 
 /// Ein stufenloser Regler im Blatt.
 public enum KameraReglerArt: String, CaseIterable, Hashable, Sendable {
-    case zoom
     case korrektur
-    case verschluss
     case iso
+    case verschluss
     case kelvin
     case fokusLage
 
     /// Das Feld, zu dem der Regler gehört (es gilt zuerst, wenn sich etwas anpassen muss).
     public var feld: KameraFeld {
         switch self {
-        case .zoom: return .zoom
         case .korrektur, .verschluss, .iso: return .belichtung
         case .kelvin: return .weiss
         case .fokusLage: return .fokus
@@ -65,25 +50,16 @@ public enum KameraReglerArt: String, CaseIterable, Hashable, Sendable {
 
     public var wort: String {
         switch self {
-        case .zoom: return "Zoom"
-        case .korrektur: return "Korrektur"
-        case .verschluss: return "Verschluss"
+        case .korrektur: return "Helligkeit"
+        case .verschluss: return "Zeit"
         case .iso: return "ISO"
-        case .kelvin: return "Kelvin"
-        case .fokusLage: return "Fokus"
+        case .kelvin: return "Farbton"
+        case .fokusLage: return "Entfernung"
         }
     }
 
-    public var symbol: String {
-        switch self {
-        case .zoom: return "plus.magnifyingglass"
-        case .korrektur: return "plusminus"
-        case .verschluss: return "timer"
-        case .iso: return "camera.filters"
-        case .kelvin: return "thermometer.medium"
-        case .fokusLage: return "scope"
-        }
-    }
+    /// Ziehen stellt das Feld auf „von Hand“ (die Korrektur nicht: sie verschiebt nur die Automatik).
+    public var vonHand: Bool { self != .korrektur }
 }
 
 /// Ein Regler, wie er jetzt steht: Wert als Text, Lage von 0 bis 1, die Worte an beiden Enden.
@@ -93,54 +69,69 @@ public struct KameraRegler: Hashable, Sendable {
     public var anteil: Double
     public var vonWort: String
     public var bisWort: String
+    /// Dieser Wert gilt gerade. Bei Automatik steht der Regler bereit, der Wert kommt aber von der Kamera.
+    public var gilt: Bool
 }
 
 /// Eine Zeile des Blatts: ein Feld mit Wert, Angeboten und Reglern.
 public struct KameraBlattZeile: Hashable, Sendable {
     public var feld: KameraFeld
     public var wert: String
+    /// Feste Werte zur Wahl (Auflösung, Bilder je Sekunde, Stabilisierung, Codec, Farbe).
     public var angebote: [KameraAngebot]
+    /// „Automatisch“ bei Belichtung, Fokus und Weißabgleich; `gewaehlt`, solange die Kamera selbst regelt.
+    public var automatisch: KameraAngebot?
     /// Jetzt änderbar (während der Aufnahme nur, was sie nicht beendet).
     public var aenderbar: Bool
-    /// Warum das Feld fest ist, obwohl die Kamera mehr könnte (z. B. Bildrate, weil das Video schon Clips hat).
+    /// Warum etwas gerade fest ist, obwohl die Kamera mehr könnte.
     public var festGrund: String?
     public var regler: [KameraRegler]
 
-    /// Mehr als drei Angebote: ein Regler in Stufen statt eines Schalters.
-    public var alsStufen: Bool { angebote.count > 3 }
     /// Etwas zu wählen (sonst steht nur der Wert da).
-    public var waehlbar: Bool { aenderbar && angebote.count > 1 }
-    /// Der Platz des gewählten Angebots (für Schalter und Stufen-Regler).
+    public var waehlbar: Bool { aenderbar && (angebote.count > 1 || automatisch != nil) }
+    /// Der Platz des gewählten Angebots.
     public var gewaehltIndex: Int { angebote.firstIndex { $0.gewaehlt } ?? 0 }
 }
 
 /// Alles, was das Kamera-Blatt zeigt.
 public struct KameraBlattAnsicht: Hashable, Sendable {
-    /// Neben dem Kamera-Zeichen, z. B. „4K · 25“.
+    /// Auf dem Knopf „Werte“ im Bild, z. B. „4K · 25“.
     public var kurz: String
     /// „Angepasst: …“, wenn sich bei der letzten Wahl etwas anderes ändern musste.
     public var hinweis: String?
     public var aufnahmeLaeuft: Bool
+    /// Belichtung, Fokus und Weißabgleich regelt die Kamera, ohne Korrektur: „Alles wieder automatisch“ hätte keine Wirkung.
+    public var allesAutomatisch: Bool
     public var zeilen: [KameraBlattZeile]
 
+    /// Die Zeilen einer Karte. Unter „Mehr“ nur, was es hier wirklich zu wählen gibt.
     public func zeilen(_ gruppe: KameraGruppe) -> [KameraBlattZeile] {
         let felder = gruppe.felder
-        return zeilen.filter { felder.contains($0.feld) }
+        return zeilen.filter { felder.contains($0.feld) && (gruppe != .mehr || $0.waehlbar || aufnahmeLaeuft) }
     }
 
     /// Rechnet das Blatt (teuer: probiert jedes Angebot durch; nicht auf dem Haupt-Faden).
     public static func bauen(_ a: KameraAnpassung, _ f: KameraFaehigkeiten, aufnahmeLaeuft: Bool,
                              festeBildrate: Int?) -> KameraBlattAnsicht {
         let felder = KameraGruppe.allCases.flatMap(\.felder)
+        let halten = aufnahmeLaeuft ? a.linsenIndex : nil
         let zeilen = felder.map { feld -> KameraBlattZeile in
             let frei = KameraRegel.aenderbar(feld, aufnahmeLaeuft: aufnahmeLaeuft)
-            let angebote = frei ? KameraRegel.angebot(feld, a.einstellung, f, festeBildrate: festeBildrate) : []
-            let grund = feld == .bildrate ? festeBildrate.map { KameraRegel.bildrateFestGrund($0) } : nil
-            return KameraBlattZeile(feld: feld, wert: KameraRegel.wort(feld, a.einstellung, f), angebote: angebote,
-                                    aenderbar: frei, festGrund: grund, regler: KameraRegel.regler(feld: feld, a, f))
+            var angebote = frei ? KameraRegel.angebot(feld, a.einstellung, f, festeBildrate: festeBildrate, halten: halten) : []
+            var automatisch: KameraAngebot?
+            if KameraRegel.automatik(feld, a.einstellung) != nil {
+                automatisch = angebote.first { KameraRegel.automatik(feld, $0.ergebnis.einstellung) == .auto }
+                automatisch?.wort = KameraRegel.automatischWort
+                angebote = []
+            }
+            return KameraBlattZeile(
+                feld: feld, wert: KameraRegel.blattWort(feld, a.einstellung, f), angebote: angebote, automatisch: automatisch,
+                aenderbar: frei, festGrund: KameraRegel.festGrund(feld, a, f, halten: halten, festeBildrate: festeBildrate),
+                regler: KameraRegel.regler(feld: feld, a, f, halten: halten))
         }
         return KameraBlattAnsicht(kurz: KameraRegel.kurz(a.einstellung), hinweis: KameraRegel.hinweis(a, f),
-                                  aufnahmeLaeuft: aufnahmeLaeuft, zeilen: zeilen)
+                                  aufnahmeLaeuft: aufnahmeLaeuft,
+                                  allesAutomatisch: KameraRegel.istAutomatisch(a.einstellung), zeilen: zeilen)
     }
 
     /// Billig nachführen, während ein Regler gezogen wird: Werte, Regler und Kurz-Text; die Angebote bleiben bis zum nächsten
@@ -148,10 +139,13 @@ public struct KameraBlattAnsicht: Hashable, Sendable {
     public mutating func nachfuehren(_ a: KameraAnpassung, _ f: KameraFaehigkeiten) {
         kurz = KameraRegel.kurz(a.einstellung)
         hinweis = KameraRegel.hinweis(a, f)
+        allesAutomatisch = KameraRegel.istAutomatisch(a.einstellung)
+        let halten = aufnahmeLaeuft ? a.linsenIndex : nil
         for i in zeilen.indices {
             let feld = zeilen[i].feld
-            zeilen[i].wert = KameraRegel.wort(feld, a.einstellung, f)
-            zeilen[i].regler = KameraRegel.regler(feld: feld, a, f)
+            zeilen[i].wert = KameraRegel.blattWort(feld, a.einstellung, f)
+            zeilen[i].regler = KameraRegel.regler(feld: feld, a, f, halten: halten)
+            zeilen[i].automatisch?.gewaehlt = KameraRegel.automatik(feld, a.einstellung) == .auto
             for j in zeilen[i].angebote.indices {
                 let ergebnis = zeilen[i].angebote[j].ergebnis.einstellung
                 zeilen[i].angebote[j].gewaehlt = KameraRegel.gleicherWert(feld, ergebnis, a.einstellung)
@@ -163,46 +157,79 @@ public struct KameraBlattAnsicht: Hashable, Sendable {
 // MARK: - Regler
 
 extension KameraRegel {
-    /// Die Regler eines Felds, wie sie jetzt stehen: Zoom (wenn die Linse zoomen kann), Korrektur oder (von Hand) Verschluss und
-    /// ISO, Kelvin und Fokus-Lage nur von Hand.
-    public static func regler(feld: KameraFeld, _ a: KameraAnpassung, _ f: KameraFaehigkeiten) -> [KameraRegler] {
-        let e = a.einstellung
-        let arten: [KameraReglerArt]
-        switch feld {
-        case .zoom: arten = [.zoom]
-        case .belichtung: arten = e.belichtung == .hand ? [.verschluss, .iso] : [.korrektur]
-        case .weiss: arten = e.weiss == .hand ? [.kelvin] : []
-        case .fokus: arten = e.fokus == .hand ? [.fokusLage] : []
-        case .linse, .aufloesung, .bildrate, .codec, .farbe, .stabilisierung: arten = []
+    static let automatischWort = "Automatisch"
+
+    /// Der Wert einer Zeile im Blatt: „Automatisch“, „+0,3“, „1/50 · ISO 100“.
+    static func blattWort(_ feld: KameraFeld, _ e: KameraEinstellung, _ f: KameraFaehigkeiten) -> String {
+        switch automatik(feld, e) {
+        case .auto?:
+            return feld == .belichtung && !ohneKorrektur(e) ? korrekturWort(e.korrektur) : automatischWort
+        case .fest?:
+            return feld == .belichtung && !ohneKorrektur(e) ? "Gehalten \(korrekturWort(e.korrektur))" : "Gehalten"
+        case .hand?, nil:
+            return wort(feld, e, f)
+        }
+    }
+
+    private static func ohneKorrektur(_ e: KameraEinstellung) -> Bool { korrekturWort(e.korrektur) == korrekturWort(0) }
+
+    /// Belichtung, Fokus und Weißabgleich wieder der Kamera überlassen. Auflösung, Bildrate und Stabilisierung sind eine
+    /// Entscheidung für das Video und bleiben.
+    public static func allesAutomatisch(_ e: KameraEinstellung) -> KameraEinstellung {
+        var neu = e
+        neu.belichtung = .auto
+        neu.korrektur = 0
+        neu.weiss = .auto
+        neu.fokus = .auto
+        return neu
+    }
+
+    public static func istAutomatisch(_ e: KameraEinstellung) -> Bool {
+        e.belichtung == .auto && e.weiss == .auto && e.fokus == .auto && ohneKorrektur(e)
+    }
+
+    /// Warum eine Zeile weniger kann als die Kamera: das Video hat schon Clips, oder die Aufnahme läuft über alle Linsen.
+    static func festGrund(_ feld: KameraFeld, _ a: KameraAnpassung, _ f: KameraFaehigkeiten, halten: Int?,
+                          festeBildrate: Int?) -> String? {
+        if feld == .bildrate { return festeBildrate.map { bildrateFestGrund($0) } }
+        guard halten != nil, automatik(feld, a.einstellung) != nil,
+              !automatiken(feld, a.einstellung, f, halten: halten).contains(.hand),
+              automatiken(feld, a.einstellung, f).contains(.hand) else { return nil }
+        return "Von Hand geht nach der Aufnahme."
+    }
+
+    /// Die Regler eines Felds: bei der Belichtung die Helligkeit (solange die Kamera regelt) und, wenn die Kamera es kann, ISO und
+    /// Zeit; beim Weißabgleich der Farbton, beim Fokus die Entfernung. Ein Regler, den diese Kamera nicht kann, fehlt.
+    public static func regler(feld: KameraFeld, _ a: KameraAnpassung, _ f: KameraFaehigkeiten,
+                              halten: Int? = nil) -> [KameraRegler] {
+        let hand = automatiken(feld, a.einstellung, f, halten: halten).contains(.hand)
+        let arten = KameraReglerArt.allCases.filter { art in
+            guard art.feld == feld else { return false }
+            return art.vonHand ? hand : a.einstellung.belichtung != .hand
         }
         return arten.compactMap { regler($0, a, f) }
     }
 
-    /// Ein Regler, wie er jetzt steht; nil = die Kamera kann ihn nicht (z. B. Linse ohne Zoom).
+    /// Ein Regler, wie er jetzt steht; nil = die Kamera kann ihn nicht.
     public static func regler(_ art: KameraReglerArt, _ a: KameraAnpassung, _ f: KameraFaehigkeiten) -> KameraRegler? {
         let e = a.einstellung
         guard let b = bereich(art, a, f) else { return nil }
+        let gilt = !art.vonHand || automatik(art.feld, e) == .hand
+        func bauen(_ wert: String, _ anteil: Double, _ von: String, _ bis: String) -> KameraRegler {
+            KameraRegler(art: art, wert: gilt ? wert : automatischWort, anteil: anteil, vonWort: von, bisWort: bis, gilt: gilt)
+        }
         switch art {
-        case .zoom:
-            let faktor = linsenFaktor(e.linse, f)
-            return KameraRegler(art: art, wert: zoomWort(e, f), anteil: anteil(wert: e.zoom, von: b.von, bis: b.bis),
-                                vonWort: faktorWort(faktor * b.von), bisWort: faktorWort(faktor * b.bis))
         case .korrektur:
-            return KameraRegler(art: art, wert: korrekturWort(e.korrektur), anteil: linear(e.korrektur, b),
-                                vonWort: korrekturWort(b.von), bisWort: korrekturWort(b.bis))
+            return bauen(korrekturWort(e.korrektur), linear(e.korrektur, b), korrekturWort(b.von), korrekturWort(b.bis))
         case .verschluss:
-            return KameraRegler(art: art, wert: verschlussWort(e.verschlussS),
-                                anteil: anteil(wert: e.verschlussS, von: b.von, bis: b.bis),
-                                vonWort: verschlussWort(b.von), bisWort: verschlussWort(b.bis))
+            return bauen(verschlussWort(e.verschlussS), anteil(wert: e.verschlussS, von: b.von, bis: b.bis),
+                         verschlussWort(b.von), verschlussWort(b.bis))
         case .iso:
-            return KameraRegler(art: art, wert: isoWort(e.iso), anteil: anteil(wert: e.iso, von: b.von, bis: b.bis),
-                                vonWort: isoWort(b.von), bisWort: isoWort(b.bis))
+            return bauen(isoWort(e.iso), anteil(wert: e.iso, von: b.von, bis: b.bis), isoWort(b.von), isoWort(b.bis))
         case .kelvin:
-            return KameraRegler(art: art, wert: kelvinWort(e.kelvin), anteil: linear(e.kelvin, b),
-                                vonWort: kelvinWort(b.von), bisWort: kelvinWort(b.bis))
+            return bauen(kelvinWort(e.kelvin), linear(e.kelvin, b), kelvinWort(b.von), kelvinWort(b.bis))
         case .fokusLage:
-            return KameraRegler(art: art, wert: fokusWort(e.fokusLage), anteil: linear(e.fokusLage, b),
-                                vonWort: "nah", bisWort: "fern")
+            return bauen(fokusWort(e.fokusLage), linear(e.fokusLage, b), "nah", "fern")
         }
     }
 
@@ -214,7 +241,6 @@ extension KameraRegel {
         guard let b = bereich(art, a, f) else { return e }
         let x = klemmen(anteil, 0, 1)
         switch art {
-        case .zoom: e.zoom = wert(anteil: x, von: b.von, bis: b.bis)
         case .korrektur: e.korrektur = b.von + x * (b.bis - b.von)
         case .verschluss:
             e.verschlussS = wert(anteil: x, von: b.von, bis: b.bis)
@@ -235,9 +261,6 @@ extension KameraRegel {
     /// Von–bis eines Reglers bei dieser Einstellung (Format aus den Indizes der Anpassung, ohne neu zu rechnen).
     static func bereich(_ art: KameraReglerArt, _ a: KameraAnpassung, _ f: KameraFaehigkeiten) -> (von: Double, bis: Double)? {
         switch art {
-        case .zoom:
-            let bis = f.linse(a.einstellung.linse)?.zoomBis ?? 1
-            return bis > 1 ? (1, bis) : nil
         case .korrektur: return (korrekturVon, korrekturBis)
         case .kelvin: return (kelvinVon, kelvinBis)
         case .fokusLage: return (0, 1)

@@ -329,9 +329,11 @@ struct TagesPunkteAnsicht: View {
     }
 }
 
-/// Reiht Kinder von links nach rechts und bricht in die nächste Zeile um, wenn die Breite nicht reicht (mittig je Zeile).
+/// Reiht Kinder von links nach rechts und bricht in die nächste Zeile um, wenn die Breite nicht reicht.
 struct FlowReihe: Layout {
     let abstand: CGFloat
+    /// Jede Zeile mittig, sonst linksbündig.
+    var mittig = true
 
     private struct Linie { var stellen: [Int] = []; var breite: CGFloat = 0; var hoehe: CGFloat = 0 }
 
@@ -361,7 +363,7 @@ struct FlowReihe: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var oben = bounds.minY
         for zeile in zeilen(subviews, breite: bounds.width) {
-            var links = bounds.minX + (bounds.width - zeile.breite) / 2
+            var links = bounds.minX + (mittig ? (bounds.width - zeile.breite) / 2 : 0)
             for stelle in zeile.stellen {
                 let groesse = subviews[stelle].sizeThatFits(.unspecified)
                 subviews[stelle].place(at: CGPoint(x: links, y: oben), anchor: .topLeading, proposal: ProposedViewSize(groesse))

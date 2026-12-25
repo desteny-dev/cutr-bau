@@ -299,9 +299,10 @@ struct D8AufnahmeStellenTests {
         #expect(AufnahmeZugabe.zurueck(ms: 5_000, gliederung: roh, zugaben: [:]) == 5_000)
     }
 
-    @Test("Bildhilfen: drei einfache, jede mit Wort, Zeile und Symbol; Schalten ist umkehrbar")
+    @Test("Bildhilfen: vier, jede mit Wort, Zeile und Symbol; Schalten ist umkehrbar")
     func bildhilfen() {
-        #expect(AufnahmeBildHilfe.allCases.count == 3)
+        #expect(AufnahmeBildHilfe.imBild.count == 4)
+        #expect(Set(AufnahmeBildHilfe.imBild) == Set(AufnahmeBildHilfe.allCases))
         #expect(Set(AufnahmeBildHilfe.allCases.map(\.wort)).count == AufnahmeBildHilfe.allCases.count)
         for hilfe in AufnahmeBildHilfe.allCases {
             #expect(!hilfe.zeile.isEmpty && !hilfe.symbol.isEmpty)

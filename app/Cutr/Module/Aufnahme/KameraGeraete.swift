@@ -9,45 +9,89 @@ import DrehKern
 /// geklemmt, weil AVFoundation sonst eine Ausnahme wirft (und die App beendet).
 enum KameraGeraete {
 
-    /// Die Linsen einer Seite, weit vor eng. Vorn die bisherige Wahl (zuerst der quadratische Sensor ab iPhone 17), hinten
-    /// Ultraweitwinkel, Weitwinkel und Tele, soweit es sie gibt.
-    static func linsen(_ seite: KameraSeite) -> [(linse: KameraLinse, geraet: AVCaptureDevice)] {
+    /// Ein Gerät einer Seite: eine einzelne Linse oder (Auftrag KB) der Verbund, der sie zu einer zusammensetzt.
+    struct Eintrag {
+        let linse: KameraLinse
+        let geraet: AVCaptureDevice
+        /// Was die Anzeige bei Zoom 1 dieses Geräts sagt; nil = der Kern rechnet es aus dem Sichtfeld.
+        var faktor: Double?
+        var verbund: [KameraLinse]?
+    }
+
+    /// Die Linsen einer Seite, weit vor eng, danach der Verbund. Vorn die bisherige Wahl (zuerst der quadratische Sensor ab
+    /// iPhone 17), hinten Ultraweitwinkel, Weitwinkel und Tele, soweit es sie gibt.
+    static func linsen(_ seite: KameraSeite) -> [Eintrag] {
         switch seite {
         case .vorn:
             let geraet = AVCaptureDevice.default(.builtInUltraWideCamera, for: .video, position: .front)
                 ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
-            return geraet.map { [(linse: KameraLinse.vorn, geraet: $0)] } ?? []
+            return geraet.map { [Eintrag(linse: .vorn, geraet: $0)] } ?? []
         case .hinten:
             let arten: [(AVCaptureDevice.DeviceType, KameraLinse)] = [
                 (.builtInUltraWideCamera, .ultraweit), (.builtInWideAngleCamera, .weit), (.builtInTelephotoCamera, .tele),
             ]
             let suche = AVCaptureDevice.DiscoverySession(
                 deviceTypes: arten.map { $0.0 }, mediaType: .video, position: .back)
-            var liste: [(linse: KameraLinse, geraet: AVCaptureDevice)] = []
+            var liste: [Eintrag] = []
             for (art, linse) in arten {
                 if let geraet = suche.devices.first(where: { $0.deviceType == art }) {
-                    liste.append((linse: linse, geraet: geraet))
+                    liste.append(Eintrag(linse: linse, geraet: geraet))
                 }
             }
             if liste.isEmpty, let weit = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) {
-                liste.append((linse: .weit, geraet: weit))
+                liste.append(Eintrag(linse: .weit, geraet: weit))
             }
-            return liste
+            guard let (verbund, faktoren) = verbundHinten(arten) else { return liste }
+            // Dieselben Zahlen für die einzelnen Linsen: So zeigt „von Hand“ (dann läuft eine einzelne) genau denselben Zoom an.
+            for i in liste.indices { liste[i].faktor = faktoren[liste[i].linse] }
+            return liste + [verbund]
         }
+    }
+
+    /// Apples zusammengesetzte Kamera (wechselt die Linse unsichtbar, auch während der Aufnahme) und was die Anzeige bei jeder
+    /// ihrer Linsen sagt; nil = dieses iPhone hat keine. Zuerst die mit den meisten Linsen.
+    private static func verbundHinten(
+        _ arten: [(AVCaptureDevice.DeviceType, KameraLinse)]) -> (Eintrag, [KameraLinse: Double])? {
+        let suche = AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera], mediaType: .video, position: .back)
+        guard let geraet = suche.devices.max(by: { $0.constituentDevices.count < $1.constituentDevices.count }) else { return nil }
+        let teile = geraet.constituentDevices.compactMap { teil in arten.first { $0.0 == teil.deviceType }?.1 }
+        // Eine Schwelle je Linsenwechsel, in derselben Reihenfolge wie die Linsen.
+        let schwellen = [1.0] + geraet.virtualDeviceSwitchOverVideoZoomFactors.map { $0.doubleValue }
+        let mal = Double(geraet.displayVideoZoomFactorMultiplier)
+        guard teile.count > 1, teile.count == geraet.constituentDevices.count, schwellen.count == teile.count, mal > 0 else {
+            Protokoll.schreib("kamera", "\(geraet.localizedName): Linsen passen nicht zusammen, ohne Verbund (\(teile.count) Linsen, Schwellen \(schwellen), mal \(mal))")
+            return nil
+        }
+        var faktoren: [KameraLinse: Double] = [:]
+        for (linse, schwelle) in zip(teile, schwellen) { faktoren[linse] = mal * schwelle }
+        return (Eintrag(linse: .weit, geraet: geraet, faktor: mal, verbund: teile), faktoren)
+    }
+
+    /// Welche Linse der Verbund nimmt, wechselt er nur beim Zoomen, Tippen und Umstellen, nie von selbst mitten im Bild (so
+    /// hält es Apple auch bei Film-Aufnahmen). Gerät muss gesperrt sein.
+    static func linsenRuhig(_ geraet: AVCaptureDevice) {
+        guard geraet.isVirtualDevice, geraet.activePrimaryConstituentDeviceSwitchingBehavior != .unsupported else { return }
+        geraet.setPrimaryConstituentDeviceSwitchingBehavior(
+            .restricted, restrictedSwitchingBehaviorConditions: [.videoZoomChanged, .focusModeChanged, .exposureModeChanged])
     }
 
     /// Zoom innerhalb einer Linse höchstens so weit (darüber wird das Bild nur noch weich).
     static let zoomGrenze = 10.0
 
     /// Was eine Linse kann, aus ihren Formaten (Reihenfolge wie im Gerät, damit `formatIndex` passt).
-    static func faehigkeit(_ linse: KameraLinse, _ geraet: AVCaptureDevice) -> LinsenFaehigkeit {
+    static func faehigkeit(_ e: Eintrag, engste: Double?) -> LinsenFaehigkeit {
+        let geraet = e.geraet
         let formate = geraet.formats.map { formatFaehigkeit($0) }
-        let zoom = min(Double(geraet.maxAvailableVideoZoomFactor), Double(geraet.activeFormat.videoMaxZoomFactor), zoomGrenze)
+        var grenze = zoomGrenze
+        if e.verbund != nil, let faktor = e.faktor, let engste { grenze = KameraRegel.zoomHoechstens(engste: engste) / faktor }
+        let zoom = min(Double(geraet.maxAvailableVideoZoomFactor), Double(geraet.activeFormat.videoMaxZoomFactor), grenze)
         return LinsenFaehigkeit(
-            linse: linse, sichtfeldGrad: Double(geraet.activeFormat.videoFieldOfView), zoomBis: max(1, zoom), formate: formate,
+            linse: e.linse, sichtfeldGrad: Double(geraet.activeFormat.videoFieldOfView), zoomBis: max(1, zoom), formate: formate,
             belichtungVonHand: geraet.isExposureModeSupported(.custom),
             weissVonHand: geraet.isLockingWhiteBalanceWithCustomDeviceGainsSupported,
-            fokusVonHand: geraet.isLockingFocusWithCustomLensPositionSupported)
+            fokusVonHand: geraet.isLockingFocusWithCustomLensPositionSupported,
+            faktor: e.faktor, verbund: e.verbund)
     }
 
     static func formatFaehigkeit(_ f: AVCaptureDevice.Format) -> FormatFaehigkeit {
@@ -178,15 +222,28 @@ enum KameraGeraete {
     }
 
     /// Zoom, Belichtung, Weißabgleich und Fokus (auch während der Aufnahme). Gerät muss gesperrt sein.
-    /// - Parameter getippt: Fest heißt hier „auf die getippte Stelle regeln, dann halten“ (langes Drücken ins Bild).
-    static func liveSetzen(_ geraet: AVCaptureDevice, _ e: KameraEinstellung, felder: [KameraFeld], getippt: Bool = false) {
-        if felder.contains(.zoom) {
-            let bis = min(geraet.maxAvailableVideoZoomFactor, geraet.activeFormat.videoMaxZoomFactor)
-            geraet.videoZoomFactor = klemmen(CGFloat(e.zoom), geraet.minAvailableVideoZoomFactor, bis)
-        }
+    /// - Parameters:
+    ///   - zoom: der Zoom des Geräts zu dieser Einstellung (`KameraRegel.geraeteZoom`; im Verbund ist er nicht `e.zoom`).
+    ///   - getippt: Fest heißt hier „auf die getippte Stelle regeln, dann halten“ (langes Drücken ins Bild).
+    static func liveSetzen(_ geraet: AVCaptureDevice, _ e: KameraEinstellung, zoom: Double, felder: [KameraFeld],
+                           getippt: Bool = false) {
+        if felder.contains(.zoom) { zoomSetzen(geraet, auf: zoom, rate: nil) }
         if felder.contains(.belichtung) { belichtungSetzen(geraet, e, getippt: getippt) }
         if felder.contains(.weiss) { weissSetzen(geraet, e) }
         if felder.contains(.fokus) { fokusSetzen(geraet, e, getippt: getippt) }
+    }
+
+    /// Zoom des Geräts: sofort oder als weiche Fahrt, die das Gerät selbst Bild für Bild macht. Gerät muss gesperrt sein.
+    /// - Parameter rate: Verdopplungen je Sekunde; nil = sofort.
+    static func zoomSetzen(_ geraet: AVCaptureDevice, auf zoom: Double, rate: Double?) {
+        let bis = min(geraet.maxAvailableVideoZoomFactor, geraet.activeFormat.videoMaxZoomFactor)
+        let ziel = klemmen(CGFloat(zoom), geraet.minAvailableVideoZoomFactor, bis)
+        if geraet.isRampingVideoZoom { geraet.cancelVideoZoomRamp() }
+        if let rate {
+            geraet.ramp(toVideoZoomFactor: ziel, withRate: Float(rate))
+        } else {
+            geraet.videoZoomFactor = ziel
+        }
     }
 
     private static func belichtungSetzen(_ geraet: AVCaptureDevice, _ e: KameraEinstellung, getippt: Bool) {
@@ -250,6 +307,7 @@ enum KameraGeraete {
     // MARK: Zurücklesen
 
     /// Was das Gerät jetzt wirklich tut: die Einstellung mit den Werten aus Gerät und Ausgabe, dazu das Format für die Clips.
+    /// Der Zoom steht hier nicht (`EchteKamera.mitZoom`): Er gehört zur Anzeige, nicht zum Gerät.
     static func ruecklesen(_ geraet: AVCaptureDevice, _ ausgabe: AVCaptureMovieFileOutput,
                            wunsch: KameraEinstellung) -> (einstellung: KameraEinstellung, format: KameraFormat) {
         var e = wunsch
@@ -260,7 +318,6 @@ enum KameraGeraete {
         if dauer.value > 0 { e.bildrate = Int((Double(dauer.timescale) / Double(dauer.value)).rounded()) }
         e.aufloesung = max(breite, hoehe)
         if let art = farbe(geraet.activeColorSpace) { e.farbe = art }
-        e.zoom = Double(geraet.videoZoomFactor)
         var codec = KameraCodec.h264
         if let verbindung = ausgabe.connection(with: .video) {
             e.stabilisierung = stabilisierung(verbindung.preferredVideoStabilizationMode)

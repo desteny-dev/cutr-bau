@@ -228,43 +228,6 @@ struct G1Tests {
 
     // MARK: A7 Zebra und Schärfe
 
-    @Test("Testbild: Zebra nur rechts oben, Schärfe nur im Schachbrett in der Mitte, Verlauf links bleibt frei")
-    func testbildHilfen() {
-        let bild = BildHilfenAnalyse.testbild()
-        let zebra = BildHilfenAnalyse.zebra(bild.hell)
-        let schaerfe = BildHilfenAnalyse.schaerfe(bild)
-        #expect(zebra.anzahl > 0)
-        #expect(schaerfe.anzahl > 0)
-        let b = bild.hell.breite
-        let h = bild.hell.hoehe
-        for y in 0..<h {
-            for x in 0..<b {
-                let drittel = x * 3 / b
-                if zebra.an(x, y) {
-                    #expect(drittel == 2 && y < h / 2, "Zebra bei \(x),\(y)")
-                }
-                if schaerfe.an(x, y) {
-                    #expect(drittel == 1, "Schärfe bei \(x),\(y)")
-                }
-            }
-        }
-    }
-
-    @Test("Abtast-Stellen: eine je Zelle, Nachbarn rechts und unten liegen noch im Bild")
-    func abtastStellen() {
-        let breite = 3840
-        let hoehe = 2160
-        let zeilenBytes = 3904
-        let stellen = BildHilfenAnalyse.abtastStellen(quelleBreite: breite, quelleHoehe: hoehe, zeilenBytes: zeilenBytes)
-        #expect(stellen.count == BildHilfenAnalyse.spalten * BildHilfenAnalyse.zeilen)
-        let groesste = stellen.max() ?? 0
-        let ende = zeilenBytes * hoehe
-        #expect(groesste + zeilenBytes + 1 < ende)
-        let steigend = zip(stellen, stellen.dropFirst()).allSatisfy { paar in paar.0 < paar.1 }
-        #expect(steigend)
-        #expect(BildHilfenAnalyse.abtastStellen(quelleBreite: 0, quelleHoehe: 0, zeilenBytes: 0).isEmpty)
-    }
-
     @Test("Maske drehen und spiegeln wie die Vorschau")
     func maskeDrehen() {
         // 3 breit, 2 hoch, nur oben links an
@@ -306,34 +269,6 @@ struct G1Tests {
             #expect(z.x + z.breite <= bild.x + bild.breite + 0.001)
             #expect(z.y + z.hoehe <= bild.y + bild.hoehe + 0.001)
         }
-        // Testbild für den Katalog: beide Hilfen zeigen etwas, Lage hoch
-        let test = BildHilfenStand.testbild()
-        #expect(test.lage == .hoch)
-        #expect(test.zebra.anzahl > 0)
-        #expect(test.schaerfe.anzahl > 0)
-        #expect(test.zebra.breite == BildHilfenAnalyse.zeilen)
-    }
-
-    @Test("Probe aus dem Helligkeits-Speicher: Stelle, rechts daneben, darunter")
-    func probeAusSpeicher() {
-        let breite = 96
-        let hoehe = 54
-        let zeilenBytes = 100
-        var speicher = [UInt8](repeating: 10, count: zeilenBytes * hoehe)
-        let stellen = BildHilfenAnalyse.abtastStellen(quelleBreite: breite, quelleHoehe: hoehe, zeilenBytes: zeilenBytes)
-        let erste = stellen[0]
-        speicher[erste] = 250
-        speicher[erste + 1] = 20
-        speicher[erste + zeilenBytes] = 30
-        let probe = BildHilfenAnalyse.probe(stellen: stellen, zeilenBytes: zeilenBytes) { speicher[$0] }
-        #expect(probe.hell.breite == BildHilfenAnalyse.spalten)
-        #expect(probe.hell.hoehe == BildHilfenAnalyse.zeilen)
-        #expect(probe.hell.werte[0] == 250)
-        #expect(probe.rechts.werte[0] == 20)
-        #expect(probe.unten.werte[0] == 30)
-        #expect(BildHilfenAnalyse.zebra(probe.hell).an(0, 0))
-        #expect(BildHilfenAnalyse.schaerfe(probe).an(0, 0))
-        #expect(BildHilfenAnalyse.zebra(probe.hell).anzahl == 1)
     }
 
     @Test("Zebra hat ein gestreiftes Symbol")
@@ -344,8 +279,6 @@ struct G1Tests {
         #expect(AufnahmeBildHilfe.brauchtBilder([.schaerfe, .gitter]))
         #expect(!AufnahmeBildHilfe.brauchtBilder([.gitter]))
         #expect(!AufnahmeBildHilfe.brauchtBilder([]))
-        #expect(AufnahmeBildHilfe.marke([.gitter, .zebra, .schaerfe]) == [.schaerfe, .zebra])
-        #expect(AufnahmeBildHilfe.marke([.gitter]).isEmpty)
     }
 
     // MARK: A4/A5 Probe-Plan

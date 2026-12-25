@@ -196,11 +196,12 @@ struct SLSchnittTests {
         #expect(Self.imBild(neu, von: 0, bis: 40_000))
     }
 
-    @Test("Ausschnitt: zu lang selbst für den kleinsten Maßstab – kleinster Maßstab, Zeiger in der Mitte des Stücks")
+    @Test("Ausschnitt: Auch ein Stück von zehn Minuten passt ganz ins Bild (Auftrag TL), Zeiger in seiner Mitte")
     func ausschnittZuLang() {
         let jetzt = SchnittAusschnitt(massstab: SchnittMassstab(), zeigerMs: 0)
         let neu = jetzt.passend(vonMs: 0, bisMs: 600_000, breite: Self.breite, rand: Self.rand, filmMs: 600_000)
-        #expect(neu.massstab.punkteJeSekunde == SchnittMassstab.kleinst)
+        #expect(neu.massstab.punkteJeSekunde > SchnittMassstab.kleinst)
+        #expect(Self.imBild(neu, von: 0, bis: 600_000))
         #expect(neu.zeigerMs == 300_000)
     }
 
@@ -318,9 +319,9 @@ struct SLStartMassstabTests {
         #expect(mitte.punkte(ms: film / 2) <= Self.halb + 0.001)
     }
 
-    @Test("Sehr langer Film: höchstens bis zum kleinsten Maßstab")
+    @Test("Sehr langer Film: von selbst höchstens bis zu einer Minute auf 400 Punkten")
     func langerFilm() {
-        #expect(Self.start(filmMs: 600_000, zeigerMs: 0).punkteJeSekunde == SchnittMassstab.kleinst)
+        #expect(Self.start(filmMs: 600_000, zeigerMs: 0).punkteJeSekunde == SchnittMassstab.startKleinst)
     }
 }
 

@@ -5,4 +5,7 @@
 # Trifft ein Anfang keine Seite, endet der Bilder-Schritt rot („Auswahl ‚xyz‘ trifft keine Seite“).
 # Vor dem Push auf main wieder leeren (Auftrag E00 hat sie geleert).
 soll_
+tl_
+kamera_
 film_
+schnitt

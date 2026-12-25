@@ -1,26 +1,14 @@
 import Foundation
 
-// Auftrag G1 (A7): Zebra (zu hell) und Schärfe-Hilfe (scharfe Kanten) aus dem Kamerabild. Die App liest aus jedem
-// Bild der Kamera wenige Helligkeits-Werte (an den Stellen aus `abtastStellen`) und gibt sie hierher; heraus kommt je
-// Zelle eines Rasters an oder aus. Die Oberfläche färbt nur die Zellen, die an sind, im Bild-Rechteck (`BildRechteck`).
-
-/// Helligkeit (0 … 255) in einem Raster, Zeile für Zeile von oben links.
-public struct LumaRaster: Hashable, Sendable {
-    public var breite: Int
-    public var hoehe: Int
-    public var werte: [UInt8]
-
-    public init(breite: Int, hoehe: Int, werte: [UInt8]) {
-        self.breite = breite
-        self.hoehe = hoehe
-        self.werte = werte
-    }
-
-    public func wert(_ x: Int, _ y: Int) -> UInt8 {
-        let i = y * breite + x
-        return werte.indices.contains(i) ? werte[i] : 0
-    }
-}
+// Auftrag KB: „Schärfe“ (scharfe Kanten leuchten) und „Zu hell“ (Streifen) aus dem Kamerabild.
+//
+// Vorher verglich die App in jeder Zelle von 80 × 80 Bildpunkten genau einen Bildpunkt mit seinem Nachbarn. Eine Kante traf sie nur
+// zufällig, und weil sich auch eine scharfe Kante in 4K über mehrere Bildpunkte verteilt, blieb der Unterschied fast immer unter der
+// Schwelle. Jetzt zählt jeder Bildpunkt, und scharf ist nicht „viel Unterschied“, sondern „der Übergang ist kurz“: Der Sprung auf
+// kurzer Strecke muss einen großen Teil des ganzen Sprungs ausmachen. Bei einer unscharfen Kante ist er nur ein kleiner Teil,
+// egal wie stark der Kontrast ist.
+//
+// Dieselbe Rechnung läuft in der Kamera, im Katalog über einem Foto und in den Tests.
 
 /// Welche Zellen eines Rasters an sind.
 public struct BildHilfenMaske: Hashable, Sendable {
@@ -54,116 +42,221 @@ public struct BildHilfenMaske: Hashable, Sendable {
 
     /// Links und rechts getauscht (die Vorschau der Frontkamera ist gespiegelt).
     public func gespiegelt() -> BildHilfenMaske {
-        var z = zellen
-        for y in 0..<hoehe {
-            for x in 0..<breite {
-                z[y * breite + x] = an(breite - 1 - x, y)
-            }
-        }
-        return BildHilfenMaske(breite: breite, hoehe: hoehe, zellen: z)
+        umgelegt(breite: breite, hoehe: hoehe) { x, y in y * breite + breite - 1 - x }
     }
 
     /// 90 Grad im Uhrzeigersinn: neue Breite = alte Höhe; Zelle (x, y) neu kommt von (y, alteHoehe − 1 − x) alt.
     private func vierteldrehung() -> BildHilfenMaske {
-        let nb = hoehe
-        let nh = breite
-        var z = [Bool](repeating: false, count: nb * nh)
-        for y in 0..<nh {
-            for x in 0..<nb {
-                z[y * nb + x] = an(y, hoehe - 1 - x)
+        umgelegt(breite: hoehe, hoehe: breite) { x, y in (hoehe - 1 - x) * breite + y }
+    }
+
+    private func umgelegt(breite nb: Int, hoehe nh: Int, woher: (Int, Int) -> Int) -> BildHilfenMaske {
+        guard zellen.count == nb * nh else { return self }
+        let neu = zellen.withUnsafeBufferPointer { alt in
+            [Bool](unsafeUninitializedCapacity: nb * nh) { ziel, anzahl in
+                for y in 0..<nh {
+                    for x in 0..<nb { ziel[y * nb + x] = alt[woher(x, y)] }
+                }
+                anzahl = nb * nh
             }
         }
-        return BildHilfenMaske(breite: nb, hoehe: nh, zellen: z)
+        return BildHilfenMaske(breite: nb, hoehe: nh, zellen: neu)
     }
 }
 
-/// Die drei Helligkeiten je Zelle: an der Stelle, ein Bildpunkt rechts daneben, ein Bildpunkt darunter.
-public struct BildProbe: Hashable, Sendable {
-    public var hell: LumaRaster
-    public var rechts: LumaRaster
-    public var unten: LumaRaster
-
-    public init(hell: LumaRaster, rechts: LumaRaster, unten: LumaRaster) {
-        self.hell = hell
-        self.rechts = rechts
-        self.unten = unten
-    }
+/// Was ein Kamerabild ergibt, in der Lage des Sensors.
+public struct BildHilfenErgebnis: Hashable, Sendable {
+    public var zebra: BildHilfenMaske
+    public var schaerfe: BildHilfenMaske
 }
 
 public enum BildHilfenAnalyse {
-    /// Raster über dem Kamerabild (quer, wie der Sensor liefert): 48 × 27 Zellen.
-    public static let spalten = 48
-    public static let zeilen = 27
-    /// Zebra: ab dieser Helligkeit (etwa 92 %) gilt eine Stelle als zu hell.
-    public static let zebraSchwelle: UInt8 = 235
-    /// Schärfe: ab diesem Unterschied zu den Nachbar-Bildpunkten gilt eine Stelle als scharfe Kante.
-    public static let schaerfeSchwelle = 40
+    /// So breit wird das Bild zum Rechnen höchstens (4K wird halbiert: das nimmt auch das Rauschen).
+    static let rechenBreite = 1920
+    /// Bildpunkte des verkleinerten Bildes je Zelle der Maske (1920 → 640 Zellen, feiner als ein Punkt auf dem iPhone).
+    static let zelle = 3
+    /// Zu hell: ab dieser mittleren Helligkeit (etwa 92 %).
+    static let zebraSchwelle = 235
+    /// Kleinster Sprung, der als Kante gilt (darunter ist es Rauschen).
+    static let kantenSprung = 24
+    /// Scharf: Der kurze Sprung ist mindestens dieser Anteil (in Achteln) des ganzen Übergangs.
+    static let anteilAchtel = 3
+    /// So viele Bildpunkte einer Zelle müssen Kante sein (eine Kante quer durch die Zelle hat drei); weniger ist Rauschen.
+    static let treffer = 3
     /// So oft je Sekunde wird ein Bild ausgewertet (die anderen werden übergangen).
-    public static let bilderJeSekunde = 6
+    public static let bilderJeSekunde = 15
 
-    /// Wo im Helligkeits-Speicher der Kamera (eine Ebene, ein Byte je Bildpunkt) die Werte stehen: je Zelle die Stelle
-    /// in ihrer Mitte (Zeile für Zeile). Rechts daneben ist `+ 1`, darunter `+ zeilenBytes`; die Stellen lassen dafür Platz.
-    public static func abtastStellen(quelleBreite: Int, quelleHoehe: Int, zeilenBytes: Int,
-                                     spalten: Int = spalten, zeilen: Int = zeilen) -> [Int] {
-        guard quelleBreite > 1, quelleHoehe > 1, spalten > 0, zeilen > 0 else { return [] }
-        var liste: [Int] = []
-        liste.reserveCapacity(spalten * zeilen)
-        for zeile in 0..<zeilen {
-            let y = min(quelleHoehe - 2, (2 * zeile + 1) * quelleHoehe / (2 * zeilen))
-            for spalte in 0..<spalten {
-                let x = min(quelleBreite - 2, (2 * spalte + 1) * quelleBreite / (2 * spalten))
-                liste.append(y * zeilenBytes + x)
+    /// Wertet die Helligkeits-Ebene aus (ein Byte je Bildpunkt). `vergroesserung` = Zoom in der Linse: Ein vergrößertes Bild hat
+    /// auch scharfe Kanten nur breit, darum wächst die Strecke mit.
+    public static func auswerten(_ hell: UnsafePointer<UInt8>, breite: Int, hoehe: Int, zeilenBytes: Int,
+                                 vergroesserung: Double = 1, zebra: Bool = true, schaerfe: Bool = true) -> BildHilfenErgebnis {
+        let k = max(1, (breite + rechenBreite - 1) / rechenBreite)
+        let b = breite / k
+        let h = hoehe / k
+        let spalten = b / zelle
+        let zeilen = h / zelle
+        let weg = min(6, max(1, Int(vergroesserung.rounded())))
+        guard spalten > 0, zeilen > 0, zeilenBytes >= breite, b > 5 * weg, h > 5 * weg, zebra || schaerfe else {
+            return BildHilfenErgebnis(zebra: .leer, schaerfe: .leer)
+        }
+        let klein = UnsafeMutablePointer<UInt8>.allocate(capacity: b * h)
+        defer { klein.deallocate() }
+        verkleinern(hell, zeilenBytes: zeilenBytes, k: k, nach: klein, breite: b, hoehe: h)
+
+        var ergebnis = BildHilfenErgebnis(zebra: .leer, schaerfe: .leer)
+        if zebra {
+            ergebnis.zebra = zellen(spalten, zeilen, ab: zebraSchwelle * zelle * zelle) { y, summen in
+                let zeile = klein + y * b
+                for x in 0..<(spalten * zelle) { summen[x] = zeile[x] }
             }
         }
-        return liste
-    }
-
-    /// Zellen, die zu hell sind.
-    public static func zebra(_ raster: LumaRaster, schwelle: UInt8 = zebraSchwelle) -> BildHilfenMaske {
-        BildHilfenMaske(breite: raster.breite, hoehe: raster.hoehe, zellen: raster.werte.map { $0 >= schwelle })
-    }
-
-    /// Zellen mit scharfer Kante: der größere Unterschied zum Bildpunkt rechts oder darunter erreicht die Schwelle.
-    public static func schaerfe(_ probe: BildProbe, schwelle: Int = schaerfeSchwelle) -> BildHilfenMaske {
-        let anzahl = min(probe.hell.werte.count, probe.rechts.werte.count, probe.unten.werte.count)
-        var z = [Bool](repeating: false, count: probe.hell.werte.count)
-        for i in 0..<anzahl {
-            let mitte = Int(probe.hell.werte[i])
-            let dx = abs(mitte - Int(probe.rechts.werte[i]))
-            let dy = abs(mitte - Int(probe.unten.werte[i]))
-            z[i] = max(dx, dy) >= schwelle
+        if schaerfe {
+            ergebnis.schaerfe = zellen(spalten, zeilen, ab: treffer) { y, summen in
+                kanten(klein, breite: b, hoehe: h, y: y, weg: weg, nach: summen, anzahl: spalten * zelle)
+            }
         }
-        return BildHilfenMaske(breite: probe.hell.breite, hoehe: probe.hell.hoehe, zellen: z)
+        return ergebnis
     }
 
-    /// Das Testbild für den Katalog (ohne Kamera): links ein weicher Verlauf (unscharf, nichts markiert), in der Mitte ein
-    /// Schachbrett mit harten Kanten (Schärfe-Hilfe), rechts oben eine fast weiße Fläche (Zebra).
-    public static func testbild(spalten: Int = spalten, zeilen: Int = zeilen) -> BildProbe {
-        var hell: [UInt8] = []
-        var rechts: [UInt8] = []
-        var unten: [UInt8] = []
-        for y in 0..<zeilen {
-            for x in 0..<spalten {
-                let drittel = x * 3 / max(1, spalten)
-                switch drittel {
-                case 0:
-                    // weicher Verlauf: Nachbarn fast gleich
-                    let v = UInt8(60 + (x * 90) / max(1, spalten / 3))
-                    hell.append(v); rechts.append(v &+ 1); unten.append(v)
-                case 1:
-                    // Schachbrett: harte Kante zum Nachbarn
-                    let dunkel = (x / 3 + y / 3) % 2 == 0
-                    let v: UInt8 = dunkel ? 50 : 200
-                    hell.append(v); rechts.append(dunkel ? 200 : 50); unten.append(v)
-                default:
-                    // rechts oben fast weiß (Zebra), darunter mittelgrau
-                    let v: UInt8 = y < zeilen / 2 ? 245 : 120
-                    hell.append(v); rechts.append(v); unten.append(v)
+    /// Mittelt k × k Bildpunkte.
+    private static func verkleinern(_ q: UnsafePointer<UInt8>, zeilenBytes: Int, k: Int, nach z: UnsafeMutablePointer<UInt8>,
+                                    breite: Int, hoehe: Int) {
+        for y in 0..<hoehe {
+            let ziel = z + y * breite
+            let oben = q + y * k * zeilenBytes
+            switch k {
+            case 1:
+                ziel.update(from: oben, count: breite)
+            case 2:
+                let unten = oben + zeilenBytes
+                for x in 0..<breite {
+                    let i = x &* 2
+                    let summe = UInt16(oben[i]) &+ UInt16(oben[i &+ 1]) &+ UInt16(unten[i]) &+ UInt16(unten[i &+ 1])
+                    ziel[x] = UInt8(truncatingIfNeeded: (summe &+ 2) >> 2)
+                }
+            default:
+                for x in 0..<breite {
+                    var summe = 0
+                    for dy in 0..<k {
+                        for dx in 0..<k { summe &+= Int(oben[dy &* zeilenBytes &+ x &* k &+ dx]) }
+                    }
+                    ziel[x] = UInt8(truncatingIfNeeded: summe / (k * k))
                 }
             }
         }
-        return BildProbe(hell: LumaRaster(breite: spalten, hoehe: zeilen, werte: hell),
-                         rechts: LumaRaster(breite: spalten, hoehe: zeilen, werte: rechts),
-                         unten: LumaRaster(breite: spalten, hoehe: zeilen, werte: unten))
+    }
+
+    /// Eine Zeile: 1, wo ein scharfer Übergang nach rechts oder nach unten liegt. Verglichen wird der Sprung über `weg` mit dem
+    /// ganzen Übergang über das Fünffache drumherum.
+    private static func kanten(_ bild: UnsafeMutablePointer<UInt8>, breite: Int, hoehe: Int, y: Int, weg: Int,
+                               nach: UnsafeMutablePointer<UInt8>, anzahl: Int) {
+        let rand = 2 * weg
+        let bis = min(anzahl, breite - 3 * weg)
+        for x in 0..<anzahl { nach[x] = 0 }
+        guard bis > rand else { return }
+        let zeile = bild + y * breite
+        let senkrecht = y >= rand && y + 3 * weg < hoehe
+        let schritt = senkrecht ? breite * weg : 0
+        let sprung = Int16(kantenSprung)
+        let achtel = Int16(anteilAchtel)
+        for x in rand..<bis {
+            let mitte = zeile + x
+            let hier = Int16(mitte[0])
+            let kurzX = abs(Int16(mitte[weg]) &- hier)
+            let ganzX = abs(Int16(mitte[3 &* weg]) &- Int16(mitte[-2 &* weg]))
+            let kurzY = abs(Int16(mitte[schritt]) &- hier)
+            let ganzY = abs(Int16(mitte[3 &* schritt]) &- Int16(mitte[-2 &* schritt]))
+            let scharfX = (kurzX >= sprung) && (kurzX &* 8 >= ganzX &* achtel)
+            let scharfY = (kurzY >= sprung) && (kurzY &* 8 >= ganzY &* achtel)
+            nach[x] = scharfX || scharfY ? 1 : 0
+        }
+    }
+
+    /// Fasst je `zelle` × `zelle` Werte zusammen; an ist eine Zelle, deren Summe `ab` erreicht.
+    private static func zellen(_ spalten: Int, _ zeilen: Int, ab: Int,
+                               zeile lesen: (Int, UnsafeMutablePointer<UInt8>) -> Void) -> BildHilfenMaske {
+        let puffer = UnsafeMutablePointer<UInt8>.allocate(capacity: spalten * zelle)
+        let summen = UnsafeMutablePointer<UInt16>.allocate(capacity: spalten)
+        defer {
+            puffer.deallocate()
+            summen.deallocate()
+        }
+        let grenze = UInt16(ab)
+        let an = [Bool](unsafeUninitializedCapacity: spalten * zeilen) { ziel, anzahl in
+            for z in 0..<zeilen {
+                for s in 0..<spalten { summen[s] = 0 }
+                for y in (z * zelle)..<((z + 1) * zelle) {
+                    lesen(y, puffer)
+                    for s in 0..<spalten {
+                        let i = s &* zelle
+                        summen[s] &+= UInt16(puffer[i]) &+ UInt16(puffer[i &+ 1]) &+ UInt16(puffer[i &+ 2])
+                    }
+                }
+                for s in 0..<spalten { ziel[z * spalten + s] = summen[s] >= grenze }
+            }
+            anzahl = spalten * zeilen
+        }
+        return BildHilfenMaske(breite: spalten, hoehe: zeilen, zellen: an)
+    }
+}
+
+/// Eine Farbe für das Bild der Hilfen (0 … 255, `deckung` 0 … 1). Die App gibt ihre Farben aus `Werte.swift` herein.
+public struct BildHilfenFarbe: Hashable, Sendable {
+    public var rot: UInt8
+    public var gruen: UInt8
+    public var blau: UInt8
+    public var deckung: Double
+
+    public init(rot: UInt8, gruen: UInt8, blau: UInt8, deckung: Double = 1) {
+        self.rot = rot
+        self.gruen = gruen
+        self.blau = blau
+        self.deckung = deckung
+    }
+
+    /// Vier Bytes, mit der Deckung verrechnet (rot zuerst).
+    fileprivate var bytes: UInt32 {
+        func teil(_ x: UInt8) -> UInt32 { UInt32((Double(x) * deckung).rounded()) }
+        return teil(rot) | teil(gruen) << 8 | teil(blau) << 16 | UInt32((255 * deckung).rounded()) << 24
+    }
+}
+
+/// Das fertige Bild, das über der Vorschau liegt: vier Bytes je Bildpunkt (rot, grün, blau, Deckung; schon verrechnet).
+public struct BildHilfenBild: Hashable, Sendable {
+    public var breite: Int
+    public var hoehe: Int
+    public var bytes: [UInt32]
+
+    /// Breite eines Streifens samt Lücke, in Zellen.
+    static let streifen = 12
+
+    /// Aus den Masken in der Lage der Vorschau (`BildHilfenStand`); nil = nichts zu zeigen.
+    public init?(_ stand: BildHilfenStand, kante: BildHilfenFarbe, zuHell: BildHilfenFarbe) {
+        let vorlage = stand.schaerfe.breite > 0 ? stand.schaerfe : stand.zebra
+        let b = vorlage.breite
+        let h = vorlage.hoehe
+        guard b > 2, h > 2 else { return nil }
+        let mitKante = stand.schaerfe.zellen.count == b * h
+        let mitHell = stand.zebra.zellen.count == b * h
+        let kantenBytes = kante.bytes
+        let hellBytes = zuHell.bytes
+        breite = b
+        hoehe = h
+        bytes = [UInt32](unsafeUninitializedCapacity: b * h) { ziel, anzahl in
+            stand.schaerfe.zellen.withUnsafeBufferPointer { s in
+                stand.zebra.zellen.withUnsafeBufferPointer { z in
+                    for y in 0..<h {
+                        for x in 0..<b {
+                            let i = y &* b &+ x
+                            var farbe: UInt32 = 0
+                            if mitHell, z[i], (x &+ y) % Self.streifen < Self.streifen / 2 { farbe = hellBytes }
+                            if mitKante, s[i] { farbe = kantenBytes }
+                            ziel[i] = farbe
+                        }
+                    }
+                }
+            }
+            anzahl = b * h
+        }
     }
 }

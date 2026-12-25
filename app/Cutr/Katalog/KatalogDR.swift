@@ -27,7 +27,7 @@ enum KatalogDR {
             eintrag("soll_3", zustand: "Soll-Bild 3, ohne Plan: Werkstatt-Runde, 3 Stücke · 0:17, als Nächstes Stück 4, die Stichworte zum Tippen, unten Abspielen und Aufnahme") {
                 ohnePlan()
             },
-            eintrag("soll_4", zustand: "Soll-Bild 4: das Kamera-Blatt liegt unten über der Seite, das Bild bleibt zu sehen") {
+            eintrag("soll_4", zustand: "Soll-Bild 4: Das Kamera-Blatt liegt unter dem Bild, das Bild bleibt frei und scharf; Auflösung und Bilder pro Sekunde, dann die Belichtung mit offenem Regler") {
                 seite(DrehSollBeispiel.bereit(geraete: iPhone), kameraBlattOffen: true)
             },
             eintrag("soll_5", zustand: "Soll-Bild 5: Das Take-Feld ist angetippt, statt des Textes stehen die Takes da: Take 2 im Film, Take 1 Satz nicht zu Ende") {
@@ -96,7 +96,8 @@ enum KatalogDR {
             film: AnyView(AufnahmeBildPlatzhalter()), stichworte: mitPlan ? [] : DrehSollBeispiel.stichworte,
             takes: mitPlan ? DrehSollBeispiel.takes : [], laufMs: { DrehSollBeispiel.aufnahmeMs },
             kameraBlatt: KatalogFP.kameraBlatt(), bildHilfen: [.gitter], massstab: massstab,
-            takesOffenVorgabe: takesOffen, kameraBlattVorgabe: kameraBlattOffen ? .bild : nil, bildschirmVorgabe: schirm)
+            aktionen: FilmSeitenAktionen(wenden: {}), takesOffenVorgabe: takesOffen,
+            kameraBlattVorgabe: kameraBlattOffen ? .belichtung : nil, bildschirmVorgabe: schirm)
     }
 
     @MainActor

@@ -21,7 +21,7 @@ struct KameraVorschau: UIViewRepresentable {
 
     func updateUIView(_ ansicht: VorschauAnsicht, context: Context) {
         if ansicht.ebene.session !== kamera.sitzung { ansicht.ebene.session = kamera.sitzung }
-        if ansicht.kamera !== kamera { ansicht.kamera = kamera }
+        if ansicht.kamera !== kamera { ansicht.kameraTauschen(kamera) }
         ansicht.anwenden()
     }
 
@@ -50,6 +50,14 @@ struct KameraVorschau: UIViewRepresentable {
             return ansicht
         }()
         private var wechselBeobachter: (any NSObjectProtocol)?
+        /// Auftrag KB: Schärfe, Zu hell und Wasserwaage, genau auf dem Bild.
+        private lazy var hilfen: KameraHilfenAnsicht = {
+            let ansicht = KameraHilfenAnsicht(frame: bounds)
+            ansicht.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            insertSubview(ansicht, at: 0)
+            return ansicht
+        }()
+        private lazy var waage = WaageMesser { [weak self] neu in self?.hilfen.waageZeigen(neu) }
 
         /// Wie oft die Haltung gelesen wird (Millisekunden). Kurz genug, dass das Drehen sofort sichtbar ist; leicht, weil nur
         /// zwei Zahlen gelesen werden.
@@ -60,8 +68,41 @@ struct KameraVorschau: UIViewRepresentable {
             if window != nil { starten() } else { anhalten() }
         }
 
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            hilfenZeigen()
+        }
+
+        func kameraTauschen(_ neu: EchteKamera) {
+            kamera?.bildHilfen.hoererLoesen(von: ObjectIdentifier(self))
+            kamera = neu
+            if takt != nil { hilfenHoeren() }
+        }
+
+        private func hilfenHoeren() {
+            kamera?.bildHilfen.hoererSetzen(von: ObjectIdentifier(self)) { [weak self] in self?.hilfenZeigen() }
+            hilfenZeigen()
+        }
+
+        /// Ein neues Bild der Hilfen, ein Tipp auf eine Hilfe oder eine neue Größe.
+        private func hilfenZeigen() {
+            guard let quelle = kamera?.bildHilfen else { return }
+            hilfen.rahmen = bildRahmen(quelle)
+            hilfen.maskenZeigen(quelle.ebene)
+            if window != nil, quelle.hilfen.contains(.waage) { waage.starten() } else { waage.anhalten() }
+        }
+
+        /// Wo das Kamerabild wirklich liegt, sagt die Vorschau selbst. Bevor sie ein Bild hat, rechnet es der Kern.
+        private func bildRahmen(_ quelle: BildHilfenQuelle) -> CGRect {
+            let echt = ebene.layerRectConverted(fromMetadataOutputRect: CGRect(x: 0, y: 0, width: 1, height: 1))
+            if echt.width.isFinite, echt.height.isFinite, echt.width > 1, echt.height > 1 { return echt }
+            let r = quelle.stand().bildRechteck(flaecheBreite: Double(bounds.width), flaecheHoehe: Double(bounds.height))
+            return CGRect(x: r.x, y: r.y, width: r.breite, height: r.hoehe)
+        }
+
         private func starten() {
             guard takt == nil else { return }
+            hilfenHoeren()
             // Beginn und Ende eines Wechsels sofort zeigen (nicht erst im nächsten Takt).
             wechselBeobachter = NotificationCenter.default.addObserver(
                 forName: EchteKamera.wechselNachricht, object: nil, queue: .main) { [weak self] nachricht in
@@ -81,10 +122,10 @@ struct KameraVorschau: UIViewRepresentable {
 
         // MARK: Gesten (Auftrag KE)
 
-        /// Zoom beim Anfang der Zwei-Finger-Geste.
-        private var zoomBeginn: Double = 1
+        /// Was das Bild während der Zwei-Finger-Geste zeigt (0,5 · 1 · 2 …); nil = keine Geste.
+        private var zoomJetzt: Double?
 
-        /// Tippen = Fokus und Belichtung auf die Stelle, langes Drücken hält beides fest, zwei Finger zoomen (innerhalb der Linse).
+        /// Tippen = Fokus und Belichtung auf die Stelle, langes Drücken hält beides fest, zwei Finger zoomen (über alle Linsen).
         /// Die Stelle rechnet die Bild-Ebene in die Lage des Sensors um (die Drehung kommt vom iPhone, nie angenommen).
         func gestenEinrichten() {
             guard gestureRecognizers?.isEmpty ?? true else { return }
@@ -113,45 +154,71 @@ struct KameraVorschau: UIViewRepresentable {
             rahmenZeigen(stelle, halten: halten)
         }
 
+        /// Auftrag KB: Jede Bewegung der Finger verschiebt den Zoom um ihren eigenen Anteil. Am Anschlag geht es darum sofort zurück,
+        /// sobald die Finger umkehren.
         @objc private func gezogen(_ geste: UIPinchGestureRecognizer) {
             guard let kamera else { return }
             switch geste.state {
             case .began:
-                zoomBeginn = kamera.anpassung?.einstellung.zoom ?? 1
-                kamera.zoomen(start: zoomBeginn, faktor: Double(geste.scale), fertig: false)
+                zoomJetzt = kamera.zoomAnfangen()
+                geste.scale = 1
             case .changed:
-                kamera.zoomen(start: zoomBeginn, faktor: Double(geste.scale), fertig: false)
+                guard let jetzt = zoomJetzt, geste.scale > 0 else { return }
+                zoomJetzt = kamera.zoomen(auf: jetzt * Double(geste.scale), fertig: false)
+                geste.scale = 1
             case .ended, .cancelled, .failed:
-                kamera.zoomen(start: zoomBeginn, faktor: Double(geste.scale), fertig: true)
+                guard let jetzt = zoomJetzt else { return }
+                kamera.zoomen(auf: jetzt, fertig: true)
+                zoomJetzt = nil
             default:
                 break
             }
         }
 
-        /// Ein kurzer Rahmen an der getippten Stelle (gehalten: bleibt etwas länger).
+        /// Ein kurzer Rahmen an der getippten Stelle; gehalten steht das Wort dabei und er bleibt etwas länger.
         private func rahmenZeigen(_ stelle: CGPoint, halten: Bool) {
+            rahmen?.removeFromSuperview()
             let seite: CGFloat = 72
-            let rahmen = UIView(frame: CGRect(x: stelle.x - seite / 2, y: stelle.y - seite / 2, width: seite, height: seite))
-            rahmen.isUserInteractionEnabled = false
-            rahmen.layer.borderWidth = 1.5
-            rahmen.layer.borderColor = UIColor(Farbe.akzent.wert).cgColor
-            rahmen.layer.cornerRadius = 6
-            rahmen.transform = CGAffineTransform(scaleX: 1.4, y: 1.4)
-            addSubview(rahmen)
+            let neu = UIView(frame: CGRect(x: stelle.x - seite / 2, y: stelle.y - seite / 2, width: seite, height: seite))
+            neu.isUserInteractionEnabled = false
+            neu.layer.borderWidth = 1.5
+            neu.layer.borderColor = BildFarbe.gewaehlt.ui.cgColor
+            neu.layer.cornerRadius = 6
+            if halten {
+                let wort = UILabel()
+                wort.text = "Gehalten"
+                wort.font = .systemFont(ofSize: 13, weight: .semibold)
+                wort.textColor = BildFarbe.gewaehlt.ui
+                wort.shadowColor = BildFarbe.zuHell.ui
+                wort.shadowOffset = CGSize(width: 0, height: 1)
+                wort.sizeToFit()
+                // Am unteren Rand des Bildes steht das Wort über dem Rahmen.
+                let unten = stelle.y + seite / 2 + wort.bounds.height + 4 < bounds.height
+                wort.center = CGPoint(x: seite / 2, y: unten ? seite + 4 + wort.bounds.height / 2 : -4 - wort.bounds.height / 2)
+                neu.addSubview(wort)
+                Haptik.gib(.mittel)
+            }
+            neu.transform = CGAffineTransform(scaleX: 1.4, y: 1.4)
+            addSubview(neu)
+            rahmen = neu
             UIView.animate(withDuration: 0.2) {
-                rahmen.transform = .identity
+                neu.transform = .identity
             } completion: { _ in
                 UIView.animate(withDuration: 0.3, delay: halten ? 1.2 : 0.5, options: []) {
-                    rahmen.alpha = 0
+                    neu.alpha = 0
                 } completion: { _ in
-                    rahmen.removeFromSuperview()
+                    neu.removeFromSuperview()
                 }
             }
         }
 
+        private weak var rahmen: UIView?
+
         func anhalten() {
             takt?.cancel()
             takt = nil
+            kamera?.bildHilfen.hoererLoesen(von: ObjectIdentifier(self))
+            waage.anhalten()
             if let wechselBeobachter { NotificationCenter.default.removeObserver(wechselBeobachter) }
             wechselBeobachter = nil
         }
@@ -176,12 +243,13 @@ struct KameraVorschau: UIViewRepresentable {
             kamera.ausschnittAnpassen()
             let winkel = KameraAusrichtung.einrasten(Double(koordinator.videoRotationAngleForHorizonLevelPreview))
             kamera.bildHilfen.vorschauSetzen(winkel: winkel, hinweis: kamera.haltungHinweis())
+            hilfen.rahmen = bildRahmen(kamera.bildHilfen)
             guard let verbindung = ebene.connection else { return }
             let grad = CGFloat(winkel)
             if gesetzt != winkel || verbindung.videoRotationAngle != grad, verbindung.isVideoRotationAngleSupported(grad) {
                 verbindung.videoRotationAngle = grad
                 gesetzt = winkel
-                Protokoll.schreib("vorschau", "Winkel \(winkel) · Aufnahme \(Int(koordinator.videoRotationAngleForHorizonLevelCapture))")
+                Protokoll.schreib("vorschau", "Winkel \(winkel) · Aufnahme \(Int(koordinator.videoRotationAngleForHorizonLevelCapture)) · gespiegelt: \(verbindung.isVideoMirrored)")
             }
         }
     }

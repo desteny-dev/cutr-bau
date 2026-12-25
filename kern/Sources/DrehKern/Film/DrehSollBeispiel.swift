@@ -53,8 +53,8 @@ public enum DrehSollBeispiel {
         return Plan(
             id: kennung(1), videoId: kennung(2),
             abschnitte: [
-                Abschnitt(id: kennung(3), titel: "Der Anfang", farbe: 5, zielDauerMs: 30_000, teile: [anfang], ortId: werkstatt),
-                Abschnitt(id: kennung(4), titel: "Der Stand", farbe: 0, zielDauerMs: 60_000, teile: [stehen, riss, jetzt],
+                Abschnitt(id: kennung(3), titel: "Der Anfang", farbe: 1, zielDauerMs: 30_000, teile: [anfang], ortId: werkstatt),
+                Abschnitt(id: kennung(4), titel: "Der Stand", farbe: 2, zielDauerMs: 60_000, teile: [stehen, riss, jetzt],
                           ortId: werkstatt),
             ])
     }

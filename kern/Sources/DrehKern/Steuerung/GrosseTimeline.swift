@@ -245,6 +245,13 @@ public struct TimelineAusschnitt: Hashable, Sendable {
     public var punkteJeSekunde: Double
     /// Wie weit der Inhalt nach links geschoben ist (pt), 0 = Anfang.
     public var versatzPt: Double
+    /// Auftrag TL: Luft vor dem Anfang und hinter dem Ende (pt): die weichen Ränder, ohne Plan rechts auch das nächste leere Stück.
+    public var randVorPt: Double = 0
+    public var randNachPt: Double = 0
+    /// Auftrag TL: bis hierher lässt sich heranzoomen (Punkte je Sekunde).
+    public var groesstPunkte: Double = TimelineMass.punkteJeSekundeMax
+    /// Auftrag TL: Ein kurzer Film wird im Ganzen nicht breiter als so gezeigt (Punkte je Sekunde); nil = er füllt die Breite.
+    public var ganzHoechstens: Double?
 
     /// Ganz herausgezoomt: das ganze Video passt in die Breite (Konzept 4.8). Bei einer leeren Achse: nichts zu sehen, größte Stufe.
     public static func minPunkteJeSekunde(gesamtMs: Int, breitePt: Double) -> Double {
@@ -266,13 +273,31 @@ public struct TimelineAusschnitt: Hashable, Sendable {
         self.versatzPt = 0
     }
 
-    public var minPunkte: Double { Self.minPunkteJeSekunde(gesamtMs: gesamtMs, breitePt: breitePt) }
-    public var maxPunkte: Double { Self.maxPunkteJeSekunde(gesamtMs: gesamtMs, breitePt: breitePt) }
+    /// Auftrag TL: mit Luft an den Rändern, eigener größter Stufe und einem Deckel für kurze Filme; steht am Anfang, der ganze Film ist
+    /// zu sehen.
+    public init(gesamtMs: Int, breitePt: Double, randVorPt: Double, randNachPt: Double, groesstPunkte: Double,
+                ganzHoechstens: Double? = nil) {
+        self.init(gesamtMs: gesamtMs, breitePt: breitePt)
+        self.randVorPt = max(0, randVorPt)
+        self.randNachPt = max(0, randNachPt)
+        self.groesstPunkte = groesstPunkte
+        self.ganzHoechstens = ganzHoechstens
+        punkteJeSekunde = minPunkte
+        versatzPt = minVersatzPt
+    }
+
+    public var minPunkte: Double {
+        let ganz = Self.minPunkteJeSekunde(gesamtMs: gesamtMs, breitePt: max(0, breitePt - randVorPt - randNachPt))
+        return ganzHoechstens.map { min(ganz, $0) } ?? ganz
+    }
+    public var maxPunkte: Double { max(groesstPunkte, minPunkte) }
 
     /// Länge der Achse in pt bei diesem Zoom.
     public var inhaltPt: Double { Double(gesamtMs) / 1000 * punkteJeSekunde }
-    /// Wie weit man höchstens scrollen kann (0, wenn alles passt).
-    public var maxVersatzPt: Double { max(0, inhaltPt - breitePt) }
+    /// Der Versatz ganz am Anfang (0 ohne Rand).
+    public var minVersatzPt: Double { -randVorPt }
+    /// Wie weit man höchstens scrollen kann (der Anfang, wenn alles passt).
+    public var maxVersatzPt: Double { max(minVersatzPt, inhaltPt + randNachPt - breitePt) }
 
     /// Die Stelle (ms) unter einem x in pt der sichtbaren Breite.
     public func ms(beiX x: Double) -> Double {
@@ -292,7 +317,7 @@ public struct TimelineAusschnitt: Hashable, Sendable {
     private func geklemmt(zoom: Double, versatz: Double) -> TimelineAusschnitt {
         var neu = self
         neu.punkteJeSekunde = min(max(zoom, minPunkte), maxPunkte)
-        neu.versatzPt = min(max(versatz, 0), neu.maxVersatzPt)
+        neu.versatzPt = min(max(versatz, neu.minVersatzPt), neu.maxVersatzPt)
         return neu
     }
 
@@ -310,9 +335,49 @@ public struct TimelineAusschnitt: Hashable, Sendable {
     /// Wie `gezoomt(faktor:fokusPt:)`, mit dem Ziel in Punkten je Sekunde (wird auf die Grenzen geklemmt).
     public func gezoomt(auf punkte: Double, fokusPt: Double) -> TimelineAusschnitt {
         guard punkteJeSekunde > 0, punkte.isFinite else { return self }
-        let ziel = min(max(punkte, minPunkte), maxPunkte)
         let fokus = min(max(fokusPt, 0), breitePt)
-        return geklemmt(zoom: ziel, versatz: (versatzPt + fokus) / punkteJeSekunde * ziel - fokus)
+        return haltend(ms: ms(beiX: fokus), beiX: fokus, punkte: punkte)
+    }
+
+    /// Auftrag TL: Diese Stelle des Films steht unter diesem x, mit diesem Zoom (beides geklemmt). So bleibt beim Vergrößern die Stelle
+    /// zwischen den Fingern unter den Fingern, auch wenn die Finger dabei wandern.
+    public func haltend(ms: Double, beiX x: Double, punkte: Double) -> TimelineAusschnitt {
+        guard ms.isFinite, x.isFinite, punkte.isFinite else { return self }
+        let ziel = min(max(punkte, minPunkte), maxPunkte)
+        return geklemmt(zoom: ziel, versatz: ms / 1000 * ziel - x)
+    }
+
+    /// Auftrag TL: Diese Spanne ist ganz zu sehen, mit `luftPt` Luft links und rechts: Ist sie es schon, bleibt alles; sonst rückt die
+    /// Ansicht so wenig wie nötig. Passt sie bei diesem Zoom nicht in die Breite, steht ihr Anfang links.
+    public func gerueckt(zuVonMs von: Int, bisMs bis: Int, luftPt: Double) -> TimelineAusschnitt {
+        let links = x(ms: Double(von))
+        let rechts = x(ms: Double(bis))
+        let platz = breitePt - 2 * luftPt
+        if rechts - links > platz || links < luftPt { return gescrollt(um: links - luftPt) }
+        if rechts > breitePt - luftPt { return gescrollt(um: rechts - (breitePt - luftPt)) }
+        return self
+    }
+
+    /// Auftrag TL: Mitlaufen. In der linken Hälfte wandert der Zeiger frei; ab der Mitte wandert der Film unter ihm. Verlässt er links
+    /// das Bild (Rücksprung), steht er danach in der Mitte.
+    public func mitlaufend(zeigerMs: Double) -> TimelineAusschnitt {
+        let stelle = x(ms: zeigerMs)
+        guard stelle > breitePt / 2 || stelle < 0 else { return self }
+        return haltend(ms: zeigerMs, beiX: breitePt / 2, punkte: punkteJeSekunde)
+    }
+
+    /// Auftrag TL: ein Schritt auf dem Weg zu einem anderen Ausschnitt (`anteil` 0…1): Beide Ränder wandern gleichmäßig, darum bleibt
+    /// der Blick auf der Stelle, auch wenn sich der Zoom dabei ändert.
+    public func unterwegs(zu ziel: TimelineAusschnitt, anteil: Double) -> TimelineAusschnitt {
+        let a = min(max(anteil, 0), 1)
+        guard a < 1, breitePt > 0, punkteJeSekunde > 0, ziel.punkteJeSekunde > 0 else { return ziel }
+        let von = sichtbarVonMs + (ziel.sichtbarVonMs - sichtbarVonMs) * a
+        let bis = sichtbarBisMs + (ziel.sichtbarBisMs - sichtbarBisMs) * a
+        guard bis > von else { return ziel }
+        var neu = ziel
+        neu.punkteJeSekunde = breitePt / (bis - von) * 1000
+        neu.versatzPt = von / 1000 * neu.punkteJeSekunde
+        return neu
     }
 
     /// Doppeltipp auf eine Pille: Dieser Bereich füllt die Breite. Ist er so kurz, dass der größte Zoom nicht reicht, steht er in der
@@ -334,10 +399,11 @@ public struct TimelineAusschnitt: Hashable, Sendable {
     /// Dieselbe Ansicht, wenn sich die Achse oder die Breite ändert (ein Take wächst, das Gerät dreht sich): der Zoom bleibt,
     /// soweit er noch erlaubt ist, der Versatz wird geklemmt. Wer ganz herausgezoomt war, bleibt es.
     public func angepasst(gesamtMs neu: Int, breitePt neueBreite: Double) -> TimelineAusschnitt {
-        var ziel = TimelineAusschnitt(gesamtMs: neu, breitePt: neueBreite)
+        var ziel = TimelineAusschnitt(gesamtMs: neu, breitePt: neueBreite, randVorPt: randVorPt, randNachPt: randNachPt,
+                                      groesstPunkte: groesstPunkte, ganzHoechstens: ganzHoechstens)
         let warGanz = abs(punkteJeSekunde - minPunkte) < 1e-9
         if !warGanz { ziel.punkteJeSekunde = min(max(punkteJeSekunde, ziel.minPunkte), ziel.maxPunkte) }
-        ziel.versatzPt = min(max(versatzPt, 0), ziel.maxVersatzPt)
+        ziel.versatzPt = min(max(versatzPt, ziel.minVersatzPt), ziel.maxVersatzPt)
         return ziel
     }
 }

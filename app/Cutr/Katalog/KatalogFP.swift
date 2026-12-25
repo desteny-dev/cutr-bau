@@ -40,8 +40,8 @@ enum KatalogFP {
             eintrag("film_takes", zustand: "Das Take-Feld ist angetippt: Statt des Textes stehen die Takes am Zeiger da, der Haken zeigt den im Film; wischen löscht") {
                 ansicht(eingabe(ansehen(), stand: zweiGedreht, phase: .pause), takes: takeZeilen, takesOffen: true)
             },
-            eintrag("film_kamera_blatt", zustand: "Der Knopf mit den Werten öffnet das Kamera-Blatt: Auflösung, Bilder/s, Codec, Farbe; vorn/hinten ist ein eigener Tipp") {
-                ansicht(eingabe(vor()), kameraBlatt: kameraBlatt(), kameraGruppe: .bild)
+            eintrag("film_kamera_blatt", zustand: "Der Knopf mit den Werten öffnet das Kamera-Blatt; unter „Mehr“ stehen Codec und Farbe") {
+                ansicht(eingabe(vor()), kameraBlatt: kameraBlatt(), kameraZeile: .codec)
             },
             eintrag("film_schliessen_frage", zustand: "Lange auf die rote Zeit gedrückt: die kurze Frage, ob die Aufnahme behalten und geschlossen werden soll") {
                 ansicht(eingabe(aufnahme(), phase: .aufnahme,
@@ -183,11 +183,11 @@ enum KatalogFP {
         return KameraWerte.geraetZustand(messung, lage: .quer, kameraBereit: true)
     }
 
-    /// Die erfundene Kamera mit drei Linsen hinten (gerechnet nach der Regel des Kerns, `KameraBedienung.nachgebaut`).
+    /// Die erfundene Kamera mit drei Linsen hinten, die als eine arbeiten (gerechnet nach der Regel des Kerns, `KameraBedienung.nachgebaut`).
     @MainActor
     static func kameraBlatt() -> KameraBlattDaten {
-        let bedienung = KameraBedienung.nachgebaut(KameraBeispiel.dreiHinten, start: nil, laeuft: { false })
-        return KameraBlattDaten(stand: KameraBlattStand(bedienung: bedienung), seite: .hinten, seiteWechseln: { _ in })
+        let bedienung = KameraBedienung.nachgebaut(KameraBeispiel.verbundHinten, start: nil, laeuft: { false })
+        return KameraBlattDaten(stand: KameraBlattStand(bedienung: bedienung), seite: .hinten, seiteWechseln: nil)
     }
 
     /// Der Schnitt aus dem Beispiel des Kerns (ohne Dateien: kein Spieler, Speichern tut nichts).
@@ -206,14 +206,14 @@ enum KatalogFP {
     @MainActor
     private static func ansicht(_ eingabe: FilmSeitenEingabe, mitPlan: Bool = true, stichworte: [String] = [],
                                 takes: [DrehTakeZeile] = [], takesOffen: Bool = false, kameraBlatt: KameraBlattDaten? = nil,
-                                kameraGruppe: KameraGruppe? = nil, schliessenFrage: Bool = false,
+                                kameraZeile: KameraFeld? = nil, schliessenFrage: Bool = false,
                                 schnitt: AnyView? = nil, massstab: SchnittMassstab = SchnittMassstab(),
                                 zug: StueckZug? = nil, sicherer: FilmSicherer? = nil) -> FilmSeitenAnsicht {
         FilmSeitenAnsicht(
             stand: FilmSeite.bauen(eingabe), mitPlan: mitPlan, kamera: AnyView(AufnahmeBildPlatzhalter()),
             film: AnyView(AufnahmeBildPlatzhalter()), stichworte: stichworte, takes: takes,
             laufMs: { eingabe.live?.gelaufenMs ?? 0 }, kameraBlatt: kameraBlatt, schnitt: schnitt, massstab: massstab,
-            sicherer: sicherer, takesOffenVorgabe: takesOffen, kameraBlattVorgabe: kameraGruppe,
+            sicherer: sicherer, aktionen: FilmSeitenAktionen(wenden: {}), takesOffenVorgabe: takesOffen, kameraBlattVorgabe: kameraZeile,
             schliessenFrageVorgabe: schliessenFrage, zugVorgabe: zug)
     }
 

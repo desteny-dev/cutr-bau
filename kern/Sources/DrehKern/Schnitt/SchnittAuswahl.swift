@@ -304,7 +304,10 @@ extension SchnittAnsicht {
 
 /// Der Maßstab der Timeline: wie viele Punkte eine Sekunde breit ist. Zwei Finger zoomen um die Mitte (der Zeiger bleibt).
 public struct SchnittMassstab: Hashable, Sendable {
-    public static let kleinst = 6.0
+    /// Auftrag TL: So klein passt auch ein langer Film ganz auf den Bildschirm (400 Punkte = gut eine Stunde).
+    public static let kleinst = 0.1
+    /// Weiter heraus beginnt die Timeline nie von selbst: eine Minute auf 400 Punkten (`soll_1`), damit die Namen lesbar sind.
+    public static let startKleinst = 400.0 / 60
     public static let groesst = 600.0
     public static let anfang = 48.0
 
@@ -333,18 +336,18 @@ public struct SchnittMassstab: Hashable, Sendable {
         return Self.bildStufen.first { $0 >= wunsch } ?? Self.bildStufen[Self.bildStufen.count - 1]
     }
 
-    public static let bildStufen = [100, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000]
+    public static let bildStufen = [100, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 64_000, 128_000, 256_000, 512_000]
 
     /// Auftrag SL: der Maßstab, mit dem die Timeline der Film-Seite beginnt – sie zeigt möglichst viel vom Film. Der Zeiger steht
     /// fest in der Mitte; vom Zeiger aus muss der weitere Teil des Films (davor oder dahinter) in die halbe Breite passen, mit `rand`
     /// Punkten zum Bildschirmrand. Passt er schon im gemerkten Maßstab, bleibt der (näher heran wird nie gezoomt); sonst wird
-    /// herausgezoomt, höchstens bis `kleinst`. Ohne Film bleibt der gemerkte.
+    /// herausgezoomt, höchstens bis `startKleinst`. Ohne Film bleibt der gemerkte.
     public static func start(gemerkt: SchnittMassstab, filmMs: Int, zeigerMs: Int, breite: Double, rand: Double) -> SchnittMassstab {
         let zeiger = min(max(zeigerMs, 0), max(filmMs, 0))
         let weiter = max(zeiger, filmMs - zeiger)
         let halb = breite / 2 - rand
         guard weiter > 0, halb > 0 else { return gemerkt }
-        let passend = halb * 1_000 / Double(weiter)
+        let passend = max(halb * 1_000 / Double(weiter), startKleinst)
         return passend < gemerkt.punkteJeSekunde ? SchnittMassstab(punkteJeSekunde: passend) : gemerkt
     }
 }
@@ -405,13 +408,13 @@ public struct SchnittAusschnitt: Hashable, Sendable {
     /// Auftrag AS: Der Schnitt öffnet mit dem ganzen Film (Rundgang Build 17, Foto 029: ein 15-Sekunden-Film im gemerkten Maßstab
     /// zeigte nur sein erstes Stück, die anderen lagen rechts außerhalb). Der Maßstab wird so gewählt, dass der Film genau zwischen die
     /// Ränder passt (`rand` Punkte an jeder Seite), ob dazu heran- oder herausgezoomt werden muss; der Zeiger steht in seiner Mitte.
-    /// Ist der Film selbst bei `SchnittMassstab.kleinst` zu lang, wird so weit wie möglich herausgezoomt und der Anfang steht am linken
+    /// Ist der Film selbst bei `SchnittMassstab.startKleinst` zu lang, wird so weit wie möglich herausgezoomt und der Anfang steht am linken
     /// Rand (der Zeiger bleibt, wenn er schon weiter hinten steht). Ohne Film bleibt alles.
     public static func start(gemerkt: SchnittMassstab, zeigerMs: Int, filmMs: Int, breite: Double, rand: Double) -> SchnittAusschnitt {
         let bleibt = SchnittAusschnitt(massstab: gemerkt, zeigerMs: zeigerMs)
         let platz = breite - 2 * rand
         guard filmMs > 0, platz > 0 else { return bleibt }
-        let massstab = SchnittMassstab(punkteJeSekunde: platz * 1_000 / Double(filmMs))
+        let massstab = SchnittMassstab(punkteJeSekunde: max(platz * 1_000 / Double(filmMs), SchnittMassstab.startKleinst))
         if massstab.punkte(ms: filmMs) <= platz + 0.5 {
             return SchnittAusschnitt(massstab: massstab, zeigerMs: filmMs / 2)
         }
@@ -430,6 +433,17 @@ public struct SchnittAusschnitt: Hashable, Sendable {
         if fingerX > breite - rand {
             return randSchubGroesst * min(1, (fingerX - (breite - rand)) / rand)
         }
+        return 0
+    }
+
+    /// Auftrag TL: wie `randSchub`, aber wer einen Griff schon im Streifen am Rand anfasst, schiebt noch nichts: Der Streifen endet dort,
+    /// wo der Finger aufsetzte, und erst weiter nach außen läuft der Film.
+    public static func randSchub(fingerX: Double, startX: Double, breite: Double, rand: Double) -> Double {
+        guard rand > 0, breite > 2 * rand else { return 0 }
+        let links = min(rand, max(startX, 1))
+        let rechts = min(rand, max(breite - startX, 1))
+        if fingerX < links { return -randSchubGroesst * min(1, (links - fingerX) / links) }
+        if fingerX > breite - rechts { return randSchubGroesst * min(1, (fingerX - (breite - rechts)) / rechts) }
         return 0
     }
 

@@ -216,21 +216,17 @@ final class SchnittArbeit {
 
     // MARK: Kante ziehen
 
-    /// Wie weit der Film unter der gezogenen Kante am Bildschirmrand schon weitergelaufen ist (ms, `kanteAmRand`).
-    private var geschobenMs = 0
-
     func kanteBeginnt(teil: Kennung, seite: RandSeite) {
         guard let a = ansicht else { return }
         spieler.ziehenBeginnt()
-        geschobenMs = 0
         zug = KantenZug(teil: teil, seite: seite, umMs: 0, rast: 0, punkte: a.rastpunkte(teil: teil, seite: seite))
     }
 
-    /// Die Kante folgt dem Finger (`bewegungMs` auf der Timeline, nach rechts positiv). Gibt true zurück, wenn sie gerade an einem
+    /// Die Kante folgt dem Finger (`bewegungMs`: so weit steht er im Film von der Stelle, an der er anfasste; nach rechts positiv). Gibt true zurück, wenn sie gerade an einem
     /// neuen Rastpunkt einrastet (dann gibt die Seite die Haptik).
     func kanteZieht(bewegungMs: Int) -> Bool {
         guard var z = zug, let a = ansicht else { return false }
-        let frei = SchnittAnsicht.kantenUm(seite: z.seite, bewegungMs: bewegungMs + geschobenMs)
+        let frei = SchnittAnsicht.kantenUm(seite: z.seite, bewegungMs: bewegungMs)
         let gerastet = SchnittAnsicht.einrasten(frei, an: z.punkte, fangMs: massstab.fangMs)
         let wirkt = a.kantenZiel(teil: z.teil, seite: z.seite, umMs: gerastet.umMs)?.umMs ?? 0
         let rast = gerastet.rast == wirkt ? gerastet.rast : nil
@@ -241,25 +237,19 @@ final class SchnittArbeit {
         return neuEingerastet
     }
 
-    /// Auftrag SL: Der Finger mit der Kante steht am Bildschirmrand. Der Film läuft um `schrittMs` unter ihr weiter (der Zeiger
-    /// rückt mit), die Kante mit ihm; `bewegungMs` ist die Bewegung des Fingers wie bei `kanteZieht`. Käme die Kante dabei an ihre
-    /// Grenze (Kern `kanteFolgt`), bleibt der Film stehen. Gibt true zurück, wenn sie an einem neuen Rastpunkt einrastet.
-    func kanteAmRand(bewegungMs: Int, schrittMs: Int) -> Bool {
-        guard let z = zug, let a = ansicht, schrittMs != 0 else { return false }
-        let frei = SchnittAnsicht.kantenUm(seite: z.seite, bewegungMs: bewegungMs + geschobenMs + schrittMs)
-        guard a.kanteFolgt(teil: z.teil, seite: z.seite, umMs: frei) else { return false }
-        geschobenMs += schrittMs
-        spieler.springen(zuMs: zeigerMs + schrittMs)
-        return kanteZieht(bewegungMs: bewegungMs)
+    /// Kann die Kante dem Finger so weit folgen? Am Bildschirmrand läuft die Timeline nur dann weiter (Kern `kanteFolgt`).
+    func kanteFolgt(bewegungMs: Int) -> Bool {
+        guard let z = zug, let a = ansicht else { return false }
+        return a.kanteFolgt(teil: z.teil, seite: z.seite, umMs: SchnittAnsicht.kantenUm(seite: z.seite, bewegungMs: bewegungMs))
     }
 
-    /// Loslassen: erst jetzt ändert sich der Film (eine Änderung, ein Schritt rückgängig).
-    func kanteEndet() {
+    /// Loslassen: erst jetzt ändert sich der Film (eine Änderung, ein Schritt rückgängig). `gilt` = false: Die Geste wurde
+    /// abgebrochen, alles bleibt, wie es war.
+    func kanteEndet(gilt: Bool = true) {
         guard let z = zug else { return }
         zug = nil
-        geschobenMs = 0
         spieler.ziehenEndet()
-        guard z.umMs != 0 else { return }
+        guard gilt, z.umMs != 0 else { return }
         let teil = z.teil
         let seite = z.seite
         let um = z.umMs

@@ -278,7 +278,7 @@ struct WGSchnittTrefferTests {
         #expect(abs(a.x(0, breite: breite) - rand) < 0.5)
         #expect(abs(a.x(filmMs, breite: breite) - (breite - rand)) < 0.5)
         let lang = SchnittAusschnitt.start(gemerkt: gemerkt, zeigerMs: 1_234, filmMs: 120_000, breite: breite, rand: rand)
-        #expect(lang.massstab == SchnittMassstab(punkteJeSekunde: SchnittMassstab.kleinst))
+        #expect(lang.massstab == SchnittMassstab(punkteJeSekunde: SchnittMassstab.startKleinst))
         #expect(abs(lang.x(0, breite: breite) - rand) < 0.5)
         let leer = SchnittAusschnitt.start(gemerkt: gemerkt, zeigerMs: 0, filmMs: 0, breite: breite, rand: rand)
         #expect(leer == SchnittAusschnitt(massstab: gemerkt, zeigerMs: 0))

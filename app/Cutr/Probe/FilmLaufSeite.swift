@@ -110,9 +110,12 @@ struct FilmLaufSeite: View {
 
     /// Auftrag KE: das Kamera-Blatt, sobald die Kamera ihre Werte kennt.
     private var kameraBlatt: KameraBlattDaten? {
-        guard lauf.kameraBlatt.ansicht != nil else { return nil }
+        // Auftrag KB: `bereit` statt `ansicht`, sonst zeichnet jeder Schritt eines Reglers die ganze Seite neu.
+        guard lauf.kameraBlatt.bereit else { return nil }
+        // Vorn oder hinten steht nur dann im Blatt, wenn im Bild die Buchstaben mehrerer Kameras statt „Wenden“ stehen.
+        let imBlatt = lauf.kameraWechselMoeglich && lauf.seite?.kameraWahl.isEmpty == false
         return KameraBlattDaten(stand: lauf.kameraBlatt, seite: lauf.kameraSeite,
-                                seiteWechseln: lauf.kameraWechselMoeglich ? { lauf.kameraWechseln($0) } : nil)
+                                seiteWechseln: imBlatt ? { lauf.kameraWechseln($0) } : nil)
     }
 
     /// Der Schnitt desselben Videos (mit Plan und beim Losfilmen); er beginnt an der Stelle des Zeigers, gibt seine Stelle beim

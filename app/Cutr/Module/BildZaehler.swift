@@ -10,6 +10,9 @@ import DrehKern
 enum BildZaehler {
     private static var laeuft: Lauf?
 
+    /// Was gerade gemessen wird: So beendet jeder nur seine eigene Messung.
+    static var jetzt: String? { laeuft?.name }
+
     static func beginnt(_ name: String) {
         endet()
         laeuft = Lauf(name: name)

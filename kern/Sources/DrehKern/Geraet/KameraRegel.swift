@@ -30,9 +30,10 @@ public enum KameraRegel {
 
     /// Alle Kombinationen aus Film-Formaten (16:9 oder wählbarer Ausschnitt, Full HD bis 4K) und den angebotenen Bildraten.
     /// H.264 kann nur SDR (HDR und Log brauchen 10 Bit).
-    public static func kombinationen(_ f: KameraFaehigkeiten) -> [Kombination] {
+    /// `nur` = nur dieses Gerät (Index in `linsen`): während der Aufnahme darf es nicht wechseln.
+    public static func kombinationen(_ f: KameraFaehigkeiten, nur: Int? = nil) -> [Kombination] {
         var alle: [Kombination] = []
-        for (li, linse) in f.linsen.enumerated() {
+        for (li, linse) in f.linsen.enumerated() where nur == nil || nur == li {
             for (fi, format) in linse.formate.enumerated() where format.kandidat.istFilm {
                 for rate in bildraten where format.kandidat.kann(rate) {
                     for farbe in format.farbenOderSDR {
@@ -71,11 +72,18 @@ public enum KameraRegel {
     /// Gleichstand die größere). Bei Gleichstand gewinnt ein Format mit wählbarem Ausschnitt, dann das erste des Geräts – wie die
     /// alte `FormatWahl`. `festeBildrate` (das Video hat schon Clips mit dieser Rate) gilt vor allem anderen.
     /// Zoom, Belichtung, Weißabgleich und Fokus werden in die Grenzen der gewählten Linse und des Formats gesetzt.
+    ///
+    /// Auftrag KB, der Verbund (alle Linsen als eine Kamera): Er gilt, solange er alles kann, was gewählt ist – dann ist der
+    /// Linsen-Wechsel unsichtbar. Was er nicht von Hand kann (Apple: eigene Belichtung, Fokus-Lage, Weißabgleich) oder nicht als
+    /// Format hat, übernimmt die einzelne Linse, die zur Anzeige passt; ist alles wieder automatisch, gilt wieder der Verbund.
+    /// Was das Bild zeigt (`anzeige`), bleibt dabei gleich, soweit das Gerät es kann. `halten` = dieses Gerät läuft und darf nicht
+    /// wechseln (Aufnahme).
     public static func anpassen(_ einstellung: KameraEinstellung, an f: KameraFaehigkeiten, geaendert: KameraFeld? = nil,
-                                festeBildrate: Int? = nil) -> KameraAnpassung {
+                                festeBildrate: Int? = nil, halten: Int? = nil) -> KameraAnpassung {
         var wunsch = einstellung
         if let festeBildrate { wunsch.bildrate = festeBildrate }
-        let wunschLinse = f.linsen.firstIndex { $0.linse == wunsch.linse }
+        let wunschLinse = f.linsen.firstIndex { $0.linse == wunsch.linse && !$0.istVerbund }
+        let anzeigeWunsch = geaendert == .linse ? linsenFaktor(wunsch.linse, f) : anzeige(wunsch, f)
         var reihenfolge: [KameraFeld] = [.linse, .bildrate, .aufloesung, .farbe, .stabilisierung, .codec]
         if let geaendert, let stelle = reihenfolge.firstIndex(of: geaendert) {
             reihenfolge.remove(at: stelle)
@@ -87,8 +95,13 @@ public enum KameraRegel {
         }
 
         var beste: (kosten: [Double], k: Kombination)?
-        for k in kombinationen(f) {
-            var kosten = reihenfolge.map { abstand($0, k, wunsch, wunschLinse: wunschLinse) }
+        for k in kombinationen(f, nur: halten) {
+            let geraet = f.linsen[k.linsenIndex]
+            if halten == nil, geraet.istVerbund, !kannVonHand(geraet, wunsch) { continue }
+            var kosten = reihenfolge.map { feld in
+                feld == .linse && geraet.istVerbund ? 0 : abstand(feld, k, wunsch, wunschLinse: wunschLinse)
+            }
+            kosten.append(geraet.istVerbund ? 0 : 1)
             kosten.append(k.ausschnitt ? 0 : 1)
             kosten.append(Double(k.linsenIndex * 10_000 + k.formatIndex))
             if let b = beste, !kosten.lexicographicallyPrecedes(b.kosten) { continue }
@@ -99,7 +112,6 @@ public enum KameraRegel {
         var linsenIndex: Int?
         var formatIndex: Int?
         if let k = beste?.k {
-            neu.linse = f.linsen[k.linsenIndex].linse
             neu.aufloesung = k.aufloesung
             neu.bildrate = k.bildrate
             neu.farbe = k.farbe
@@ -107,11 +119,10 @@ public enum KameraRegel {
             neu.codec = k.codec
             linsenIndex = k.linsenIndex
             formatIndex = k.formatIndex
-        } else if let li = wunschLinse ?? (f.linsen.isEmpty ? nil : 0),
+        } else if let li = halten ?? wunschLinse ?? (f.linsen.isEmpty ? nil : 0), f.linsen.indices.contains(li),
                   let alt = FormatWahl.beste(f.linsen[li].formate.map(\.kandidat), zielRate: wunsch.bildrate) {
             // Kein Film-Format: die alte Regel (meiste Bildpunkte mit der Rate) – so nimmt die Kamera wenigstens auf.
             let format = f.linsen[li].formate[alt.index]
-            neu.linse = f.linsen[li].linse
             neu.aufloesung = format.kandidat.langeSeite
             neu.bildrate = alt.bildrate
             neu.farbe = .sdr
@@ -121,13 +132,19 @@ public enum KameraRegel {
             formatIndex = alt.index
         }
 
-        // Neue Linse (gewählt oder angepasst): Zoom zurück auf 1 – das gehört zum Wechsel und gilt nicht als Anpassung.
-        let linseGewechselt = geaendert == .linse || neu.linse != einstellung.linse
+        // Eine gewählte Linse beginnt bei ihrem Zoom 1. Sonst bleibt, was das Bild zeigt; der Zoom in der Linse rechnet sich um und
+        // gilt nicht als Anpassung.
         if let li = linsenIndex, let fi = formatIndex {
-            grenzen(&neu, linse: f.linsen[li], format: f.linsen[li].formate[fi], linseGewechselt: linseGewechselt)
+            let geraet = f.linsen[li]
+            (neu.linse, neu.zoom) = zoomIn(geraet, anzeige: anzeigeWunsch, f)
+            grenzen(&neu, linse: geraet, format: geraet.formate[fi])
         }
         var angepasst = unterschiede(einstellung, neu, ausser: geaendert)
-        if linseGewechselt { angepasst.removeAll { $0 == .zoom } }
+        if geaendert == .linse || neu.linse != einstellung.linse { angepasst.removeAll { $0 == .zoom } }
+        // Mit Verbund sieht niemand, welche Linse arbeitet: Es zählt nur, ob das Bild noch dasselbe zeigt.
+        if f.linsen.contains(where: \.istVerbund), abs(anzeige(neu, f) - anzeigeWunsch) < 0.01 {
+            angepasst.removeAll { $0 == .linse || $0 == .zoom }
+        }
         return KameraAnpassung(einstellung: neu, angepasst: angepasst, linsenIndex: linsenIndex, formatIndex: formatIndex)
     }
 
@@ -159,9 +176,14 @@ public enum KameraRegel {
         return Double(abs(i - j))
     }
 
-    /// Zoom, Belichtung, Weißabgleich und Fokus in die Grenzen von Linse und Format.
-    private static func grenzen(_ e: inout KameraEinstellung, linse: LinsenFaehigkeit, format: FormatFaehigkeit, linseGewechselt: Bool) {
-        e.zoom = linseGewechselt ? 1 : klemmen(e.zoom, 1, max(1, linse.zoomBis))
+    /// Kann dieses Gerät alles von Hand, was gerade von Hand steht?
+    private static func kannVonHand(_ g: LinsenFaehigkeit, _ e: KameraEinstellung) -> Bool {
+        (e.belichtung != .hand || g.belichtungVonHand) && (e.weiss != .hand || g.weissVonHand)
+            && (e.fokus != .hand || g.fokusVonHand)
+    }
+
+    /// Belichtung, Weißabgleich und Fokus in die Grenzen von Linse und Format.
+    private static func grenzen(_ e: inout KameraEinstellung, linse: LinsenFaehigkeit, format: FormatFaehigkeit) {
         e.korrektur = klemmen(e.korrektur, korrekturVon, korrekturBis)
         if e.belichtung == .hand && !linse.belichtungVonHand { e.belichtung = .auto }
         let verschluss = verschlussBereich(format: format, bildrate: e.bildrate)
@@ -208,22 +230,22 @@ public enum KameraRegel {
     /// Was das Blatt für ein Feld zur Wahl stellt: nur Werte, die diese Kamera kann; `passt` = geht ohne andere Änderung.
     /// Während der Aufnahme bietet das Blatt Felder, die die Aufnahme beenden würden, nicht an (`aenderbar`).
     public static func angebot(_ feld: KameraFeld, _ e: KameraEinstellung, _ f: KameraFaehigkeiten,
-                               festeBildrate: Int? = nil) -> [KameraAngebot] {
-        let alle = kombinationen(f)
+                               festeBildrate: Int? = nil, halten: Int? = nil) -> [KameraAngebot] {
+        let alle = kombinationen(f, nur: halten)
         var eintraege: [KameraAngebot] = []
         func dazu(_ wort: String, gewaehlt: Bool, _ aendern: (inout KameraEinstellung) -> Void) {
             var wunsch = e
             aendern(&wunsch)
-            let ergebnis = anpassen(wunsch, an: f, geaendert: feld, festeBildrate: festeBildrate)
+            let ergebnis = anpassen(wunsch, an: f, geaendert: feld, festeBildrate: festeBildrate, halten: halten)
             eintraege.append(KameraAngebot(wort: wort, gewaehlt: gewaehlt, passt: ergebnis.angepasst.isEmpty, ergebnis: ergebnis))
         }
         switch feld {
         case .linse:
-            for l in f.linsen {
+            for l in f.einzelne {
                 dazu(linsenWort(l.linse, f), gewaehlt: l.linse == e.linse) { $0.linse = l.linse }
             }
         case .aufloesung:
-            let werte = Set(alle.map(\.aufloesung)).sorted(by: >)
+            let werte = Set(alle.map(\.aufloesung)).sorted()
             for a in werte {
                 dazu(aufloesungWort(a), gewaehlt: a == e.aufloesung) { $0.aufloesung = a }
             }
@@ -248,7 +270,7 @@ public enum KameraRegel {
                 dazu(s.wort, gewaehlt: s == e.stabilisierung) { $0.stabilisierung = s }
             }
         case .belichtung, .weiss, .fokus:
-            for a in automatiken(feld, e, f) {
+            for a in automatiken(feld, e, f, halten: halten) {
                 dazu(a.wort, gewaehlt: a == automatik(feld, e)) { setzeAutomatik(feld, a, &$0) }
             }
         case .zoom:
@@ -263,10 +285,13 @@ public enum KameraRegel {
     }
 
     /// Während der Aufnahme: vom Wunsch gilt nur, was die Aufnahme nicht beendet (Zoom, Belichtung, Weißabgleich, Fokus);
-    /// Linse und Format bleiben, wie sie sind. Ohne Aufnahme gilt der ganze Wunsch.
-    public static func zulassen(_ wunsch: KameraEinstellung, jetzt: KameraEinstellung, aufnahmeLaeuft: Bool) -> KameraEinstellung {
+    /// Linse und Format bleiben, wie sie sind. Ohne Aufnahme gilt der ganze Wunsch. `verbund` = der Verbund läuft: Dann gehört die
+    /// Linse zum Zoom, denn er wechselt sie selbst.
+    public static func zulassen(_ wunsch: KameraEinstellung, jetzt: KameraEinstellung, aufnahmeLaeuft: Bool,
+                                verbund: Bool = false) -> KameraEinstellung {
         guard aufnahmeLaeuft else { return wunsch }
         var neu = jetzt
+        if verbund { neu.linse = wunsch.linse }
         neu.zoom = wunsch.zoom
         neu.belichtung = wunsch.belichtung
         neu.korrektur = wunsch.korrektur
@@ -297,15 +322,26 @@ public enum KameraRegel {
         return Umstellung(linse: linse, format: format, live: felder.filter(\.waehrendAufnahme))
     }
 
+    /// Wie oben, mit dem Gerät: Im Verbund ist eine andere Linse nur ein anderer Zoom; ein anderes Gerät ist immer ein Umbau.
+    public static func umstellung(von alt: KameraAnpassung, zu neu: KameraAnpassung) -> Umstellung {
+        var schritt = umstellung(von: alt.einstellung, zu: neu.einstellung)
+        let linseAnders = schritt.linse
+        schritt.linse = alt.linsenIndex != neu.linsenIndex
+        if linseAnders && !schritt.linse && !schritt.live.contains(.zoom) { schritt.live.insert(.zoom, at: 0) }
+        return schritt
+    }
+
     /// Die Bildrate, die ein Video schon hat (die seines ersten Clips); nil = noch keine Clips. Alle Clips eines Videos brauchen
     /// dieselbe Rate (`Uebergabe`), darum hält das Blatt sie dann fest.
     public static func festeBildrate(clips: [Clip]) -> Int? {
         clips.first { $0.ziel == .video && $0.bildrate > 0 }?.bildrate
     }
 
-    /// Auto, Fest und – wenn die Linse es kann – Hand.
-    public static func automatiken(_ feld: KameraFeld, _ e: KameraEinstellung, _ f: KameraFaehigkeiten) -> [KameraAutomatik] {
-        let linse = f.linse(e.linse)
+    /// Auto, Fest und – wenn die Linse es kann – Hand. `halten` = nur, was dieses laufende Gerät selbst kann (Aufnahme).
+    public static func automatiken(_ feld: KameraFeld, _ e: KameraEinstellung, _ f: KameraFaehigkeiten,
+                                   halten: Int? = nil) -> [KameraAutomatik] {
+        let gehalten = halten.flatMap { f.linsen.indices.contains($0) ? f.linsen[$0] : nil }
+        let linse = gehalten ?? f.linse(e.linse)
         let hand: Bool
         switch feld {
         case .belichtung: hand = linse?.belichtungVonHand ?? false
@@ -363,13 +399,6 @@ public enum KameraRegel {
         return klemmen((log(wert) - log(von)) / (log(bis) - log(von)), 0, 1)
     }
 
-    /// Zwei Finger: Zoom beim Anfang der Geste mal der Faktor der Finger, in den Grenzen der Linse. Nur klemmen (die Geste ruft
-    /// das viele Male je Sekunde; Linse und Format bleiben).
-    public static func zoomen(_ e: KameraEinstellung, start: Double, faktor: Double, _ f: KameraFaehigkeiten) -> KameraEinstellung {
-        var neu = e
-        neu.zoom = klemmen(start * faktor, 1, max(1, f.linse(e.linse)?.zoomBis ?? 1))
-        return neu
-    }
 
     /// Tippen ins Bild: Fokus und Belichtung regeln auf die Stelle (auto); langes Drücken hält beide dort fest.
     /// Belichtung von Hand bleibt von Hand (der Nutzer hat sie bewusst gesetzt).
@@ -384,8 +413,9 @@ public enum KameraRegel {
 
     /// Faktor einer Linse gegenüber der Weitwinkel-Linse der Seite (aus dem Sichtfeld), z. B. 0,5 / 1 / 3.
     public static func linsenFaktor(_ linse: KameraLinse, _ f: KameraFaehigkeiten) -> Double {
-        guard let l = f.linse(linse), let bezug = f.linse(.weit) ?? f.linsen.first,
-              l.sichtfeldGrad > 0, bezug.sichtfeldGrad > 0 else { return 1 }
+        guard let l = f.linse(linse) else { return 1 }
+        if let faktor = l.faktor, faktor > 0 { return faktor }
+        guard let bezug = f.linse(.weit) ?? f.linsen.first, l.sichtfeldGrad > 0, bezug.sichtfeldGrad > 0 else { return 1 }
         let halb = Double.pi / 360
         return tan(bezug.sichtfeldGrad * halb) / tan(l.sichtfeldGrad * halb)
     }
@@ -403,7 +433,7 @@ public enum KameraRegel {
 
     /// Was das Bild zeigt: Faktor der Linse mal Zoom.
     public static func zoomWort(_ e: KameraEinstellung, _ f: KameraFaehigkeiten) -> String {
-        faktorWort(linsenFaktor(e.linse, f) * e.zoom)
+        faktorWort(anzeige(e, f))
     }
 
     /// „4K“, „HD“, „720“ oder die lange Seite.
@@ -498,11 +528,18 @@ public enum KameraRegel {
         "cutr.kamera.einstellung." + seite.rawValue
     }
 
-    /// Was von einer gemerkten Einstellung beim nächsten Öffnen gilt: alles außer Zoom (wieder 1×) und Festgehaltenem (wieder
-    /// Auto) – ein gehaltener Wert gehört zur Szene von damals. Werte von Hand bleiben.
+    /// Was von einer gemerkten Einstellung beim nächsten Öffnen gilt: alles außer Zoom (das Bild zeigt wieder 1×, also die
+    /// Weitwinkel-Linse) und Festgehaltenem. Werte von Hand bleiben.
     public static func gemerkt(_ e: KameraEinstellung) -> KameraEinstellung {
-        var neu = e
+        var neu = losgelassen(e)
         neu.zoom = 1
+        if neu.linse != .vorn { neu.linse = .weit }
+        return neu
+    }
+
+    /// Festgehaltenes regelt wieder die Kamera: Ein gehaltener Wert gehört zur Szene und zum Gerät von damals. Der Zoom bleibt.
+    public static func losgelassen(_ e: KameraEinstellung) -> KameraEinstellung {
+        var neu = e
         if neu.belichtung == .fest { neu.belichtung = .auto }
         if neu.weiss == .fest { neu.weiss = .auto }
         if neu.fokus == .fest { neu.fokus = .auto }

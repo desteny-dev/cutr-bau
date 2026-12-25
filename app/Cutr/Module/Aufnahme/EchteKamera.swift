@@ -88,6 +88,28 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
     private var festeBildrateWert: Int?
     /// Bekommt jede neue Einstellung (auch aus den Gesten im Bild).
     private var einstellungMelder: (@Sendable (KameraAnpassung) -> Void)?
+    /// Auftrag KB: Nur der neueste Zoom zählt. Kommen Finger schneller, als das Gerät setzt, fällt Altes weg, statt sich zu stauen.
+    private var zoomWunsch: ZoomWunsch?
+    /// Ein Block auf der Warteschlange holt den Wunsch gleich ab (nie mehr als einer).
+    private var zoomGeplant = false
+    private var zoomZahlen = ZoomZahlen()
+    /// Die Zoom-Kapsel: hört jeden Schritt sofort auf dem Haupt-Faden.
+    private var zoomHoerer: (@MainActor @Sendable (Double) -> Void)?
+
+    private struct ZoomWunsch {
+        /// Was das Bild zeigen soll (0,5 · 1 · 2 …).
+        var anzeige: Double
+        /// Weich dorthin fahren statt sofort setzen.
+        var weich: Bool
+        var fertig: Bool
+    }
+
+    /// Eine Geste in Zahlen, fürs Protokoll.
+    private struct ZoomZahlen {
+        var finger = 0
+        var gesetzt = 0
+        var laengstesMs = 0.0
+    }
 
     /// - Parameters:
     ///   - ordner: wohin die Aufnahme geschrieben wird (muss es geben).
@@ -344,8 +366,9 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         let linsen = KameraGeraete.linsen(vorgabe.seite)
         guard !linsen.isEmpty else { throw KameraFehlerMeldung.keineKamera }
         let (gesehen, feste) = sperre.withLock { (codecsGesehen, festeBildrateWert) }
+        let engste = linsen.filter { $0.verbund == nil }.compactMap { $0.faktor }.max()
         var faehig = KameraFaehigkeiten(
-            seite: vorgabe.seite, linsen: linsen.map { KameraGeraete.faehigkeit($0.linse, $0.geraet) },
+            seite: vorgabe.seite, linsen: linsen.map { KameraGeraete.faehigkeit($0, engste: engste) },
             codecs: gesehen.isEmpty ? [.hevc, .h264] : gesehen)
         let start = wunsch ?? KameraRegel.standard(faehig).einstellung
         let wahl = KameraRegel.anpassen(start, an: faehig, geaendert: geaendert, festeBildrate: feste)
@@ -354,8 +377,9 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
             throw KameraFehlerMeldung.sonstiges("Die Kamera meldet keine Formate.")
         }
         let geraet = linsen[li].geraet
-        // Ein neues Gerät hat die Szene noch nicht gesehen: Festgehaltenes regelt dort erst neu (wie beim Öffnen).
-        let ziel = KameraRegel.gemerkt(wahl.einstellung)
+        // Ein neues Gerät hat die Szene noch nicht gesehen: Festgehaltenes regelt dort erst neu. Der Zoom bleibt (Auftrag KB).
+        let ziel = KameraRegel.losgelassen(wahl.einstellung)
+        let zoom = KameraRegel.geraeteZoom(anzeige: KameraRegel.anzeige(ziel, faehig), faehig.linsen[li], faehig)
         let bildEingang: AVCaptureDeviceInput
         do {
             bildEingang = try AVCaptureDeviceInput(device: geraet)
@@ -420,7 +444,8 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
             try geraet.lockForConfiguration()
             defer { geraet.unlockForConfiguration() }
             try KameraGeraete.formatSetzen(geraet, format: format, bildrate: ziel.bildrate, farbe: ziel.farbe)
-            KameraGeraete.liveSetzen(geraet, ziel, felder: KameraFeld.allCases.filter { $0.waehrendAufnahme })
+            KameraGeraete.linsenRuhig(geraet)
+            KameraGeraete.liveSetzen(geraet, ziel, zoom: zoom, felder: KameraFeld.allCases.filter { $0.waehrendAufnahme })
         } catch {
             zurueck()
             Protokoll.schreib("kamera", "Fehler: Format ging nicht: \(error.localizedDescription)")
@@ -432,8 +457,9 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         KameraGeraete.ausgabeSetzen(filmAusgabe, codec: ziel.codec, stabilisierung: ziel.stabilisierung)
         faehig.codecs = Self.dazu(faehig.codecs, KameraGeraete.codecs(filmAusgabe))
         let ist = KameraGeraete.ruecklesen(geraet, filmAusgabe, wunsch: ziel)
-        let anpassung = Self.ergebnis(wahl, ziel: ziel, ist: ist.einstellung)
+        let anpassung = Self.mitZoom(Self.ergebnis(wahl, ziel: ziel, ist: ist.einstellung), geraet, faehig)
         bildHilfen.formatSetzen(ist.format)
+        bildHilfen.vergroesserungSetzen(anpassung.einstellung.zoom)
         // Neue Kamera: Die Maße misst erst ihr erstes Bild (daran sieht `seiteWechseln` auch, dass das Bild da ist).
         bildHilfen.masseVergessen()
         sperre.withLock {
@@ -450,8 +476,12 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         if !sitzung.isRunning { sitzung.startRunning() }
         let kandidaten = faehig.linsen[li].formate.map { $0.kandidat }
         Protokoll.schreib("kamera", "\(geraet.localizedName) · Ausschnitt wählbar: \(KameraGeraete.kannAusschnitt(format)) · Ziel \(vorgabe.lage.rawValue) · läuft: \(sitzung.isRunning)")
+        if let verbund = linsen.first(where: { $0.verbund != nil }) {
+            let schwellen = verbund.geraet.virtualDeviceSwitchOverVideoZoomFactors.map { "\($0)" }.joined(separator: ", ")
+            Protokoll.schreib("kamera", "Verbund: \(verbund.geraet.localizedName) · Anzeige = Zoom × \(verbund.faktor ?? 1) · wechselt bei \(schwellen) · Linsenwechsel \(verbund.geraet.activePrimaryConstituentDeviceSwitchingBehavior.rawValue)")
+        }
         Protokoll.schreib("kamera", "Formate: " + FormatWahl.beschreibung(kandidaten, anzahl: 12).replacingOccurrences(of: "\n", with: " | "))
-        Protokoll.schreib("kamera", "Einstellung: " + KameraRegel.protokoll(ist.einstellung, seite: vorgabe.seite)
+        Protokoll.schreib("kamera", "Einstellung: " + KameraRegel.protokoll(anpassung.einstellung, seite: vorgabe.seite)
             + (KameraRegel.hinweis(anpassung, faehig).map { " · " + $0 } ?? ""))
         return Gewaehlt(format: ist.format, moeglichkeiten: FormatWahl.beschreibung(kandidaten), anpassung: anpassung)
     }
@@ -470,6 +500,15 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         }
         return KameraAnpassung(
             einstellung: ist, angepasst: angepasst, linsenIndex: wahl.linsenIndex, formatIndex: wahl.formatIndex)
+    }
+
+    /// Was das Bild wirklich zeigt: Steht das Gerät woanders als gewünscht (Grenze des Formats), gilt das Gerät. Während einer
+    /// weichen Fahrt gilt ihr Ziel.
+    private static func mitZoom(_ a: KameraAnpassung, _ geraet: AVCaptureDevice, _ f: KameraFaehigkeiten) -> KameraAnpassung {
+        guard let g = f.geraet(a), !geraet.isRampingVideoZoom else { return a }
+        let ist = KameraRegel.faktor(g, f) * Double(geraet.videoZoomFactor)
+        guard abs(ist - KameraRegel.anzeige(a.einstellung, f)) > 0.01 else { return a }
+        return KameraRegel.zoomen(a, auf: ist, f)
     }
 
     // MARK: Einstellungen (Auftrag KE)
@@ -504,15 +543,6 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         await umstellenAbseits { [self] in try umstellen(wunsch, geaendert: geaendert, punkt: nil, merken: true) }
     }
 
-    /// Ein Tipp zurück zum Standard (vergisst die gemerkte Wahl dieser Seite).
-    @discardableResult
-    func standardEinstellen() async -> KameraAnpassung? {
-        UserDefaults.standard.removeObject(forKey: KameraRegel.speicherSchluessel(vorgabe.seite))
-        return await umstellenAbseits { [self] in
-            guard let faehig = sperre.withLock({ faehigkeitenWert }) else { return nil }
-            return try umstellen(KameraRegel.standard(faehig).einstellung, geaendert: nil, punkt: nil, merken: false)
-        }
-    }
 
     /// Das Video hat schon Clips mit dieser Bildrate (oder nil = frei). Weicht die Kamera ab, stellt sie sich um (nicht
     /// während einer Aufnahme; das gemerkte bleibt die eigene Wahl).
@@ -538,29 +568,107 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
         }
     }
 
-    /// Zwei Finger: Zoom beim Anfang der Geste mal Faktor, innerhalb der Linse (nur klemmen, sofort gesetzt; Linse und Format
-    /// bleiben, darum auch während der Aufnahme). `fertig` = Finger los: dann melden und festhalten.
-    func zoomen(start: Double, faktor: Double, fertig: Bool) {
+    /// Nach einem Tipp hat sich das Bild stark geändert (das iPhone wurde bewegt): Fokus und Belichtung regeln wieder auf die
+    /// Mitte. Nicht während der Aufnahme und nicht, solange etwas gehalten wird oder von Hand steht.
+    private func szeneNeu(_ geraet: ObjectIdentifier?) {
         warteschlange.async { [self] in
-            let (faehig, alt, geraet) = sperre.withLock { (faehigkeitenWert, anpassungWert, geraetWert) }
-            guard let faehig, let alt, let geraet else { return }
-            let neu = KameraRegel.zoomen(alt.einstellung, start: start, faktor: faktor, faehig)
-            do {
-                try geraet.lockForConfiguration()
-                KameraGeraete.liveSetzen(geraet, neu, felder: [.zoom])
-                geraet.unlockForConfiguration()
-            } catch {
-                Protokoll.schreib("kamera", "Fehler: Zoom ging nicht: \(error.localizedDescription)")
-                return
-            }
-            var ist = alt
-            ist.einstellung.zoom = Double(geraet.videoZoomFactor)
-            ist.angepasst = []
-            sperre.withLock { anpassungWert = ist }
-            guard fertig else { return }
-            Protokoll.schreib("kamera", "Einstellung: " + KameraRegel.protokoll(ist.einstellung, seite: vorgabe.seite))
-            einstellungMelden(ist)
+            let (jetzt, laeuft, aktuell) = sperre.withLock { (anpassungWert?.einstellung, lauf != nil, geraetWert) }
+            guard let jetzt, let aktuell, ObjectIdentifier(aktuell) == geraet, !laeuft, jetzt.fokus == .auto else { return }
+            guard (try? aktuell.lockForConfiguration()) != nil else { return }
+            defer { aktuell.unlockForConfiguration() }
+            aktuell.isSubjectAreaChangeMonitoringEnabled = false
+            let regelt = jetzt.belichtung == .auto
+            KameraGeraete.punktSetzen(aktuell, CGPoint(x: 0.5, y: 0.5), belichtung: regelt)
+            KameraGeraete.liveSetzen(aktuell, jetzt, zoom: 1, felder: regelt ? [.belichtung, .fokus] : [.fokus])
         }
+    }
+
+    // MARK: Zoom (Auftrag KB)
+
+    /// Die Kapsel hört jeden Schritt des Zooms (Anzeige), sofort und auf dem Haupt-Faden.
+    func zoomHoererSetzen(_ hoerer: (@MainActor @Sendable (Double) -> Void)?) {
+        sperre.withLock { zoomHoerer = hoerer }
+    }
+
+    /// Eine Zoom-Geste beginnt: was das Bild in diesem Augenblick wirklich zeigt (auch mitten in einer Fahrt); nil = keine Kamera.
+    @MainActor
+    func zoomAnfangen() -> Double? {
+        let (faehig, jetzt, geraet) = sperre.withLock { (faehigkeitenWert, anpassungWert, geraetWert) }
+        guard let faehig, let jetzt, let geraet, let g = faehig.geraet(jetzt) else { return nil }
+        sperre.withLock { zoomZahlen = ZoomZahlen() }
+        BildZaehler.beginnt("Zoom Kamera")
+        return KameraRegel.faktor(g, faehig) * Double(geraet.videoZoomFactor)
+    }
+
+    /// Zoom auf eine Anzeige, während der Geste viele Male je Sekunde. Auf dem Haupt-Faden wird nur gemerkt und die Kapsel
+    /// nachgeführt; das Gerät setzt abseits, immer den neuesten Wert. Geht auch während der Aufnahme.
+    /// - Parameters:
+    ///   - weich: das Gerät fährt dorthin (Tipp auf eine Zahl) statt zu springen.
+    ///   - fertig: die Geste ist vorbei: melden und festhalten.
+    /// - Returns: die Anzeige in den Grenzen des Geräts.
+    @MainActor
+    @discardableResult
+    func zoomen(auf anzeige: Double, weich: Bool = false, fertig: Bool) -> Double {
+        let (faehig, jetzt) = sperre.withLock { (faehigkeitenWert, anpassungWert) }
+        guard let faehig, let jetzt else { return anzeige }
+        let ziel = KameraRegel.anzeige(KameraRegel.zoomen(jetzt, auf: anzeige, faehig).einstellung, faehig)
+        if weich {
+            sperre.withLock { zoomZahlen = ZoomZahlen() }
+            BildZaehler.beginnt("Zoom Sprung")
+        }
+        let (planen, hoerer) = sperre.withLock {
+            zoomWunsch = ZoomWunsch(anzeige: ziel, weich: weich, fertig: fertig)
+            zoomZahlen.finger += 1
+            let neu = !zoomGeplant
+            zoomGeplant = true
+            return (neu, zoomHoerer)
+        }
+        hoerer?(ziel)
+        if planen { warteschlange.async { [self] in zoomAbholen() } }
+        if weich {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(KameraRegel.sprungDauerS + 0.05))
+                if BildZaehler.jetzt == "Zoom Sprung" { BildZaehler.endet() }
+            }
+        } else if fertig, BildZaehler.jetzt == "Zoom Kamera" {
+            BildZaehler.endet()
+        }
+        return ziel
+    }
+
+    /// Auf der Warteschlange: setzt den neuesten Wunsch.
+    private func zoomAbholen() {
+        let (wunsch, faehig, alt, geraet) = sperre.withLock {
+            let w = zoomWunsch
+            zoomWunsch = nil
+            zoomGeplant = false
+            return (w, faehigkeitenWert, anpassungWert, geraetWert)
+        }
+        guard let wunsch, let faehig, let alt, let geraet, let g = faehig.geraet(alt) else { return }
+        var neu = KameraRegel.zoomen(alt, auf: wunsch.anzeige, faehig)
+        neu.angepasst = []
+        let ziel = KameraRegel.geraeteZoom(anzeige: wunsch.anzeige, g, faehig)
+        let beginn = DispatchTime.now().uptimeNanoseconds
+        do {
+            try geraet.lockForConfiguration()
+            let rate = wunsch.weich ? KameraRegel.sprungRate(von: Double(geraet.videoZoomFactor), nach: ziel) : nil
+            KameraGeraete.zoomSetzen(geraet, auf: ziel, rate: rate)
+            geraet.unlockForConfiguration()
+        } catch {
+            Protokoll.schreib("kamera", "Fehler: Zoom ging nicht: \(error.localizedDescription)")
+            return
+        }
+        let ms = Double(DispatchTime.now().uptimeNanoseconds - beginn) / 1_000_000
+        bildHilfen.vergroesserungSetzen(neu.einstellung.zoom)
+        let zahlen = sperre.withLock {
+            anpassungWert = neu
+            zoomZahlen.gesetzt += 1
+            zoomZahlen.laengstesMs = max(zoomZahlen.laengstesMs, ms)
+            return zoomZahlen
+        }
+        guard wunsch.fertig else { return }
+        Protokoll.schreib("kamera", "Zoom \(KameraRegel.zoomWort(neu.einstellung, faehig)) · Finger \(zahlen.finger), gesetzt \(zahlen.gesetzt), längstes Setzen \(Int(zahlen.laengstesMs.rounded(.up))) ms")
+        einstellungMelden(neu)
     }
 
     /// Führt eine Umstellung auf der Warteschlange aus; ein Fehler der Kamera wird festgehalten (dann bleibt alles, wie es war).
@@ -579,18 +687,35 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
     private func umstellen(_ wunsch: KameraEinstellung, geaendert: KameraFeld?, punkt: CGPoint?,
                            merken: Bool) throws -> KameraAnpassung? {
         let (faehigJetzt, altJetzt, laeuft, feste, geraetJetzt) = sperre.withLock {
-            (faehigkeitenWert, anpassungWert?.einstellung, lauf != nil, festeBildrateWert, geraetWert)
+            (faehigkeitenWert, anpassungWert, lauf != nil, festeBildrateWert, geraetWert)
         }
-        guard var faehig = faehigJetzt, let jetzt = altJetzt, let geraet = geraetJetzt else { return nil }
-        let erlaubt = KameraRegel.zulassen(wunsch, jetzt: jetzt, aufnahmeLaeuft: laeuft)
-        let abgelehnt = KameraRegel.unterschiede(erlaubt, wunsch, ausser: nil)
+        guard var faehig = faehigJetzt, let alt = altJetzt, let geraet = geraetJetzt else { return nil }
+        let jetzt = alt.einstellung
+        let verbund = faehig.geraet(alt)?.istVerbund ?? false
+        // Der Zoom gehört der Geste: Kommt die Wahl aus dem Blatt, gilt, was das Bild jetzt zeigt, nicht was es beim Öffnen zeigte.
+        var gewuenscht = wunsch
+        if geaendert != .linse, geaendert != .zoom {
+            gewuenscht.linse = jetzt.linse
+            gewuenscht.zoom = jetzt.zoom
+        }
+        let erlaubt = KameraRegel.zulassen(gewuenscht, jetzt: jetzt, aufnahmeLaeuft: laeuft, verbund: verbund)
+        let abgelehnt = KameraRegel.unterschiede(erlaubt, gewuenscht, ausser: nil)
         if !abgelehnt.isEmpty {
             Protokoll.schreib("kamera", "Während der Aufnahme nicht: " + abgelehnt.map { $0.rawValue }.joined(separator: ", "))
         }
-        let wahl = KameraRegel.anpassen(erlaubt, an: faehig, geaendert: geaendert, festeBildrate: laeuft ? nil : feste)
-        // Während der Aufnahme bleiben Linse und Format, auch wenn die Regel anders wählen würde.
-        let ziel = KameraRegel.zulassen(wahl.einstellung, jetzt: jetzt, aufnahmeLaeuft: laeuft)
-        let schritt = KameraRegel.umstellung(von: jetzt, zu: ziel)
+        let wahl = KameraRegel.anpassen(erlaubt, an: faehig, geaendert: geaendert, festeBildrate: laeuft ? nil : feste,
+                                        halten: laeuft ? alt.linsenIndex : nil)
+        // Während der Aufnahme bleiben Gerät und Format, auch wenn die Regel anders wählen würde.
+        var plan = wahl
+        plan.einstellung = KameraRegel.zulassen(wahl.einstellung, jetzt: jetzt, aufnahmeLaeuft: laeuft, verbund: verbund)
+        if laeuft {
+            plan.linsenIndex = alt.linsenIndex
+            plan.formatIndex = alt.formatIndex
+        }
+        let ziel = plan.einstellung
+        let schritt = KameraRegel.umstellung(von: alt, zu: plan)
+        let anzeige = KameraRegel.anzeige(ziel, faehig)
+        let zoom = faehig.geraet(plan).map { KameraRegel.geraeteZoom(anzeige: anzeige, $0, faehig) } ?? 1
 
         if schritt.linse {
             let beginn = uhrMs()
@@ -600,6 +725,15 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
             Protokoll.schreib("kamera", "Wechsel in \(uhrMs() - beginn) ms · Linse \(jetzt.linse.rawValue) → \(neu.anpassung.einstellung.linse.rawValue)")
             var ergebnis = neu.anpassung
             for feld in wahl.angepasst where !ergebnis.angepasst.contains(feld) { ergebnis.angepasst.append(feld) }
+            // Der Tipp ins Bild hat das Gerät gewechselt (Fokus stand von Hand): Es zeigt dasselbe Bild, die Stelle gilt weiter.
+            if let punkt, let neuesGeraet = sperre.withLock({ geraetWert }) {
+                ergebnis.einstellung.fokus = ziel.fokus
+                ergebnis.einstellung.belichtung = ziel.belichtung
+                ergebnis.angepasst = []
+                try neuesGeraet.lockForConfiguration()
+                Self.stelleSetzen(neuesGeraet, punkt, ergebnis.einstellung)
+                neuesGeraet.unlockForConfiguration()
+            }
             sperre.withLock {
                 gewaehlt = neu.format
                 moeglichkeitenText = neu.moeglichkeiten
@@ -617,19 +751,25 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
                 let format = geraet.formats[fi]
                 if geraet.activeFormat != format || jetzt.bildrate != ziel.bildrate || jetzt.farbe != ziel.farbe {
                     try KameraGeraete.formatSetzen(geraet, format: format, bildrate: ziel.bildrate, farbe: ziel.farbe)
-                    KameraGeraete.liveSetzen(geraet, ziel, felder: KameraFeld.allCases.filter { $0.waehrendAufnahme })
+                    KameraGeraete.linsenRuhig(geraet)
+                    KameraGeraete.liveSetzen(geraet, ziel, zoom: zoom, felder: KameraFeld.allCases.filter { $0.waehrendAufnahme })
+                } else if !schritt.live.isEmpty {
+                    KameraGeraete.liveSetzen(geraet, ziel, zoom: zoom, felder: schritt.live)
                 }
             } else if !schritt.live.isEmpty {
-                KameraGeraete.liveSetzen(geraet, ziel, felder: schritt.live)
+                KameraGeraete.liveSetzen(geraet, ziel, zoom: zoom, felder: schritt.live)
             }
             if let punkt {
-                KameraGeraete.punktSetzen(geraet, punkt, belichtung: ziel.belichtung != .hand)
-                KameraGeraete.liveSetzen(geraet, ziel, felder: [.belichtung, .fokus], getippt: true)
-            } else if let geaendert, KameraRegel.automatik(geaendert, ziel) == .auto,
-                      KameraRegel.automatik(geaendert, jetzt) != .auto {
+                Self.stelleSetzen(geraet, punkt, ziel)
+            } else {
                 // Wieder Auto aus dem Blatt: regeln auf die Mitte des Bildes.
-                KameraGeraete.punktSetzen(geraet, CGPoint(x: 0.5, y: 0.5), belichtung: true)
-                KameraGeraete.liveSetzen(geraet, ziel, felder: [.belichtung, .fokus])
+                let wieder = [KameraFeld.belichtung, .fokus].filter {
+                    KameraRegel.automatik($0, ziel) == .auto && KameraRegel.automatik($0, jetzt) != .auto
+                }
+                if !wieder.isEmpty {
+                    KameraGeraete.punktSetzen(geraet, CGPoint(x: 0.5, y: 0.5), belichtung: wieder.contains(.belichtung))
+                    KameraGeraete.liveSetzen(geraet, ziel, zoom: zoom, felder: wieder)
+                }
             }
         } catch {
             Protokoll.schreib("kamera", "Fehler: Umstellen ging nicht: \(error.localizedDescription)")
@@ -640,7 +780,8 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
             faehig.codecs = Self.dazu(faehig.codecs, KameraGeraete.codecs(filmAusgabe))
         }
         let ist = KameraGeraete.ruecklesen(geraet, filmAusgabe, wunsch: ziel)
-        var ergebnis = Self.ergebnis(wahl, ziel: ziel, ist: ist.einstellung)
+        var ergebnis = Self.mitZoom(Self.ergebnis(plan, ziel: ziel, ist: ist.einstellung), geraet, faehig)
+        bildHilfen.vergroesserungSetzen(ergebnis.einstellung.zoom)
         // Tippen ins Bild ist keine Anpassung (Fokus und Belichtung folgen dem Finger).
         if punkt != nil { ergebnis.angepasst = [] }
         sperre.withLock {
@@ -659,11 +800,19 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
             bildHilfen.masseVergessen()
         }
         if !schritt.nichts || punkt != nil {
-            Protokoll.schreib("kamera", "Einstellung: " + KameraRegel.protokoll(ist.einstellung, seite: vorgabe.seite)
+            Protokoll.schreib("kamera", "Einstellung: " + KameraRegel.protokoll(ergebnis.einstellung, seite: vorgabe.seite)
                 + (KameraRegel.hinweis(ergebnis, faehig).map { " · " + $0 } ?? ""))
         }
         abschliessen(ergebnis, merken: merken)
         return ergebnis
+    }
+
+    /// Ein Tipp ins Bild: Fokus und Belichtung auf die Stelle. Solange nichts gehalten wird, meldet das Gerät eine neue Szene
+    /// (`szeneNeu`). Gerät muss gesperrt sein.
+    private static func stelleSetzen(_ geraet: AVCaptureDevice, _ punkt: CGPoint, _ e: KameraEinstellung) {
+        KameraGeraete.punktSetzen(geraet, punkt, belichtung: e.belichtung != .hand)
+        KameraGeraete.liveSetzen(geraet, e, zoom: 1, felder: [.belichtung, .fokus], getippt: true)
+        geraet.isSubjectAreaChangeMonitoringEnabled = e.fokus == .auto
     }
 
     /// Merkt die Einstellung für diese Seite (wenn gewünscht) und meldet sie.
@@ -809,7 +958,12 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
             Protokoll.schreib("kamera", "Fehler der Sitzung: \(grund)")
             self?.wiederStarten("nach Fehler")
         }
-        beobachter = [unterbrochen, vorbei, fehler]
+        let szene = zentrale.addObserver(
+            forName: AVCaptureDevice.subjectAreaDidChangeNotification, object: nil, queue: nil
+        ) { [weak self] meldung in
+            self?.szeneNeu((meldung.object as AnyObject?).map { ObjectIdentifier($0) })
+        }
+        beobachter = [unterbrochen, vorbei, fehler, szene]
     }
 
     /// Apple-Grund → Abbruch-Grund (Kern).
@@ -900,6 +1054,9 @@ final class EchteKamera: NSObject, Kamera, AVCaptureFileOutputRecordingDelegate,
 
     /// Verlorene Bilder der letzten Aufnahme; läuft schon die nächste, bleibt deren Wert.
     private func verlorenMelden(_ fehlend: Int) {
+        let hilfen = bildHilfen.hilfen
+        let an = AufnahmeBildHilfe.imBild.filter { hilfen.contains($0) }.map { $0.wort }.joined(separator: ", ")
+        Protokoll.schreib("aufnahme", "verlorene Bilder: \(fehlend) · Hilfen an: \(an.isEmpty ? "keine" : an)")
         sperre.withLock {
             if lauf == nil { verloren = fehlend }
         }

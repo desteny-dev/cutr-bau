@@ -483,7 +483,7 @@ final class Rundgang: XCTestCase {
             try tippe(RundgangZiele.kameraZeichen)
             try warteAuf(RundgangZiele.kameraBlatt, frist: 5)
             // Erst das Blatt schließen, dann einen Fehler beim Umschalten melden (sonst stünde es den Schritten danach im Weg).
-            let geschaltet = Result { try schalterSchnell([RundgangZiele.schalterKameraGruppe]) }
+            let geschaltet = Result { try schalterSchnell([RundgangZiele.schalterKameraAufloesung]) }
             try tippe(RundgangZiele.kameraBlattZu)
             try warteWeg(RundgangZiele.kameraBlatt, frist: 5)
             try geschaltet.get()
@@ -1166,7 +1166,7 @@ final class Rundgang: XCTestCase {
     /// in der Mitte); die Mitte eines langen Stücks liegt oft außerhalb, ein Tipp dort ging ins Leere (Mac-Lauf: „1 von 2“).
     private func tippeSichtbar(_ stueck: FilmStueckLage) throws {
         let timeline = finde(RundgangZiele.filmTimeline)
-        // Die Ränder laufen weich aus (`DrehTimeline.weich`, 28 pt): dort nicht tippen.
+        // Die Ränder laufen weich aus (Kern `TimelineLage.weich`, 20 pt): dort nicht tippen.
         let fenster = (timeline.exists ? timeline.frame : app.frame).insetBy(dx: 30, dy: 0)
         let teil = stueck.frame.intersection(fenster).intersection(app.frame)
         guard !teil.isNull, teil.width >= 4 else {
@@ -1362,12 +1362,13 @@ final class Rundgang: XCTestCase {
         try tippe(RundgangZiele.schnittStueck(laengste))
         let kante = try warteAuf(RundgangZiele.kanteEnde, frist: 5)
         // Auftrag SL: Die App rückt das gewählte Stück selbst ins Bild (weich). Der Test schiebt und zoomt nicht, er wartet nur,
-        // bis die Kante greifbar ist und still steht (zwei gleiche Lesungen hintereinander).
+        // bis die Kante im Bild ist und still steht (zwei gleiche Lesungen hintereinander). Auftrag TL: Die Finger nimmt eine eigene
+        // Fläche über den vorgelesenen Stücken an, darum zählt der Ort und nicht `isHittable`.
         var letzterRahmen = CGRect.null
         let ruhig = warte(5) {
             let rahmen = kante.frame
             defer { letzterRahmen = rahmen }
-            return kante.isHittable && rahmen == letzterRahmen
+            return !rahmen.isEmpty && app.frame.contains(rahmen) && rahmen == letzterRahmen
         }
         if !ruhig {
             throw RundgangFehler(gesucht: "die Kante am Ende greifbar im Bild", stattdessen: "Rahmen \(kante.frame)")

@@ -201,7 +201,7 @@ enum RundgangZiele {
     static let filmWenden = RundgangStelle(absicht: "Kamera vorn/hinten (Bild)", kennung: Bedienkennung.film("wenden"))
     static let kameraZeichen = RundgangStelle(absicht: "Kamera-Zeichen (Bild)", kennung: Bedienkennung.aufnahme("kamera_zeichen"))
     static let kameraBlatt = RundgangStelle(absicht: "Kamera-Blatt", kennung: Bedienkennung.aufnahme("kamera_blatt"))
-    static let kameraBlattZu = RundgangStelle(absicht: "✕ im Kamera-Blatt", kennung: Bedienkennung.aufnahme("kamera_blatt_zu"))
+    static let kameraBlattZu = RundgangStelle(absicht: "„Fertig“ im Kamera-Blatt", kennung: Bedienkennung.aufnahme("kamera_blatt_zu"))
 
     // MARK: Schnitt und Film sichern
 
@@ -232,7 +232,7 @@ enum RundgangZiele {
         RundgangStelle(absicht: "Schalter " + name, kennung: anfang, anfang: true)
     }
     static let schalterFilmModus = schalter("Dreh | Schnitt (Film-Seite)", Bedienkennung.film("modus_"))
-    static let schalterKameraGruppe = schalter("Gruppe (Kamera-Blatt)", Bedienkennung.aufnahme("kamera_gruppe_"))
+    static let schalterKameraAufloesung = schalter("Auflösung (Kamera-Blatt)", Bedienkennung.aufnahme("kamera_aufloesung_"))
     static let schalterSchnittTakes = schalter("Liste | Raster (Takes im Schnitt)", Bedienkennung.schneiden("takes_"))
     static let schalterRhythmusAnsicht = schalter("Heute | Kalender (Dashboard)", Bedienkennung.rhythmus("ansicht_"))
     /// Zwei Schalter mit gleichen Kennungen (`rhythmus_zeitraum_woche`): Woche | Monat in „Heute“ und Woche | Monat | Jahr im
@@ -248,12 +248,12 @@ enum RundgangZiele {
         schalterVerlaufWert,
     ]
     /// Alle Schalter, die der Rundgang erreichen soll (der Bericht nennt, welche er nicht erreicht hat).
-    static let alleSchalter = [schalterFilmModus, schalterKameraGruppe, schalterSchnittTakes]
+    static let alleSchalter = [schalterFilmModus, schalterKameraAufloesung, schalterSchnittTakes]
         + schalterTabs
     /// Schalter, zu denen der Rundgang keinen Weg geht (Blätter zum Ändern, Plan-Editor, Plan-Seiten, Zeilen im Kamera-Blatt);
     /// sie stehen im Bericht als offen.
     static let schalterOhneWeg = [
-        "Ändern-Blätter (4)", "Plan-Editor (2)", "Plan-Seiten", "Kamera-Blatt: vorn/hinten und Zeilen mit bis zu drei Werten",
+        "Ändern-Blätter (4)", "Plan-Editor (2)", "Plan-Seiten", "Kamera-Blatt: vorn/hinten und die übrigen Zeilen",
     ]
 
     // MARK: Dashboard: Rhythmus
@@ -270,7 +270,7 @@ enum RundgangZiele {
         RundgangStelle(absicht: "Abbrechen (Bestätigung)", kennung: Bedienkennung.bestaetigungAbbrechen),
         RundgangStelle(absicht: "✕ im Blatt", kennung: Bedienkennung.blattSchliessen),
         RundgangStelle(absicht: "Fläche neben der Kanal-Pille", kennung: Bedienkennung.kanalZu),
-        RundgangStelle(absicht: "✕ im Kamera-Blatt", kennung: Bedienkennung.aufnahme("kamera_blatt_zu")),
+        RundgangStelle(absicht: "„Fertig“ im Kamera-Blatt", kennung: Bedienkennung.aufnahme("kamera_blatt_zu")),
         RundgangStelle(absicht: "„Behalten und schließen“ (Frage)", kennung: Bedienkennung.film("schliessen_ja")),
         // Während der Aufnahme gibt es oben kein Zurück: erst Stopp.
         filmStopp,

@@ -14,6 +14,8 @@ enum Farbe: String, CaseIterable, Sendable {
     case hintergrund
     /// Karten (System, gruppiert, zweite Ebene): dunkel ≈ #1C1C1E, hell ≈ #FFFFFF.
     case karte
+    /// Karte auf einer Karte (System, gruppiert, dritte Ebene; Kamera-Blatt): dunkel ≈ #2C2C2E, hell ≈ #F2F2F7.
+    case karteInnen
     /// Text (System label).
     case text
     /// Nebentext. Dunkel: System secondaryLabel. Hell: dieselbe Farbe (#3C3C43) mit 80 % statt 60 % Deckung,
@@ -48,6 +50,7 @@ enum Farbe: String, CaseIterable, Sendable {
         switch self {
         case .hintergrund: return .systemGroupedBackground
         case .karte: return .secondarySystemGroupedBackground
+        case .karteInnen: return .tertiarySystemGroupedBackground
         case .text: return .label
         case .nebentext:
             return UIColor { merkmale in
@@ -349,6 +352,40 @@ extension Schrift {
     }
 }
 
+// MARK: - Farben im Kamerabild
+
+/// Auftrag KB: Farben, die über dem Kamerabild liegen. Sie sind in jedem Modus gleich, weil darunter ein Bild liegt.
+enum BildFarbe: Sendable {
+    /// Gewählter Zoom, Fokus-Rahmen, Wasserwaage „gerade“, Belichtungs-Wert (Soll-Bild 1 und 4: #FFD60A).
+    case gewaehlt
+    /// Wasserwaage, solange es schief steht.
+    case linie
+    /// Scharfe Kanten.
+    case schaerfe
+    /// Streifen auf zu hellen Stellen: dunkel, weil sie immer auf fast Weiß liegen.
+    case zuHell
+    /// Der Kreis unter der gewählten Zahl in der Zoom-Kapsel.
+    case zoomGrund
+
+    /// Die eine Stelle mit den Zahlen.
+    var hilfe: BildHilfenFarbe {
+        switch self {
+        case .gewaehlt: return BildHilfenFarbe(rot: 255, gruen: 214, blau: 10)
+        case .linie: return BildHilfenFarbe(rot: 255, gruen: 255, blau: 255)
+        case .schaerfe: return BildHilfenFarbe(rot: 48, gruen: 255, blau: 96)
+        case .zuHell: return BildHilfenFarbe(rot: 20, gruen: 20, blau: 24, deckung: 0.85)
+        case .zoomGrund: return BildHilfenFarbe(rot: 130, gruen: 130, blau: 138, deckung: 0.75)
+        }
+    }
+
+    var ui: UIColor {
+        let f = hilfe
+        return UIColor(red: CGFloat(f.rot) / 255, green: CGFloat(f.gruen) / 255, blue: CGFloat(f.blau) / 255, alpha: CGFloat(f.deckung))
+    }
+
+    var wert: Color { Color(uiColor: ui) }
+}
+
 // MARK: - Abstände, Radien, Maße
 
 enum Abstand {
@@ -593,7 +630,7 @@ enum Werte {
     /// Alle Paare Text/Hintergrund, die in der App vorkommen.
     static var textPaare: [TextPaar] {
         var paare: [TextPaar] = []
-        for grund in [Farbe.hintergrund, Farbe.karte] {
+        for grund in [Farbe.hintergrund, Farbe.karte, Farbe.karteInnen] {
             for text in [Farbe.text, Farbe.nebentext, Farbe.akzent] {
                 paare.append(TextPaar(name: "\(text.rawValue) auf \(grund.rawValue)", text: text.ui, grund: grund.ui))
             }

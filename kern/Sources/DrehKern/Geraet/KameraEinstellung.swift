@@ -126,9 +126,20 @@ public struct LinsenFaehigkeit: Codable, Hashable, Sendable {
     public var belichtungVonHand: Bool
     public var weissVonHand: Bool
     public var fokusVonHand: Bool
+    /// Auftrag KB: was die Anzeige bei Zoom 1 dieses Geräts sagt (Apples `displayVideoZoomFactorMultiplier`); nil = aus dem
+    /// Sichtfeld gerechnet.
+    public var faktor: Double?
+    /// Auftrag KB: die Linsen, die dieses Gerät zu einer zusammensetzt (Apples „virtuelle“ Kamera, wechselt die Linse unsichtbar
+    /// und auch während der Aufnahme); nil = eine einzelne Linse. `linse` ist dann ohne Bedeutung.
+    public var verbund: [KameraLinse]?
+
+    public var istVerbund: Bool { verbund != nil }
 
     public init(linse: KameraLinse, sichtfeldGrad: Double, zoomBis: Double, formate: [FormatFaehigkeit],
-                belichtungVonHand: Bool = true, weissVonHand: Bool = true, fokusVonHand: Bool = true) {
+                belichtungVonHand: Bool = true, weissVonHand: Bool = true, fokusVonHand: Bool = true,
+                faktor: Double? = nil, verbund: [KameraLinse]? = nil) {
+        self.faktor = faktor
+        self.verbund = verbund
         self.linse = linse
         self.sichtfeldGrad = sichtfeldGrad
         self.zoomBis = zoomBis
@@ -139,7 +150,8 @@ public struct LinsenFaehigkeit: Codable, Hashable, Sendable {
     }
 }
 
-/// Was eine Kamera-Seite dieses iPhones kann: ihre Linsen (weit vor eng) und die Codecs der Aufnahme.
+/// Was eine Kamera-Seite dieses iPhones kann: ihre Linsen (weit vor eng, danach der Verbund, wenn es einen gibt) und die Codecs
+/// der Aufnahme.
 public struct KameraFaehigkeiten: Codable, Hashable, Sendable {
     public var seite: KameraSeite
     public var linsen: [LinsenFaehigkeit]
@@ -151,8 +163,18 @@ public struct KameraFaehigkeiten: Codable, Hashable, Sendable {
         self.codecs = codecs
     }
 
+    /// Die einzelne Linse (nie der Verbund).
     public func linse(_ art: KameraLinse) -> LinsenFaehigkeit? {
-        linsen.first { $0.linse == art }
+        linsen.first { $0.linse == art && !$0.istVerbund }
+    }
+
+    /// Alle einzelnen Linsen, weit vor eng.
+    public var einzelne: [LinsenFaehigkeit] { linsen.filter { !$0.istVerbund } }
+
+    /// Das Gerät, das gerade läuft (Linse oder Verbund).
+    public func geraet(_ a: KameraAnpassung) -> LinsenFaehigkeit? {
+        guard let i = a.linsenIndex, linsen.indices.contains(i) else { return nil }
+        return linsen[i]
     }
 }
 
@@ -165,7 +187,8 @@ public struct KameraEinstellung: Codable, Hashable, Sendable {
     public var codec: KameraCodec
     public var farbe: KameraFarbe
     public var stabilisierung: KameraStabilisierung
-    /// Zoom innerhalb der Linse (1 = ohne).
+    /// Zoom innerhalb von `linse` (1 = ohne). Die Anzeige ist `KameraRegel.linsenFaktor(linse)` mal `zoom`. Auch beim Verbund:
+    /// dort ist `linse` die, die zur Anzeige passt.
     public var zoom: Double
     public var belichtung: KameraAutomatik
     /// Korrektur der Belichtung in Blenden (bei Auto und Fest).

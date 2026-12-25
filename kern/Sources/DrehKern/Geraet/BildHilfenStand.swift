@@ -45,15 +45,6 @@ public struct BildHilfenStand: Hashable, Sendable {
         return spiegeln ? gedreht.gespiegelt() : gedreht
     }
 
-    /// Für den Katalog und die Bilder (ohne Kamera): das Testbild des Kerns (`BildHilfenAnalyse.testbild`), ausgewertet wie
-    /// ein echtes Bild und gedreht wie die Vorschau in dieser Lage.
-    public static func testbild(lage: KameraLage = .hoch) -> BildHilfenStand {
-        let probe = BildHilfenAnalyse.testbild()
-        return vorschau(
-            format: BildRechteck.standardFormat, vorschauWinkel: AufnahmeVorgabe(lage: lage).drehungGrad, spiegeln: false,
-            zebraRoh: BildHilfenAnalyse.zebra(probe.hell), schaerfeRoh: BildHilfenAnalyse.schaerfe(probe), hinweis: nil)
-    }
-
     /// Wo das Bild auf einer Fläche liegt (eingepasst, mittig).
     public func bildRechteck(flaecheBreite: Double, flaecheHoehe: Double) -> BildRechteck {
         BildRechteck.einpassen(format: format, lage: lage, flaecheBreite: flaecheBreite, flaecheHoehe: flaecheHoehe)
@@ -72,38 +63,8 @@ public struct BildHilfenStand: Hashable, Sendable {
 }
 
 extension AufnahmeBildHilfe {
-    /// Ob für diese Hilfen Bilder der Kamera ausgewertet werden müssen (Zebra und Schärfe; das Gitter braucht keine).
+    /// Ob für diese Hilfen Bilder der Kamera ausgewertet werden müssen (Zu hell und Schärfe; Gitter und Wasserwaage brauchen keine).
     public static func brauchtBilder(_ aktiv: Set<AufnahmeBildHilfe>) -> Bool {
         aktiv.contains(.zebra) || aktiv.contains(.schaerfe)
-    }
-
-    /// Welche Hilfen die Marke im Bild nennt (in der Reihenfolge des Menüs; das Gitter sieht man selbst).
-    public static func marke(_ aktiv: Set<AufnahmeBildHilfe>) -> [AufnahmeBildHilfe] {
-        allCases.filter { aktiv.contains($0) && $0 != .gitter }
-    }
-}
-
-extension BildHilfenAnalyse {
-    /// Die drei Helligkeiten je Zelle aus dem Helligkeits-Speicher der Kamera: `lesen` liefert das Byte an einer Stelle,
-    /// `stellen` kommen aus `abtastStellen`. Rechts daneben ist `+ 1`, darunter `+ zeilenBytes`.
-    public static func probe(stellen: [Int], zeilenBytes: Int, spalten: Int = spalten, zeilen: Int = zeilen,
-                             lesen: (Int) -> UInt8) -> BildProbe {
-        var hell: [UInt8] = []
-        var rechts: [UInt8] = []
-        var unten: [UInt8] = []
-        hell.reserveCapacity(stellen.count)
-        rechts.reserveCapacity(stellen.count)
-        unten.reserveCapacity(stellen.count)
-        for stelle in stellen {
-            hell.append(lesen(stelle))
-            rechts.append(lesen(stelle + 1))
-            unten.append(lesen(stelle + zeilenBytes))
-        }
-        let anzahl = stellen.count == spalten * zeilen
-        let b = anzahl ? spalten : stellen.count
-        let h = anzahl ? zeilen : 1
-        return BildProbe(hell: LumaRaster(breite: b, hoehe: h, werte: hell),
-                         rechts: LumaRaster(breite: b, hoehe: h, werte: rechts),
-                         unten: LumaRaster(breite: b, hoehe: h, werte: unten))
     }
 }

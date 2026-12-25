@@ -96,6 +96,8 @@ final class DrehLauf {
     private var drehZeitMs = 0
     /// Die Dreh-Zeit, als die laufende Aufnahme begann (für die Zeit in der Info-Zone).
     private var aufnahmeBeginnMs = 0
+    /// Auftrag TL: Zählt jedes „Nochmal“ während der Aufnahme; der Zeiger der Timeline beginnt dann wieder vorn im Satz.
+    private var anlauf = 0
 
     /// Auftrag E07: die Punkte [A][B][C] aus der Kopplung (die Regie zuerst); nil = dieses iPhone dreht allein.
     private(set) var kameraGeraete: [AufnahmeGeraet]?
@@ -300,7 +302,7 @@ final class DrehLauf {
         var live: FilmLive?
         if laeuft {
             // Die laufende Zeit zeichnet ihre eigene Ansicht (`laufMs`); hier stünde sie nur im Weg (die Seite änderte sich dauernd).
-            live = FilmLive(bereichId: zeigerBereich, satz: stand?.satz, gelaufenMs: 0)
+            live = FilmLive(bereichId: zeigerBereich, satz: stand?.satz, gelaufenMs: 0, anlauf: anlauf)
         }
         return FilmSeitenEingabe(
             plan: filmPlan, video: video, tempo: tempo,
@@ -553,6 +555,7 @@ final class DrehLauf {
                 } else {
                     try await DrehSeite.ausfuehren(befehl, an: steuerung)
                 }
+                if befehl == .nochmal { anlauf += 1 }
                 problem = nil
             } catch {
                 problem = FilmProblem.aus(error)

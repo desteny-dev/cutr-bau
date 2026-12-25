@@ -1,555 +1,596 @@
 import SwiftUI
 import DrehKern
 
-// Auftrag KE: das Kamera-Blatt der Dreh-Seite. Ein kleines Kamera-Zeichen oben rechts im Kamerabild öffnet es von unten; das Bild
-// bleibt darüber sichtbar, jede Änderung ist sofort im Bild. Wenige Gruppen (Bild, Objektiv, Belichtung, Weiß/Fokus, Hilfen),
-// Werte und Symbole statt Sätzen, Regler zum Ziehen. Was angeboten wird, was sich anpasst und was während der Aufnahme geht,
-// rechnet der Kern (`KameraBlattAnsicht`, `KameraRegel`); die Kamera setzt es (`KameraBedienung`). Hier wird nur gezeigt.
+// Auftrag KB: das Kamera-Blatt (`plan/soll_dreh/soll_4`). Es beginnt unter dem Bild, das Bild bleibt also frei und scharf, und jede
+// Änderung ist sofort darin zu sehen. Oben Auflösung und Bilder je Sekunde, dann Belichtung, Fokus, Weißabgleich, Stabilisierung;
+// eine Zeile öffnet ihren Regler an Ort und Stelle, immer nur eine. Was angeboten wird und was ein Wert heißt, rechnet der Kern
+// (`KameraBlattAnsicht`); hier wird nur gezeichnet.
 
-extension Mass {
-    /// So hoch ist das Kamera-Blatt (auf kleinen Bildschirmen weniger; der Rest läuft zum Scrollen); darüber bleibt das Bild frei.
-    static let kameraBlattHoehe: CGFloat = 380
-}
-
-/// Der Zustand des Blatts für eine Kamera: was es zeigt (vom Kern gerechnet, nie auf dem Haupt-Faden) und was gerade gilt.
-/// Eine Wahl ist sofort sichtbar; zur Kamera geht immer nur eine Anfrage, die letzte Wahl wartet (beim Ziehen eines Reglers
-/// kommt die Kamera so nie ins Stocken). Was die Kamera danach wirklich tut, gilt.
-@MainActor
-@Observable
-final class KameraBlattStand {
-    /// Was das Blatt zeigt; nil = die Kamera ist noch nicht so weit (dann fehlt auch das Kamera-Zeichen).
-    private(set) var ansicht: KameraBlattAnsicht?
-    private(set) var aufnahmeLaeuft = false
-
-    @ObservationIgnored private var bedienung: KameraBedienung?
-    @ObservationIgnored private var festeLesen: (@MainActor () async -> Int?)?
-    @ObservationIgnored private var faehigkeiten: KameraFaehigkeiten?
-    @ObservationIgnored private var anpassung: KameraAnpassung?
-    @ObservationIgnored private var festeBildrate: Int?
-    /// Zählt jede neue Kamera: Antworten einer alten werden nicht mehr übernommen.
-    @ObservationIgnored private var runde = 0
-    @ObservationIgnored private var unterwegs = false
-    @ObservationIgnored private var wartend: (einstellung: KameraEinstellung, feld: KameraFeld?)?
-    @ObservationIgnored private var rechnet = false
-
-    init() {}
-
-    /// Für den Katalog: schon gerechnet (ohne Warten).
-    init(bedienung: KameraBedienung, aufnahmeLaeuft: Bool = false) {
-        self.bedienung = bedienung
-        self.aufnahmeLaeuft = aufnahmeLaeuft
-        let f = bedienung.faehigkeiten()
-        let a = bedienung.anpassung()
-        faehigkeiten = f
-        anpassung = a
-        if let f, let a {
-            ansicht = KameraBlattAnsicht.bauen(a, f, aufnahmeLaeuft: aufnahmeLaeuft, festeBildrate: nil)
-        }
-    }
-
-    /// Eine neue Kamera (oder keine). Der Melder hört ab jetzt, was die Kamera selbst ändert (Tippen und Zoomen im Bild, Wechsel
-    /// vorn/hinten oder der Linse).
-    /// - Parameter festeBildrateLesen: welche Bildrate die Clips des Videos schon haben (nil = frei).
-    func verbinden(_ neu: KameraBedienung?, festeBildrateLesen: (@MainActor () async -> Int?)?) {
-        bedienung?.melderSetzen(nil)
-        runde += 1
-        bedienung = neu
-        festeLesen = festeBildrateLesen
-        faehigkeiten = nil
-        anpassung = nil
-        festeBildrate = nil
-        unterwegs = false
-        wartend = nil
-        ansicht = nil
-        guard let neu else { return }
-        neu.melderSetzen { [weak self] a in
-            Task { @MainActor [weak self] in self?.angekommen(a) }
-        }
-        lesen()
-    }
-
-    /// Die Kamera ist bereit: alles neu lesen und die Bildrate festlegen, die das Video schon hat.
-    func kameraBereit() {
-        lesen()
-        festeAuffrischen()
-    }
-
-    /// Die Aufnahme läuft (oder nicht mehr): Das Blatt zeigt dann nur, was sie nicht beendet. Danach hat das Video vielleicht
-    /// seinen ersten Clip, also gilt dessen Bildrate.
-    func aufnahmeSetzen(_ laeuft: Bool) {
-        guard laeuft != aufnahmeLaeuft else { return }
-        aufnahmeLaeuft = laeuft
-        neuRechnen()
-        if !laeuft { festeAuffrischen() }
-    }
-
-    /// Ein Tipp auf ein Angebot (z. B. „120“): sofort zeigen, dann setzen.
-    func waehlen(_ angebot: KameraAngebot, feld: KameraFeld) {
-        guard let f = faehigkeiten else { return }
-        anpassung = angebot.ergebnis
-        ansicht?.nachfuehren(angebot.ergebnis, f)
-        senden(angebot.ergebnis.einstellung, feld)
-    }
-
-    /// Ein Regler wird gezogen (`anteil` 0…1).
-    func regeln(_ art: KameraReglerArt, anteil: Double) {
-        guard let f = faehigkeiten, var a = anpassung else { return }
-        a.einstellung = KameraRegel.regeln(art, anteil: anteil, a, f)
-        a.angepasst = []
-        anpassung = a
-        ansicht?.nachfuehren(a, f)
-        senden(a.einstellung, art.feld)
-    }
-
-    /// Ein Tipp zurück zum Standard (alles automatisch).
-    func standard() {
-        guard let b = bedienung else { return }
-        let r = runde
-        wartend = nil
-        Task { [weak self] in
-            let ergebnis = await b.standard()
-            guard let self, self.runde == r else { return }
-            self.anpassung = b.anpassung() ?? ergebnis ?? self.anpassung
-            self.neuRechnen()
-        }
-    }
-
-    // MARK: Intern
-
-    private func lesen() {
-        guard let b = bedienung else { return }
-        faehigkeiten = b.faehigkeiten()
-        anpassung = b.anpassung()
-        neuRechnen()
-    }
-
-    /// Die Kamera hat sich selbst geändert. Eigene Anfragen bringen ihre Antwort selbst mit.
-    private func angekommen(_ a: KameraAnpassung) {
-        guard let b = bedienung else { return }
-        let f = b.faehigkeiten()
-        if f != faehigkeiten {
-            faehigkeiten = f
-            anpassung = a
-            neuRechnen()
-            return
-        }
-        guard !unterwegs, wartend == nil, a != anpassung else { return }
-        anpassung = a
-        neuRechnen()
-    }
-
-    private func senden(_ e: KameraEinstellung, _ feld: KameraFeld?) {
-        guard let b = bedienung else { return }
-        if unterwegs {
-            wartend = (e, feld)
-            return
-        }
-        unterwegs = true
-        let r = runde
-        Task { [weak self] in
-            let ergebnis = await b.einstellen(e, feld)
-            guard let self, self.runde == r else { return }
-            self.unterwegs = false
-            if let naechste = self.wartend {
-                self.wartend = nil
-                self.senden(naechste.einstellung, naechste.feld)
-                return
-            }
-            self.anpassung = b.anpassung() ?? ergebnis ?? self.anpassung
-            self.neuRechnen()
-        }
-    }
-
-    private func festeAuffrischen() {
-        guard let b = bedienung, let leser = festeLesen else { return }
-        let r = runde
-        Task { [weak self] in
-            let rate = await leser()
-            guard let self, self.runde == r else { return }
-            self.festeBildrate = rate
-            let neu = await b.festeBildrate(rate)
-            guard self.runde == r else { return }
-            if let neu { self.anpassung = neu }
-            self.neuRechnen()
-        }
-    }
-
-    /// Rechnet das Blatt abseits des Haupt-Fadens. Ändert sich währenddessen etwas, wird das Ergebnis nachgeführt und noch
-    /// einmal gerechnet.
-    private func neuRechnen() {
-        guard let f = faehigkeiten, let a = anpassung else {
-            ansicht = nil
-            return
-        }
-        if rechnet {
-            ansicht?.nachfuehren(a, f)
-            return
-        }
-        rechnet = true
-        let laeuft = aufnahmeLaeuft
-        let feste = festeBildrate
-        let r = runde
-        Task { [weak self] in
-            let neu = await Task.detached {
-                KameraBlattAnsicht.bauen(a, f, aufnahmeLaeuft: laeuft, festeBildrate: feste)
-            }.value
-            guard let self else { return }
-            self.rechnet = false
-            guard self.runde == r, self.faehigkeiten == f, let jetzt = self.anpassung else {
-                self.neuRechnen()
-                return
-            }
-            var gezeigt = neu
-            if jetzt != a { gezeigt.nachfuehren(jetzt, f) }
-            self.ansicht = gezeigt
-            if jetzt != a || laeuft != self.aufnahmeLaeuft || feste != self.festeBildrate {
-                self.neuRechnen()
-            }
-        }
-    }
-}
-
-/// Was die Aufnahme-Seite für das Blatt braucht.
-struct KameraBlattDaten {
-    let stand: KameraBlattStand
-    /// Vorn oder hinten.
-    var seite: KameraSeite
-    /// Wechsel vorn/hinten; nil = geht gerade nicht (während der Aufnahme, in der Probe).
-    var seiteWechseln: ((KameraSeite) -> Void)?
-}
-
-/// Das Kamera-Zeichen oben rechts im Kamerabild: Symbol und das Kurze (z. B. „4K · 25“).
-struct KameraBlattKnopf: View {
-    let stand: KameraBlattStand
-    @Binding var offen: Bool
-
-    var body: some View {
-        if let ansicht = stand.ansicht {
-            Taste(haptik: .leicht, aktion: {
-                Bewegung.mit(.ueberlagerung) { offen.toggle() }
-            }) {
-                HStack(spacing: Abstand.klein) {
-                    Image(systemName: "camera")
-                        .font(Schrift.nebentext.font)
-                        .accessibilityHidden(true)
-                    Text(ansicht.kurz)
-                        .font(Schrift.beschriftung.font.monospacedDigit())
-                        .lineLimit(1)
-                }
-                .foregroundStyle(Farbe.text.wert)
-                .padding(.horizontal, Abstand.normal)
-                .frame(minWidth: Mass.tippMin, minHeight: Mass.tippMin)
-                .contentShape(Capsule())
-            }
-            .glassEffect(.regular.interactive(), in: .capsule)
-            .accessibilityLabel("Kamera, " + ansicht.kurz)
-            .accessibilityAddTraits(offen ? [.isSelected, .isButton] : .isButton)
-            .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_zeichen"))
-        }
-    }
-}
-
-/// Das Blatt selbst: Kopf (das Kurze, Standard, Schließen), der Hinweis, wenn sich etwas angepasst hat, die Gruppen als Symbole
-/// und die Zeilen der gewählten Gruppe.
 struct KameraBlatt: View {
     let daten: KameraBlattDaten
-    @Binding var gruppe: KameraGruppe
-    @Binding var bildHilfen: Set<AufnahmeBildHilfe>
+    /// So viel ist unten vom Balken des iPhones belegt.
+    let untenFrei: Double
     let schliessen: () -> Void
+
+    /// Die eine offene Zeile (über alle Karten).
+    @State private var offen: KameraFeld?
+    @State private var mehrOffen: Bool
+    /// Welchen Regler man je Zeile zuletzt gewählt hat („ISO“ oder „Zeit“); der Wert ändert sich erst beim Ziehen.
+    @State private var wunsch: [KameraFeld: KameraReglerArt] = [:]
+    /// So weit ist das Blatt nach unten gezogen.
+    @State private var zug: CGFloat = 0
+    /// Es geht gerade zu: Dann bleibt es, wo der Finger es losließ, statt noch einmal hochzufedern.
+    @State private var schliesst = false
+    @GestureState private var gefasst = false
+    @ScaledMetric(relativeTo: .title2) private var titel: Double = 24
+
+    /// - Parameter offen: welche Zeile zuerst offen steht.
+    init(daten: KameraBlattDaten, untenFrei: Double, offen: KameraFeld = .belichtung, schliessen: @escaping () -> Void) {
+        self.daten = daten
+        self.untenFrei = untenFrei
+        self.schliessen = schliessen
+        _offen = State(initialValue: offen)
+        _mehrOffen = State(initialValue: KameraGruppe.mehr.felder.contains(offen))
+    }
 
     private var stand: KameraBlattStand { daten.stand }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Abstand.normal) {
+        VStack(spacing: 0) {
             kopf
-            if let hinweis = stand.ansicht?.hinweis {
-                HStack(spacing: Abstand.mittel) {
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .accessibilityHidden(true)
-                    Text(hinweis)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+            if let ansicht = stand.ansicht {
+                ScrollViewReader { leser in
+                    ScrollView {
+                        inhalt(ansicht)
+                            .padding(.horizontal, Abstand.rand)
+                            .padding(.bottom, CGFloat(untenFrei) + Abstand.rand)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollIndicators(.hidden)
+                    // Die geöffnete Zeile ist immer ganz zu sehen.
+                    .onChange(of: offen) { _, neu in
+                        if let neu { Bewegung.mit(.aufklappen) { leser.scrollTo(neu) } }
+                    }
                 }
-                .font(Schrift.nebentext.font)
-                .foregroundStyle(Farbe.orange.wert)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_hinweis"))
             }
-            Schalter(
-                plaetze: KameraGruppe.allCases.map {
-                    SchalterPlatz($0.wort, wert: $0, symbol: $0.symbol,
-                                  kennung: Bedienkennung.aufnahme("kamera_gruppe_" + $0.rawValue))
-                },
-                gewaehlt: $gruppe)
-            // Das Blatt ist für jede Gruppe gleich hoch (nichts springt beim Wechseln); was nicht passt, läuft zum Scrollen.
-            ScrollView { zeilen }
-                .scrollBounceBehavior(.basedOnSize)
+            Spacer(minLength: 0)
         }
-        .padding(Abstand.rand)
-        .frame(maxWidth: Mass.aufnahmeInfoBreite, maxHeight: Mass.kameraBlattHoehe)
-        // Nachtrag FP2: eine dichte Fläche wie das Takes-Blatt (durchsichtig schienen Text und Timeline durch).
-        .background(Farbe.karte.wert, in: Rundung.rund(Radius.karte))
-        .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background {
+            Self.form
+                .fill(Farbe.karte.wert)
+                .overlay(Self.form.strokeBorder(Farbe.kartenKante.wert, lineWidth: 1))
+        }
+        .contentShape(Self.form)
+        .offset(y: zug)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_blatt"))
+        .accessibilityAction(.escape) { schliessen() }
     }
+
+    // MARK: Kopf
 
     private var kopf: some View {
-        HStack(spacing: Abstand.mittel) {
-            Image(systemName: "camera")
-                .font(Schrift.symbol.font)
-                .foregroundStyle(Farbe.text.wert)
-                .accessibilityHidden(true)
-            Text(stand.ansicht?.kurz ?? "")
-                .font(Schrift.abschnitt.font.monospacedDigit())
+        HStack(spacing: Abstand.normal) {
+            Text("Kamera")
+                .font(Schrift.dreh(titel, .bold))
                 .foregroundStyle(Farbe.text.wert)
                 .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .accessibilityAddTraits(.isHeader)
-            if stand.aufnahmeLaeuft {
-                Circle()
-                    .fill(Farbe.rot.wert)
-                    .frame(width: Mass.aufnahmeRec, height: Mass.aufnahmeRec)
-                    .accessibilityLabel("Aufnahme läuft")
+            Spacer(minLength: 0)
+            Taste(haptik: .leicht, aktion: schliessen) {
+                Text("Fertig")
+                    .font(Schrift.knopf.font)
+                    .foregroundStyle(Farbe.text.wert)
+                    .lineLimit(1)
+                    .frame(minWidth: Mass.tippMin, minHeight: Mass.tippMin, alignment: .trailing)
+                    .contentShape(Rectangle())
             }
-            Spacer(minLength: Abstand.mittel)
-            rundKnopf("arrow.counterclockwise", vorlesen: "Standard", kennung: Bedienkennung.aufnahme("kamera_standard")) { stand.standard() }
-            rundKnopf("xmark", vorlesen: "Schließen", kennung: Bedienkennung.aufnahme("kamera_blatt_zu"), aktion: schliessen)
+            .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_blatt_zu"))
+        }
+        .padding(.horizontal, Abstand.gross)
+        .padding(.top, Self.kopfOben)
+        .padding(.bottom, Self.kopfUnten)
+        .overlay(alignment: .top) {
+            Capsule()
+                .fill(Farbe.nebentext.wert.opacity(0.7))
+                .frame(width: 36, height: 5)
+                .padding(.top, 7.5)
+                .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+        // Am Kopf nach unten ziehen schließt das Blatt, wie bei Apple.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                .updating($gefasst) { _, liegt, _ in liegt = true }
+                .onChanged { wert in zug = max(0, wert.translation.height) }
+                .onEnded { wert in
+                    if wert.translation.height > Self.zuAb || wert.predictedEndTranslation.height > Self.zuMitSchwung {
+                        schliesst = true
+                        schliessen()
+                    } else {
+                        zurueck()
+                    }
+                })
+        .onChange(of: gefasst) { _, jetzt in
+            if !jetzt { zurueck() }
         }
     }
 
-    private func rundKnopf(_ symbol: String, vorlesen: String, kennung: String, aktion: @escaping () -> Void) -> some View {
-        Taste(haptik: .leicht, aktion: aktion) {
-            Image(systemName: symbol)
-                .font(Schrift.symbol.font)
-                .foregroundStyle(Farbe.text.wert)
-                .frame(width: Mass.tippMin, height: Mass.tippMin)
-                .contentShape(Circle())
-        }
-        .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel(vorlesen)
-        .accessibilityIdentifier(kennung)
+    private func zurueck() {
+        guard zug != 0, !schliesst else { return }
+        Bewegung.mit(.ueberlagerung) { zug = 0 }
     }
 
-    private var zeilen: some View {
-        VStack(alignment: .leading, spacing: Abstand.normal) {
-            inhalt
+    // MARK: Inhalt
+
+    private func inhalt(_ ansicht: KameraBlattAnsicht) -> some View {
+        VStack(spacing: Self.luecke) {
+            if let hinweis = ansicht.hinweis {
+                Text(hinweis)
+                    .font(Schrift.nebentext.font)
+                    .foregroundStyle(Farbe.orange.wert)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Abstand.mittel)
+                    .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_hinweis"))
+            }
+            karte {
+                if let wechseln = daten.seiteWechseln {
+                    seitenZeile(wechseln)
+                    linie
+                }
+                zeilen(ansicht.zeilen(.bild), inZeile: true)
+            }
+            karte { zeilen(ansicht.zeilen(.werte), inZeile: false) }
+            allesAutomatisch(ansicht)
+            mehr(ansicht.zeilen(.mehr))
+        }
+    }
+
+    private func karte<Inhalt: View>(@ViewBuilder _ inhalt: () -> Inhalt) -> some View {
+        VStack(spacing: 0) { inhalt() }
+            .frame(maxWidth: .infinity)
+            .background(Farbe.karteInnen.wert, in: Rundung.rund(Self.radius))
+            .clipShape(Rundung.rund(Self.radius))
+    }
+
+    private var linie: some View {
+        Farbe.kartenKante.wert
+            .frame(height: 1)
+            .padding(.leading, KameraZeile.textAb)
+            .padding(.trailing, Abstand.normal)
+            .accessibilityHidden(true)
+    }
+
+    private func zeilen(_ liste: [KameraBlattZeile], inZeile: Bool) -> some View {
+        ForEach(Array(liste.enumerated()), id: \.element.feld) { nummer, zeile in
+            VStack(spacing: 0) {
+                if nummer > 0 { linie }
+                KameraZeile(
+                    zeile: zeile, stand: stand, inZeile: inZeile, offen: offen == zeile.feld,
+                    wunsch: Binding(get: { wunsch[zeile.feld] }, set: { wunsch[zeile.feld] = $0 }),
+                    tippen: { Bewegung.mit(.aufklappen) { offen = offen == zeile.feld ? nil : zeile.feld } })
+            }
+            .id(zeile.feld)
+        }
+    }
+
+    /// Nur mit mehreren Kameras: Dann stehen im Bild deren Buchstaben statt „Wenden“.
+    private func seitenZeile(_ wechseln: @escaping (KameraSeite) -> Void) -> some View {
+        let plaetze = KameraSeite.allCases.map { seite in
+            SchalterPlatz(DrehSeite.kameraWort(seite), wert: seite, kennung: Bedienkennung.aufnahme("kamera_" + seite.rawValue))
+        }
+        return KameraWahlZeile(
+            symbol: "arrow.triangle.2.circlepath.camera", wort: "Kamera", je: 64, plaetze: plaetze,
+            gewaehlt: Binding(get: { daten.seite }, set: { if $0 != daten.seite { wechseln($0) } }))
+    }
+
+    private func allesAutomatisch(_ ansicht: KameraBlattAnsicht) -> some View {
+        Taste(haptik: .leicht, aktion: {
+            Bewegung.mit(.wechsel) {
+                wunsch = [:]
+                stand.allesAutomatisch()
+            }
+        }) {
+            Text("Alles wieder automatisch")
+                .font(Schrift.text.font.weight(.medium))
+                .foregroundStyle(Farbe.nebentext.wert)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, Abstand.rand)
+                .frame(maxWidth: .infinity, minHeight: KameraZeile.hoehe)
+                .background(Farbe.karteInnen.wert, in: Rundung.rund(Self.radius))
+                .contentShape(Rundung.rund(Self.radius))
+        }
+        // Regelt die Kamera schon alles selbst, hätte der Knopf keine Wirkung.
+        .disabled(ansicht.allesAutomatisch)
+        .opacity(ansicht.allesAutomatisch ? Mass.gesperrt : 1)
+        .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_standard"))
+    }
+
+    /// Codec und Farbe: zu, bis man sie sucht.
+    @ViewBuilder
+    private func mehr(_ liste: [KameraBlattZeile]) -> some View {
+        if !liste.isEmpty {
+            karte {
+                Taste(haptik: .leicht, stil: .zeile, aktion: { Bewegung.mit(.aufklappen) { mehrOffen.toggle() } }) {
+                    HStack(spacing: Abstand.normal) {
+                        KameraZeile.zeichen("ellipsis.circle")
+                        Text("Mehr")
+                            .font(Schrift.text.font)
+                            .foregroundStyle(Farbe.text.wert)
+                        Spacer(minLength: 0)
+                        KameraZeile.pfeil(offen: mehrOffen)
+                    }
+                    .padding(.leading, KameraZeile.randLinks)
+                    .padding(.trailing, Abstand.rand)
+                    .frame(minHeight: KameraZeile.hoehe)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityValue(mehrOffen ? "offen" : "zu")
+                .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_mehr"))
+                if mehrOffen {
+                    linie
+                    zeilen(liste, inZeile: false)
+                        .transition(Bewegung.einblenden)
+                }
+            }
+        }
+    }
+
+    // MARK: Maße (Soll-Bild 4)
+
+    private static let form = Rundung.ungleich(obenLinks: 38, obenRechts: 38)
+    private static let radius: CGFloat = 24
+    private static let luecke: CGFloat = 14
+    private static let kopfOben: CGFloat = 17
+    private static let kopfUnten: CGFloat = 5
+    private static let zuAb: CGFloat = 80
+    private static let zuMitSchwung: CGFloat = 200
+}
+
+// MARK: - Zeile
+
+/// Eine Zeile des Blatts: Zeichen, Name, Wert. Auflösung und Bildrate wählt man gleich in der Zeile, die anderen klappen auf.
+private struct KameraZeile: View {
+    let zeile: KameraBlattZeile
+    let stand: KameraBlattStand
+    /// Die Werte stehen als Schalter in der Zeile.
+    let inZeile: Bool
+    let offen: Bool
+    @Binding var wunsch: KameraReglerArt?
+    /// Öffnet oder schließt diese Zeile.
+    let tippen: () -> Void
+
+    private var kannAuf: Bool { zeile.aufklappbar(inZeile: inZeile) }
+    private var kennung: String { "kamera_" + zeile.feld.rawValue }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if inZeile, zeile.waehlbar {
+                schalterZeile
+            } else if kannAuf {
+                Taste(haptik: .leicht, stil: .zeile, aktion: tippen) { wertZeile }
+                    .accessibilityHint(offen ? "Schließt die Einstellung" : "Öffnet die Einstellung")
+                    .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_zeile_" + zeile.feld.rawValue))
+            } else {
+                // Hier lässt sich gerade nichts wählen: nur der Wert, blasser, wenn die Aufnahme ihn festhält.
+                wertZeile
+                    .opacity(zeile.aenderbar ? 1 : Mass.gesperrt)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_zeile_" + zeile.feld.rawValue))
+            }
+            if offen, kannAuf {
+                einstellung
+                    .transition(Bewegung.einblenden)
+            }
+            if let grund = zeile.festGrund, offen || !kannAuf {
+                Text(grund)
+                    .font(Schrift.nebentext.font)
+                    .foregroundStyle(Farbe.nebentext.wert)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, Self.textAb)
+                    .padding(.trailing, Abstand.rand)
+                    .padding(.bottom, Abstand.normal)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder
-    private var inhalt: some View {
-        if gruppe == .hilfen {
-            hilfen
-        } else {
-            if gruppe == .objektiv, let wechseln = daten.seiteWechseln {
-                seitenZeile(wechseln)
-            }
-            if let ansicht = stand.ansicht {
-                ForEach(ansicht.zeilen(gruppe), id: \.feld) { zeile in
-                    KameraBlattZeilenAnsicht(zeile: zeile, stand: stand)
-                }
-            }
-        }
-    }
+    // MARK: Kopf der Zeile
 
-    /// Vorn oder hinten (nur, wenn der Wechsel gerade geht).
-    private func seitenZeile(_ wechseln: @escaping (KameraSeite) -> Void) -> some View {
-        HStack(spacing: Abstand.mittel) {
-            Image(systemName: "arrow.triangle.2.circlepath.camera")
-                .font(Schrift.symbol.font)
-                .foregroundStyle(Farbe.nebentext.wert)
-                .frame(width: Mass.tippMin)
-                .accessibilityHidden(true)
-            Schalter(
-                plaetze: KameraSeite.allCases.map {
-                    SchalterPlatz(DrehSeite.kameraWort($0), wert: $0, kennung: Bedienkennung.aufnahme("kamera_" + $0.rawValue))
-                },
-                gewaehlt: Binding(get: { daten.seite }, set: { wechseln($0) }))
-        }
-    }
-
-    /// Gitter, Zebra, Schärfe (die Bildhilfen gehören hierher).
-    private var hilfen: some View {
-        HStack(spacing: Abstand.mittel) {
-            ForEach(AufnahmeBildHilfe.allCases, id: \.self) { hilfe in
-                AufnahmeZelle(
-                    text: hilfe.wort, symbol: hilfe.symbol, gewaehlt: bildHilfen.contains(hilfe),
-                    kennung: Bedienkennung.aufnahme("hilfe_" + hilfe.rawValue),
-                    aktion: { bildHilfen = AufnahmeBildHilfe.umschalten(bildHilfen, hilfe) })
-            }
-        }
-    }
-}
-
-/// Eine Zeile des Blatts: Symbol, Wort und Wert; darunter die Wahl (Schalter bis drei Werte, sonst ein Stufen-Regler) und die
-/// Regler (Zoom, Korrektur, Verschluss, ISO, Kelvin, Fokus). Was gerade nicht geht, trägt ein Schloss.
-struct KameraBlattZeilenAnsicht: View {
-    let zeile: KameraBlattZeile
-    let stand: KameraBlattStand
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Abstand.mittel) {
-            HStack(spacing: Abstand.mittel) {
-                Image(systemName: zeile.feld.symbol)
-                    .font(Schrift.symbol.font)
-                    .foregroundStyle(Farbe.nebentext.wert)
-                    .frame(width: Mass.tippMin)
-                    .accessibilityHidden(true)
-                Text(zeile.feld.wort)
-                    .font(Schrift.beschriftung.font)
-                    .foregroundStyle(Farbe.nebentext.wert)
-                    .lineLimit(1)
+    private var wertZeile: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Abstand.normal) {
+                Self.zeichen(zeile.feld.symbol)
+                name
                 Spacer(minLength: Abstand.mittel)
-                if !zeile.aenderbar || zeile.festGrund != nil {
-                    Image(systemName: "lock.fill")
-                        .font(Schrift.nebentext.font)
-                        .foregroundStyle(Farbe.nebentext.wert)
-                        .accessibilityLabel("fest")
+                wert
+                pfeilWennZu
+            }
+            // Sehr große Schrift: der Wert unter dem Namen.
+            HStack(spacing: Abstand.normal) {
+                Self.zeichen(zeile.feld.symbol)
+                VStack(alignment: .leading, spacing: Abstand.winzig) {
+                    name
+                    wert.minimumScaleFactor(0.6)
                 }
-                if zeile.waehlbar && !zeile.alsStufen {
-                    schalter
+                Spacer(minLength: 0)
+                pfeilWennZu
+            }
+            .padding(.vertical, Abstand.mittel)
+        }
+        .padding(.leading, Self.randLinks)
+        .padding(.trailing, kannAuf && !offen ? Abstand.rand : Abstand.gross)
+        .frame(maxWidth: .infinity, minHeight: Self.hoehe, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var name: some View {
+        Text(zeile.feld.zeilenWort)
+            .font(Schrift.text.font)
+            .foregroundStyle(Farbe.text.wert)
+            .lineLimit(1)
+    }
+
+    /// Gelb, wenn es nicht mehr so ist, wie die Kamera es selbst täte.
+    private var wert: some View {
+        Text(zeile.wert)
+            .font(zeile.vonHand ? Schrift.zeilenTitel.font : Schrift.text.font)
+            .foregroundStyle(zeile.vonHand ? BildFarbe.gewaehlt.wert : Farbe.nebentext.wert)
+            .lineLimit(1)
+    }
+
+    /// Die offene Zeile hat keinen Pfeil (Soll-Bild 4).
+    @ViewBuilder
+    private var pfeilWennZu: some View {
+        if kannAuf, !offen { Self.pfeil(offen: false) }
+    }
+
+    private var schalterZeile: some View {
+        let kurz = zeile.kurzeWahl
+        var plaetze = kurz.map { platz in
+            SchalterPlatz(zeile.angebote[platz].wort, wert: platz, kennung: Bedienkennung.aufnahme(kennung + "_" + String(platz)))
+        }
+        if kurz.count < zeile.angebote.count {
+            plaetze.append(SchalterPlatz(
+                "…", wert: Self.weitere, vorlesen: "Weitere, " + zeile.feld.zeilenWort,
+                kennung: Bedienkennung.aufnahme(kennung + "_weitere")))
+        }
+        return KameraWahlZeile(
+            symbol: zeile.feld.symbol, wort: zeile.feld.zeilenWort, je: zeile.feld == .aufloesung ? 56 : 44, plaetze: plaetze,
+            gewaehlt: Binding(get: { zeile.gewaehltIndex }, set: { platz in
+                if platz == Self.weitere {
+                    tippen()
                 } else {
-                    Text(zeile.wert)
-                        .font(Schrift.zahl.font.monospacedDigit())
-                        .foregroundStyle(Farbe.text.wert)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                    waehlen(platz)
                 }
+            }))
+    }
+
+    private func waehlen(_ platz: Int) {
+        guard zeile.angebote.indices.contains(platz), !zeile.angebote[platz].gewaehlt else { return }
+        stand.waehlen(zeile.angebote[platz], feld: zeile.feld)
+    }
+
+    // MARK: Aufgeklappt
+
+    private var einstellung: some View {
+        VStack(alignment: .leading, spacing: Abstand.mittel) {
+            if !zeile.segmente.isEmpty {
+                Schalter(plaetze: zeile.segmente.map { segmentPlatz($0) }, gewaehlt: Binding(
+                    get: { zeile.segment(wunsch: wunsch) }, set: { segmentWaehlen($0) }))
             }
-            if let grund = zeile.festGrund {
-                Text(grund)
-                    .font(Schrift.nebentext.font)
-                    .foregroundStyle(Farbe.nebentext.wert)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+            if let regler = zeile.offenerRegler(wunsch: wunsch) {
+                KameraSkala(regler: regler, stand: stand)
+                    .id(regler.art)
             }
-            if zeile.waehlbar && zeile.alsStufen {
-                KameraStufenRegler(zeile: zeile, stand: stand)
-            }
-            ForEach(zeile.regler, id: \.art) { regler in
-                KameraReglerAnsicht(regler: regler, stand: stand)
+            if !zeile.angebote.isEmpty { alleWerte }
+        }
+        .padding(.horizontal, Abstand.gross)
+        .padding(.bottom, Abstand.normal)
+    }
+
+    private func segmentPlatz(_ segment: KameraSegment) -> SchalterPlatz<KameraSegment?> {
+        switch segment {
+        case .automatisch:
+            return SchalterPlatz(zeile.automatisch?.wort ?? "", wert: segment, kennung: Bedienkennung.aufnahme(kennung + "_auto"))
+        case .regler(let art):
+            return SchalterPlatz(art.wort, wert: segment, kennung: Bedienkennung.aufnahme(kennung + "_" + art.rawValue))
+        }
+    }
+
+    private func segmentWaehlen(_ segment: KameraSegment?) {
+        switch segment {
+        case .automatisch?:
+            wunsch = nil
+            if let automatisch = zeile.automatisch, !automatisch.gewaehlt { stand.waehlen(automatisch, feld: zeile.feld) }
+        case .regler(let art)?:
+            // Der Wert bleibt, bis man zieht: Nur die Skala wechselt.
+            wunsch = art
+        case nil:
+            break
+        }
+    }
+
+    /// Alle Werte zur Wahl; blasser, was nur mit einer Anpassung an anderer Stelle geht.
+    private var alleWerte: some View {
+        FlowReihe(abstand: Abstand.mittel, mittig: false) {
+            ForEach(Array(zeile.angebote.enumerated()), id: \.offset) { nummer, angebot in
+                Chip(angebot.wort, gewaehlt: angebot.gewaehlt) { waehlen(nummer) }
+                    .opacity(angebot.passt || angebot.gewaehlt ? 1 : 0.6)
+                    .accessibilityHint(angebot.passt || angebot.gewaehlt ? "" : "Passt dafür etwas anderes an")
+                    .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_wahl_" + zeile.feld.rawValue + "_" + String(nummer)))
             }
         }
-        .opacity(zeile.aenderbar ? 1 : Mass.gesperrt)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_zeile_" + zeile.feld.rawValue))
     }
 
-    /// Bis drei Werte: ein Schalter.
-    private var schalter: some View {
-        Schalter(
-            plaetze: zeile.angebote.indices.map { i in
-                SchalterPlatz(zeile.angebote[i].wort, wert: i,
-                              kennung: Bedienkennung.aufnahme("kamera_" + zeile.feld.rawValue + "_\(i)"))
-            },
-            gewaehlt: Binding(
-                get: { zeile.gewaehltIndex },
-                set: { i in
-                    guard zeile.angebote.indices.contains(i) else { return }
-                    stand.waehlen(zeile.angebote[i], feld: zeile.feld)
-                }))
-        .fixedSize()
+    // MARK: Bausteine
+
+    static func zeichen(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(Schrift.dreh(17))
+            .foregroundStyle(Farbe.nebentext.wert)
+            .frame(width: 20)
+            .accessibilityHidden(true)
     }
+
+    static func pfeil(offen: Bool) -> some View {
+        Image(systemName: "chevron.down")
+            .font(Schrift.dreh(13, .semibold))
+            .foregroundStyle(Farbe.nebentext.wert)
+            .rotationEffect(.degrees(offen ? Bewegung.pfeilDrehung : 0))
+            .accessibilityHidden(true)
+    }
+
+    static let hoehe: CGFloat = 50
+    static let randLinks: CGFloat = 14
+    /// Hier beginnt der Text jeder Zeile (Rand, Zeichen 20, Abstand).
+    static let textAb: CGFloat = randLinks + 20 + Abstand.normal
+    private static let weitere = -1
 }
 
-/// Mehr als drei Werte (z. B. Bilder/s): ein Regler mit Stufen, die Werte darunter (antippen geht auch).
-/// Gewählt wird beim Loslassen; was nur mit einer Anpassung geht, ist blasser.
-struct KameraStufenRegler: View {
-    let zeile: KameraBlattZeile
-    let stand: KameraBlattStand
-    @State private var gezogen: Double?
+/// Eine Zeile mit einem Schalter rechts; bei großer Schrift steht er darunter.
+private struct KameraWahlZeile<Wert: Hashable>: View {
+    let symbol: String
+    let wort: String
+    /// So breit ist ein Platz bei normaler Schrift.
+    let je: CGFloat
+    let plaetze: [SchalterPlatz<Wert>]
+    let gewaehlt: Binding<Wert>
 
-    private var anzahl: Int { zeile.angebote.count }
+    @ScaledMetric(relativeTo: .footnote) private var mass: CGFloat = 1
 
     var body: some View {
-        let jetzt = Int((gezogen ?? Double(zeile.gewaehltIndex)).rounded())
-        VStack(spacing: Abstand.klein) {
-            Slider(
-                value: Binding(get: { gezogen ?? Double(zeile.gewaehltIndex) }, set: { gezogen = $0 }),
-                in: 0...Double(max(1, anzahl - 1)), step: 1,
-                onEditingChanged: { zieht in
-                    guard !zieht, let wert = gezogen else { return }
-                    gezogen = nil
-                    waehlen(Int(wert.rounded()))
-                })
-                .tint(Farbe.akzent.wert)
-                .accessibilityLabel(zeile.feld.wort)
-                .accessibilityValue(zeile.wert)
-                .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_stufen_" + zeile.feld.rawValue))
-            HStack(spacing: 0) {
-                ForEach(zeile.angebote.indices, id: \.self) { i in
-                    let angebot = zeile.angebote[i]
-                    Taste(haptik: .auswahl, stil: .zeile, aktion: { waehlen(i) }) {
-                        Text(angebot.wort)
-                            .font(Schrift.chip.font.monospacedDigit())
-                            .foregroundStyle(i == jetzt ? Farbe.text.wert : Farbe.nebentext.wert)
-                            .opacity(angebot.passt || i == jetzt ? 1 : Mass.gesperrt)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .frame(maxWidth: .infinity, minHeight: Mass.tippMin)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(angebot.wort)
-                    .accessibilityAddTraits(i == jetzt ? [.isSelected, .isButton] : .isButton)
-                    .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_" + zeile.feld.rawValue + "_\(i)"))
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Abstand.normal) {
+                KameraZeile.zeichen(symbol)
+                name
+                Spacer(minLength: Abstand.mittel)
+                schalter
             }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: Abstand.normal) {
+                    KameraZeile.zeichen(symbol)
+                    name.minimumScaleFactor(0.7)
+                }
+                Schalter(plaetze: plaetze, gewaehlt: gewaehlt)
+            }
+            .padding(.vertical, Abstand.klein)
         }
+        .padding(.leading, KameraZeile.randLinks)
+        .padding(.trailing, Abstand.normal)
+        .frame(maxWidth: .infinity, minHeight: KameraZeile.hoehe, alignment: .leading)
     }
 
-    private func waehlen(_ i: Int) {
-        guard zeile.angebote.indices.contains(i), i != zeile.gewaehltIndex else { return }
-        stand.waehlen(zeile.angebote[i], feld: zeile.feld)
+    private var name: some View {
+        Text(wort)
+            .font(Schrift.text.font)
+            .foregroundStyle(Farbe.text.wert)
+            .lineLimit(1)
+    }
+
+    private var schalter: some View {
+        // Der Schalter selbst wächst nur bis zur größten normalen Schrift; breiter muss er dann auch nicht sein.
+        Schalter(plaetze: plaetze, gewaehlt: gewaehlt)
+            .frame(width: je * CGFloat(plaetze.count) * min(max(mass, 1), 1.45))
     }
 }
 
-/// Ein Regler zum Ziehen (0…1): Symbol, Regler, der Wert; die Grenzen klein darunter. Jede Bewegung geht sofort zur Kamera.
-struct KameraReglerAnsicht: View {
+// MARK: - Skala
+
+/// Das Lineal eines Reglers: Die Striche stehen, der gelbe Zeiger wandert mit dem Finger. Man zieht, ohne den Zeiger treffen zu müssen.
+private struct KameraSkala: View {
     let regler: KameraRegler
     let stand: KameraBlattStand
-    @State private var gezogen: Double?
+
+    /// Wo der Zeiger beim Anfassen stand und jetzt steht (0…1); nil = kein Finger.
+    @State private var start: Double?
+    @State private var jetzt: Double?
+    @GestureState private var gefasst = false
 
     var body: some View {
-        VStack(spacing: Abstand.winzig) {
-            HStack(spacing: Abstand.mittel) {
-                Image(systemName: regler.art.symbol)
-                    .font(Schrift.symbol.font)
-                    .foregroundStyle(Farbe.nebentext.wert)
-                    .frame(width: Mass.tippMin)
-                    .accessibilityHidden(true)
-                Slider(
-                    value: Binding(
-                        get: { gezogen ?? regler.anteil },
-                        set: { wert in
-                            gezogen = wert
-                            stand.regeln(regler.art, anteil: wert)
-                        }),
-                    in: 0...1,
-                    onEditingChanged: { zieht in
-                        if !zieht { gezogen = nil }
-                    })
-                    .tint(Farbe.akzent.wert)
-                    .accessibilityLabel(regler.art.wort)
-                    .accessibilityValue(regler.wert)
-                    .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_regler_" + regler.art.rawValue))
-                Text(regler.wert)
-                    .font(Schrift.zahl.font.monospacedDigit())
-                    .foregroundStyle(Farbe.text.wert)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .frame(minWidth: Mass.tippMin, alignment: .trailing)
+        VStack(spacing: Abstand.klein) {
+            GeometryReader { geo in
+                striche
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 6, coordinateSpace: .global)
+                            .updating($gefasst) { _, liegt, _ in liegt = true }
+                            .onChanged { wert in ziehen(Double(wert.translation.width), breite: Double(geo.size.width)) }
+                            .onEnded { _ in loslassen() })
             }
-            HStack {
-                Text(regler.vonWort)
-                Spacer(minLength: Abstand.mittel)
-                Text(regler.bisWort)
+            .frame(height: Mass.tippMin)
+            if regler.art.vonHand {
+                HStack {
+                    Text(regler.vonWort)
+                    Spacer(minLength: Abstand.mittel)
+                    Text(regler.bisWort)
+                }
+                .font(Schrift.nebentext.font)
+                .foregroundStyle(Farbe.nebentext.wert)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityHidden(true)
             }
-            .font(Schrift.nebentext.font.monospacedDigit())
-            .foregroundStyle(Farbe.nebentext.wert)
-            .padding(.leading, Mass.tippMin + Abstand.mittel)
-            .padding(.trailing, Mass.tippMin + Abstand.mittel)
-            .accessibilityHidden(true)
         }
+        .onChange(of: gefasst) { _, liegt in
+            if !liegt { loslassen() }
+        }
+        .onDisappear { loslassen() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(regler.art.wort)
+        .accessibilityValue(regler.wert)
+        .accessibilityAdjustableAction { richtung in
+            switch richtung {
+            case .increment: stand.regeln(regler.art, anteil: regler.schritt(mehr: true))
+            case .decrement: stand.regeln(regler.art, anteil: regler.schritt(mehr: false))
+            @unknown default: break
+            }
+        }
+        .accessibilityIdentifier(Bedienkennung.aufnahme("kamera_regler_" + regler.art.rawValue))
     }
+
+    private var striche: some View {
+        let anteil = jetzt ?? regler.anteil
+        return Canvas { zeichnung, groesse in
+            let unten = (groesse.height + 24) / 2
+            let weite = groesse.width - Self.zeiger
+            for nummer in 0...KameraRegler.teile {
+                let gross = nummer % 10 == 0
+                let hoch: CGFloat = gross ? 24 : 18
+                let x = Self.zeiger / 2 + weite * CGFloat(nummer) / CGFloat(KameraRegler.teile)
+                let balken = CGRect(x: x - 0.75, y: unten - hoch, width: 1.5, height: hoch)
+                zeichnung.fill(Path(balken), with: .color(Farbe.nebentext.wert.opacity(gross ? 1 : 0.6)))
+            }
+            let mitte = Self.zeiger / 2 + weite * CGFloat(min(max(anteil, 0), 1))
+            let marke = CGRect(x: mitte - Self.zeiger / 2, y: (groesse.height - 34) / 2, width: Self.zeiger, height: 34)
+            zeichnung.fill(Path(marke), with: .color(BildFarbe.gewaehlt.wert))
+        }
+        // Bei „Automatisch“ zeigt die Skala nur, wo die Kamera gerade steht.
+        .opacity(regler.gilt || jetzt != nil || !regler.art.vonHand ? 1 : 0.7)
+    }
+
+    private func ziehen(_ weg: Double, breite: Double) {
+        if start == nil {
+            start = regler.anteil
+            BildZaehler.beginnt("Regler Kamera")
+        }
+        let neu = regler.gezogen(von: start ?? regler.anteil, weg: weg, breite: breite)
+        guard neu != jetzt else { return }
+        if KameraRegler.strich(neu) != KameraRegler.strich(jetzt ?? start ?? neu) { Haptik.gib(.auswahl) }
+        jetzt = neu
+        stand.regeln(regler.art, anteil: neu)
+    }
+
+    private func loslassen() {
+        guard start != nil else { return }
+        start = nil
+        jetzt = nil
+        BildZaehler.endet()
+    }
+
+    /// Breite des gelben Zeigers.
+    private static let zeiger: CGFloat = 3
 }

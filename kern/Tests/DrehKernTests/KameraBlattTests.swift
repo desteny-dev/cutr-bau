@@ -2,67 +2,78 @@ import Foundation
 import Testing
 @testable import DrehKern
 
-/// Auftrag KE: was das Kamera-Blatt zeigt (Gruppen, Zeilen, Regler), gerechnet aus nachgebauten Fähigkeiten-Listen.
-@Suite("Kamera-Blatt (KE)")
+/// Auftrag KB: was das Kamera-Blatt zeigt (Karten, Zeilen, Regler), gerechnet aus nachgebauten Fähigkeiten-Listen.
+@Suite("Kamera-Blatt (KB)")
 struct KameraBlattTests {
     typealias B = KameraBeispiel
 
-    @Test func standardHintenZeigtGruppenUndStufen() {
-        let a = KameraRegel.standard(B.dreiHinten)
-        let blatt = KameraBlattAnsicht.bauen(a, B.dreiHinten, aufnahmeLaeuft: false, festeBildrate: nil)
-        #expect(blatt.kurz == KameraRegel.kurz(a.einstellung))
-        #expect(blatt.hinweis == nil)
-        let bild = blatt.zeilen(.bild)
-        #expect(bild.map { $0.feld } == [.aufloesung, .bildrate, .codec, .farbe, .stabilisierung])
-        let rate = bild[1]
-        #expect(rate.alsStufen)
-        #expect(rate.waehlbar)
-        #expect(rate.angebote[rate.gewaehltIndex].wort == "25")
-        #expect(bild[0].angebote.map { $0.wort } == ["4K", "HD"])
-        #expect(!bild[0].alsStufen)
-        #expect(blatt.zeilen(.objektiv).map { $0.feld } == [.linse, .zoom])
-        #expect(blatt.zeilen(.hilfen).isEmpty)
-        let belichtung = blatt.zeilen(.belichtung)
-        #expect(belichtung.count == 1)
-        #expect(belichtung[0].regler.map { $0.art } == [.korrektur])
-        #expect(blatt.zeilen(.weissFokus).allSatisfy { $0.regler.isEmpty })
+    private func blatt(_ a: KameraAnpassung, _ f: KameraFaehigkeiten, laeuft: Bool = false, rate: Int? = nil) -> KameraBlattAnsicht {
+        KameraBlattAnsicht.bauen(a, f, aufnahmeLaeuft: laeuft, festeBildrate: rate)
     }
 
-    @Test func waehrendDerAufnahmeNurWasSieNichtBeendet() {
-        let a = KameraRegel.standard(B.dreiHinten)
-        let blatt = KameraBlattAnsicht.bauen(a, B.dreiHinten, aufnahmeLaeuft: true, festeBildrate: nil)
-        #expect(blatt.aufnahmeLaeuft)
-        for zeile in blatt.zeilen(.bild) {
-            #expect(!zeile.aenderbar)
+    private func zeile(_ feld: KameraFeld, _ b: KameraBlattAnsicht) throws -> KameraBlattZeile {
+        try #require(b.zeilen.first { $0.feld == feld })
+    }
+
+    @Test func kartenWieImSollBild() throws {
+        let a = KameraRegel.standard(B.verbundHinten)
+        let b = blatt(a, B.verbundHinten)
+        #expect(b.kurz == "4K · 25")
+        #expect(b.hinweis == nil)
+        #expect(b.allesAutomatisch)
+        #expect(b.zeilen(.bild).map { $0.feld } == [.aufloesung, .bildrate])
+        #expect(b.zeilen(.werte).map { $0.feld } == [.belichtung, .fokus, .weiss, .stabilisierung])
+        #expect(b.zeilen(.mehr).map { $0.feld } == [.codec, .farbe])
+        let aufloesung = try zeile(.aufloesung, b)
+        #expect(aufloesung.angebote.map { $0.wort } == ["HD", "4K"])
+        let rate = try zeile(.bildrate, b)
+        #expect(rate.angebote[rate.gewaehltIndex].wort == "25")
+        for feld in [KameraFeld.belichtung, .fokus, .weiss] {
+            let z = try zeile(feld, b)
+            #expect(z.wert == "Automatisch")
+            #expect(z.automatisch?.gewaehlt == true)
+        }
+        #expect(try zeile(.belichtung, b).regler.map { $0.art } == [.korrektur, .iso, .verschluss])
+        #expect(try zeile(.fokus, b).regler.map { $0.art } == [.fokusLage])
+        #expect(try zeile(.weiss, b).regler.map { $0.art } == [.kelvin])
+    }
+
+    @Test func waehrendDerAufnahmeNurWasSieNichtBeendet() throws {
+        let b = blatt(KameraRegel.standard(B.dreiHinten), B.dreiHinten, laeuft: true)
+        for zeile in b.zeilen(.bild) + b.zeilen(.mehr) {
             #expect(!zeile.waehlbar)
             #expect(zeile.angebote.isEmpty)
             #expect(!zeile.wert.isEmpty)
         }
-        let linse = blatt.zeilen(.objektiv)[0]
-        #expect(!linse.waehlbar)
-        let zoomZeile = blatt.zeilen(.objektiv)[1]
-        #expect(zoomZeile.aenderbar)
-        #expect(zoomZeile.regler.map { $0.art } == [.zoom])
-        let belichtung = blatt.zeilen(.belichtung)[0]
+        let belichtung = try zeile(.belichtung, b)
         #expect(belichtung.waehlbar)
-        #expect(belichtung.angebote.map { $0.wort } == ["Auto", "Fest", "Hand"])
+        #expect(belichtung.regler.count == 3)
+        #expect(belichtung.festGrund == nil)
     }
 
-    @Test func vonHandZeigtVerschlussUndIsoInDenGrenzenDesFormats() {
+    /// Läuft die Aufnahme über alle Linsen, geht von Hand nichts: Die Zeile sagt warum, statt tote Regler zu zeigen.
+    @Test func aufnahmeUeberAlleLinsenNenntDenGrund() throws {
+        let b = blatt(KameraRegel.standard(B.verbundHinten), B.verbundHinten, laeuft: true)
+        #expect(try zeile(.belichtung, b).regler.map { $0.art } == [.korrektur])
+        #expect(try zeile(.fokus, b).regler.isEmpty)
+        for feld in [KameraFeld.belichtung, .fokus, .weiss] {
+            #expect(try zeile(feld, b).festGrund != nil)
+        }
+    }
+
+    @Test func vonHandZeigtIsoUndZeitInDenGrenzenDesFormats() throws {
         var e = KameraRegel.standard(B.dreiHinten).einstellung
         e.belichtung = .hand
         e.weiss = .hand
         e.fokus = .hand
-        let a = KameraRegel.anpassen(e, an: B.dreiHinten)
-        let blatt = KameraBlattAnsicht.bauen(a, B.dreiHinten, aufnahmeLaeuft: false, festeBildrate: nil)
-        let regler = blatt.zeilen(.belichtung)[0].regler
-        #expect(regler.map { $0.art } == [.verschluss, .iso])
-        let iso = regler[1]
-        #expect(iso.vonWort == KameraRegel.isoWort(32))
-        #expect(iso.bisWort == KameraRegel.isoWort(3200))
-        let verschluss = regler[0]
-        #expect(verschluss.bisWort == KameraRegel.verschlussWort(1.0 / 25))
-        #expect(blatt.zeilen(.weissFokus).map { $0.regler.map { $0.art } } == [[.kelvin], [.fokusLage]])
+        let b = blatt(KameraRegel.anpassen(e, an: B.dreiHinten), B.dreiHinten)
+        let regler = try zeile(.belichtung, b).regler
+        #expect(regler.map { $0.art } == [.iso, .verschluss])
+        #expect(regler.allSatisfy { $0.gilt })
+        #expect(regler[0].vonWort == KameraRegel.isoWort(32))
+        #expect(regler[0].bisWort == KameraRegel.isoWort(3200))
+        #expect(regler[1].bisWort == KameraRegel.verschlussWort(1.0 / 25))
+        #expect(!b.allesAutomatisch)
     }
 
     @Test func reglerZiehenSetztWertUndHandUndLiestSichZurueck() {
@@ -84,61 +95,44 @@ struct KameraBlattTests {
         let korrektur = KameraRegel.regeln(.korrektur, anteil: 0, a, f)
         #expect(korrektur.korrektur == KameraRegel.korrekturVon)
         #expect(korrektur.belichtung == .auto)
-        let gezoomt = KameraRegel.regeln(.zoom, anteil: 1, a, f)
-        let zoomBis = f.linse(.weit)?.zoomBis ?? 0
-        #expect(abs(gezoomt.zoom - zoomBis) < 0.001)
     }
 
-    @Test func zoomReglerNurWennDieLinseZoomenKann() {
-        let fest = KameraFaehigkeiten(seite: .vorn, linsen: [
-            LinsenFaehigkeit(linse: .vorn, sichtfeldGrad: 60, zoomBis: 1, formate: [
-                FormatFaehigkeit(breite: 1920, hoehe: 1080, raten: B.rate(30)),
-            ]),
-        ])
-        let a = KameraRegel.standard(fest)
-        #expect(KameraRegel.regler(.zoom, a, fest) == nil)
-        let blatt = KameraBlattAnsicht.bauen(a, fest, aufnahmeLaeuft: false, festeBildrate: nil)
-        #expect(blatt.zeilen(.objektiv)[1].regler.isEmpty)
-        #expect(!blatt.zeilen(.objektiv)[0].waehlbar)
-
-        var e = KameraRegel.standard(B.dreiHinten).einstellung
-        e.linse = .ultraweit
-        let ultra = KameraRegel.anpassen(e, an: B.dreiHinten)
-        let ultraZoom = KameraRegel.regler(.zoom, ultra, B.dreiHinten)
-        let faktor = KameraRegel.linsenFaktor(.ultraweit, B.dreiHinten)
-        #expect(ultraZoom?.vonWort == KameraRegel.faktorWort(faktor))
-        #expect(ultraZoom?.bisWort == KameraRegel.faktorWort(faktor * 2))
+    @Test func allesAutomatischLaesstDasFormatStehen() {
+        var e = KameraEinstellung(linse: .weit, aufloesung: 1920, bildrate: 50, stabilisierung: .standard)
+        #expect(KameraRegel.istAutomatisch(e))
+        e.korrektur = 0.7
+        #expect(!KameraRegel.istAutomatisch(e))
+        e.fokus = .hand
+        e.weiss = .fest
+        let neu = KameraRegel.allesAutomatisch(e)
+        #expect(KameraRegel.istAutomatisch(neu))
+        #expect(neu.aufloesung == 1920)
+        #expect(neu.bildrate == 50)
+        #expect(neu.stabilisierung == .standard)
     }
 
-    @Test func festeBildrateZeigtGrundUndNurDieseRate() {
+    @Test func festeBildrateZeigtGrundUndNurDieseRate() throws {
         let a = KameraRegel.anpassen(KameraRegel.standard(B.dreiHinten).einstellung, an: B.dreiHinten, festeBildrate: 50)
-        let blatt = KameraBlattAnsicht.bauen(a, B.dreiHinten, aufnahmeLaeuft: false, festeBildrate: 50)
-        let rate = blatt.zeilen(.bild)[1]
+        let rate = try zeile(.bildrate, blatt(a, B.dreiHinten, rate: 50))
         #expect(rate.festGrund == KameraRegel.bildrateFestGrund(50))
         #expect(rate.angebote.map { $0.wort } == ["50"])
         #expect(!rate.waehlbar)
     }
 
-    @Test func nachfuehrenAendertWerteOhneAngebote() {
+    @Test func nachfuehrenAendertWerteOhneAngebote() throws {
         let f = B.dreiHinten
         let a = KameraRegel.standard(f)
-        var blatt = KameraBlattAnsicht.bauen(a, f, aufnahmeLaeuft: false, festeBildrate: nil)
-        let vorher = blatt.zeilen(.bild)
+        var b = blatt(a, f)
+        let vorher = b.zeilen(.bild)
         var neu = a
         neu.einstellung = KameraRegel.regeln(.iso, anteil: 1, a, f)
-        blatt.nachfuehren(neu, f)
-        let belichtung = blatt.zeilen(.belichtung)[0]
+        b.nachfuehren(neu, f)
+        let belichtung = try zeile(.belichtung, b)
         #expect(belichtung.wert == KameraRegel.wort(.belichtung, neu.einstellung, f))
-        #expect(belichtung.regler.map { $0.art } == [.verschluss, .iso])
-        #expect(belichtung.angebote[belichtung.gewaehltIndex].wort == "Hand")
-        #expect(blatt.zeilen(.bild) == vorher)
-
-        var schneller = a
-        schneller.einstellung.bildrate = 50
-        blatt.nachfuehren(schneller, f)
-        let rate = blatt.zeilen(.bild)[1]
-        #expect(rate.angebote[rate.gewaehltIndex].wort == "50")
-        #expect(rate.angebote.filter { $0.gewaehlt }.count == 1)
+        #expect(belichtung.regler.map { $0.art } == [.iso, .verschluss])
+        #expect(belichtung.automatisch?.gewaehlt == false)
+        #expect(b.zeilen(.bild) == vorher)
+        #expect(!b.allesAutomatisch)
     }
 
     @Test func waehrendCountdownAufnahmeUndNachlaufGiltDasBlattAlsAufnahme() {
@@ -147,11 +141,11 @@ struct KameraBlattTests {
         #expect(!DrehSeite.kameraBlattAufnahme(phase: nil))
     }
 
-    @Test func altesIphoneVornHatWenigZuWaehlen() {
-        let f = B.altVorn
-        let blatt = KameraBlattAnsicht.bauen(KameraRegel.standard(f), f, aufnahmeLaeuft: false, festeBildrate: nil)
-        let belichtung = blatt.zeilen(.belichtung)[0]
-        #expect(!belichtung.angebote.map { $0.wort }.contains("Hand"))
-        #expect(!blatt.zeilen(.objektiv)[0].waehlbar)
+    /// Ein altes iPhone vorn: keine Regler, die es nicht kann.
+    @Test func altesIphoneVornZeigtNurWasEsKann() throws {
+        let b = blatt(KameraRegel.standard(B.altVorn), B.altVorn)
+        #expect(try zeile(.belichtung, b).regler.map { $0.art } == [.korrektur])
+        #expect(try zeile(.fokus, b).regler.isEmpty)
+        #expect(try !zeile(.aufloesung, b).waehlbar)
     }
 }

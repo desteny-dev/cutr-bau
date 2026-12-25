@@ -28,8 +28,8 @@ struct SchnittFlaeche: View {
     private static let takeBildKante: CGFloat = 160
     /// Abgeschaltete Symbole.
     private static let blass: Double = 0.35
-    /// Nachtrag FP2: so klein werden die Bilder der Timeline im Platz der Film-Seite höchstens.
-    private static let kleinsteBilder: CGFloat = 40
+    /// Nachtrag FP2: so klein werden die Bilder der Timeline im Platz der Film-Seite höchstens (kleiner fiele das Lineal weg).
+    private static let kleinsteBilder: CGFloat = 36
 
     var body: some View {
         if blattFest {
@@ -95,9 +95,9 @@ struct SchnittFlaeche: View {
                 zeitZeile
                 GeometryReader { geo in
                     SchnittTimeline(arbeit: arbeit, ansicht: ansicht,
-                                    bildHoehe: max(Self.kleinsteBilder, geo.size.height - SchnittTimeline.markenHoehe))
+                                    bildHoehe: max(Self.kleinsteBilder, SchnittTimeline.bildHoehe(in: geo.size.height)))
                 }
-                .frame(minHeight: Self.kleinsteBilder + SchnittTimeline.markenHoehe)
+                .frame(minHeight: SchnittTimeline.hoehe(bilder: Self.kleinsteBilder))
                 unten
             }
         }

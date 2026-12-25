@@ -11,21 +11,27 @@ struct KameraBedienung: Sendable {
     var anpassung: @Sendable () -> KameraAnpassung?
     /// Eine Wahl aus dem Blatt (`geaendert` gilt zuerst); das Ergebnis ist, was wirklich gilt.
     var einstellen: @Sendable (KameraEinstellung, KameraFeld?) async -> KameraAnpassung?
-    /// Ein Tipp zurück zum Standard.
-    var standard: @Sendable () async -> KameraAnpassung?
     /// Das Video hat schon Clips mit dieser Bildrate (nil = frei).
     var festeBildrate: @Sendable (Int?) async -> KameraAnpassung?
     /// Bekommt jede neue Einstellung (auch vom Tippen und Zoomen im Bild), auf irgendeinem Faden.
     var melderSetzen: @Sendable ((@Sendable (KameraAnpassung) -> Void)?) -> Void
+    /// Auftrag KB: Eine Zoom-Geste beginnt; was das Bild jetzt zeigt (nil = keine Kamera).
+    var zoomAnfangen: @MainActor @Sendable () -> Double?
+    /// Zoom auf eine Anzeige: (Anzeige, weich dorthin fahren, Geste vorbei) → die Anzeige in den Grenzen des Geräts.
+    var zoomen: @MainActor @Sendable (Double, Bool, Bool) -> Double
+    /// Bekommt jeden Schritt des Zooms sofort (Geste im Bild, Kapsel, Sprung).
+    var zoomHoererSetzen: @Sendable ((@MainActor @Sendable (Double) -> Void)?) -> Void
 
     static func echt(_ kamera: EchteKamera) -> KameraBedienung {
         KameraBedienung(
             faehigkeiten: { kamera.faehigkeiten },
             anpassung: { kamera.anpassung },
             einstellen: { wunsch, feld in await kamera.einstellen(wunsch, geaendert: feld) },
-            standard: { await kamera.standardEinstellen() },
             festeBildrate: { rate in await kamera.festeBildrateSetzen(rate) },
-            melderSetzen: { melder in kamera.einstellungMelderSetzen(melder) })
+            melderSetzen: { melder in kamera.einstellungMelderSetzen(melder) },
+            zoomAnfangen: { kamera.zoomAnfangen() },
+            zoomen: { anzeige, weich, fertig in kamera.zoomen(auf: anzeige, weich: weich, fertig: fertig) },
+            zoomHoererSetzen: { hoerer in kamera.zoomHoererSetzen(hoerer) })
     }
 
     /// Ohne echte Kamera: rechnet jede Wahl nach der Regel des Kerns aus `faehigkeiten` (Simulator, Katalog).
@@ -37,9 +43,11 @@ struct KameraBedienung: Sendable {
             faehigkeiten: { faehigkeiten },
             anpassung: { stand.jetzt },
             einstellen: { wunsch, feld in stand.einstellen(wunsch, geaendert: feld, laeuft: laeuft()) },
-            standard: { stand.zurueck() },
             festeBildrate: { rate in stand.festeBildrate(rate) },
-            melderSetzen: { melder in stand.melderSetzen(melder) })
+            melderSetzen: { melder in stand.melderSetzen(melder) },
+            zoomAnfangen: { KameraRegel.anzeige(stand.jetzt.einstellung, faehigkeiten) },
+            zoomen: { anzeige, _, fertig in stand.zoomen(anzeige, fertig: fertig) },
+            zoomHoererSetzen: { hoerer in stand.zoomHoererSetzen(hoerer) })
     }
 }
 
@@ -50,6 +58,7 @@ private final class NachgebauteKamera: @unchecked Sendable {
     private var wert: KameraAnpassung
     private var feste: Int?
     private var melder: (@Sendable (KameraAnpassung) -> Void)?
+    private var zoomHoerer: (@MainActor @Sendable (Double) -> Void)?
 
     init(_ faehig: KameraFaehigkeiten, start: KameraEinstellung?) {
         self.faehig = faehig
@@ -63,13 +72,28 @@ private final class NachgebauteKamera: @unchecked Sendable {
     }
 
     func einstellen(_ wunsch: KameraEinstellung, geaendert: KameraFeld?, laeuft: Bool) -> KameraAnpassung {
-        let (alt, fest) = sperre.withLock { (wert.einstellung, feste) }
-        let erlaubt = KameraRegel.zulassen(wunsch, jetzt: alt, aufnahmeLaeuft: laeuft)
-        return setzen(KameraRegel.anpassen(erlaubt, an: faehig, geaendert: geaendert, festeBildrate: laeuft ? nil : fest))
+        let (alt, fest) = sperre.withLock { (wert, feste) }
+        let erlaubt = KameraRegel.zulassen(
+            wunsch, jetzt: alt.einstellung, aufnahmeLaeuft: laeuft, verbund: faehig.geraet(alt)?.istVerbund ?? false)
+        return setzen(KameraRegel.anpassen(erlaubt, an: faehig, geaendert: geaendert, festeBildrate: laeuft ? nil : fest,
+                                           halten: laeuft ? alt.linsenIndex : nil))
     }
 
-    func zurueck() -> KameraAnpassung {
-        setzen(KameraRegel.standard(faehig))
+    func zoomHoererSetzen(_ neu: (@MainActor @Sendable (Double) -> Void)?) {
+        sperre.withLock { zoomHoerer = neu }
+    }
+
+    @MainActor
+    func zoomen(_ anzeige: Double, fertig: Bool) -> Double {
+        let neu = KameraRegel.zoomen(jetzt, auf: anzeige, faehig)
+        let ziel = KameraRegel.anzeige(neu.einstellung, faehig)
+        let hoerer = sperre.withLock {
+            wert = neu
+            return zoomHoerer
+        }
+        hoerer?(ziel)
+        if fertig { _ = setzen(neu) }
+        return ziel
     }
 
     func festeBildrate(_ rate: Int?) -> KameraAnpassung? {

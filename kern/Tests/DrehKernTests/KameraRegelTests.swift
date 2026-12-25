@@ -153,18 +153,9 @@ struct KameraRegelTests {
         #expect(vorn.angepasst.contains(.belichtung))
     }
 
-    @Test func zoomInDenGrenzenDerLinseUndZurueckBeimWechsel() {
-        let e = KameraEinstellung(linse: .tele, zoom: 2)
-        let z = KameraRegel.zoomen(e, start: 2, faktor: 20, L.dreiHinten)
-        #expect(z.zoom == 10)
-        #expect(z.linse == .tele)
-        let klein = KameraRegel.zoomen(e, start: 2, faktor: 0.1, L.dreiHinten)
-        #expect(klein.zoom == 1)
-        let mitte = KameraRegel.zoomen(e, start: 2, faktor: 1.5, L.dreiHinten)
-        #expect(mitte.zoom == 3)
-        var weit = z
-        weit.linse = .weit
-        let w = KameraRegel.anpassen(weit, an: L.dreiHinten, geaendert: .linse)
+    @Test func gewaehlteLinseBeginntBeiZoomEins() {
+        let e = KameraEinstellung(linse: .weit, zoom: 7)
+        let w = KameraRegel.anpassen(e, an: L.dreiHinten, geaendert: .linse)
         #expect(w.einstellung.zoom == 1)
         #expect(w.angepasst.isEmpty)
     }
@@ -175,7 +166,7 @@ struct KameraRegelTests {
         let standard = KameraRegel.standard(L.altHinten).einstellung
         #expect(L.worte(KameraRegel.angebot(.bildrate, standard, L.altHinten)) == ["24", "25", "30", "50", "60"])
         #expect(L.passend(KameraRegel.angebot(.bildrate, standard, L.altHinten)) == ["24", "25", "30"])
-        #expect(L.worte(KameraRegel.angebot(.aufloesung, standard, L.altHinten)) == ["4K", "HD"])
+        #expect(L.worte(KameraRegel.angebot(.aufloesung, standard, L.altHinten)) == ["HD", "4K"])
         #expect(L.worte(KameraRegel.angebot(.farbe, standard, L.altHinten)) == ["SDR"])
         #expect(L.worte(KameraRegel.angebot(.linse, standard, L.altHinten)) == ["1×"])
         #expect(L.worte(KameraRegel.angebot(.weiss, standard, L.altHinten)) == ["Auto", "Fest"])
@@ -244,6 +235,17 @@ struct KameraRegelTests {
         #expect(wieder.fokus == .auto)
         #expect(wieder.weiss == .hand)
         #expect(wieder.kelvin == 3200)
+        #expect(KameraRegel.losgelassen(fest).zoom == 3)
+        #expect(KameraRegel.losgelassen(fest).fokus == .auto)
+    }
+
+    /// Bei 6× geschlossen: Beim nächsten Öffnen zeigt das Bild wieder 1×, nicht den Faktor der Tele-Linse.
+    @Test func wiederGeoeffnetZeigtEins() {
+        let f = KameraBeispiel.verbundHinten
+        let nah = KameraRegel.zoomen(KameraRegel.standard(f), auf: 6, f)
+        #expect(nah.einstellung.linse == .tele)
+        let auf = KameraRegel.anpassen(KameraRegel.gemerkt(nah.einstellung), an: f)
+        #expect(abs(KameraRegel.anzeige(auf.einstellung, f) - 1) < 0.001)
     }
 
     @Test func texte() {

@@ -37,6 +37,9 @@ targets:
       # Test-Video für die Kamera im Simulator (Auftrag VG1)
       - path: ../beispiele/testkamera/testvideo.mp4
         buildPhase: resources
+      # Foto unter den Kamera-Hilfen im Katalog (Auftrag KB, CC0, Quelle in beispiele/katalogbild/QUELLE.md)
+      - path: ../beispiele/katalogbild/schneeflocke.jpg
+        buildPhase: resources
     dependencies:
       - package: DrehKern
     settings:

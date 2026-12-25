@@ -156,20 +156,24 @@ extension AufnahmeZugabe {
     }
 }
 
-/// Die einfachen Bildhilfen im Menü der Kamera („A ▾“). Gewählt sind drei, weil sie beim Drehen allein vor der Kamera die häufigsten
-/// Fragen beantworten: Ist es scharf? Ist es zu hell? Steht das Bild gerade? Alles Weitere (Histogramm, Falschfarben, Waage) wäre
-/// für den Weg „Video anlegen → drehen“ zu viel und bleibt weg.
+/// Die vier Bildhilfen am rechten Rand des Bildes (Auftrag KB, Soll-Bild 1): Wo ist die Mitte? Steht es gerade? Ist es zu hell? Ist es
+/// scharf? Welche an sind, merkt sich die Dreh-Seite.
 public enum AufnahmeBildHilfe: String, Hashable, Sendable, CaseIterable {
     case schaerfe
     case zebra
     case gitter
+    case waage
 
-    /// Das Wort im Menü.
+    /// Von oben nach unten im Bild (die Plätze rechnet die Dreh-Seite in derselben Folge).
+    public static let imBild: [AufnahmeBildHilfe] = [.gitter, .waage, .zebra, .schaerfe]
+
+    /// Der Name, der beim Tippen kurz erscheint.
     public var wort: String {
         switch self {
         case .schaerfe: return "Schärfe"
-        case .zebra: return "Zebra"
+        case .zebra: return "Zu hell"
         case .gitter: return "Gitter"
+        case .waage: return "Wasserwaage"
         }
     }
 
@@ -179,6 +183,7 @@ public enum AufnahmeBildHilfe: String, Hashable, Sendable, CaseIterable {
         case .schaerfe: return "Scharfe Kanten leuchten"
         case .zebra: return "Zu helle Stellen sind gestreift"
         case .gitter: return "Drittel-Linien im Bild"
+        case .waage: return "Zeigt, ob das iPhone gerade steht"
         }
     }
 
@@ -188,6 +193,7 @@ public enum AufnahmeBildHilfe: String, Hashable, Sendable, CaseIterable {
         case .schaerfe: return "scope"
         case .zebra: return "circle.lefthalf.striped.horizontal"
         case .gitter: return "grid"
+        case .waage: return "level"
         }
     }
 

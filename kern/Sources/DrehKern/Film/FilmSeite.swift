@@ -219,11 +219,14 @@ public struct FilmLive: Hashable, Sendable {
     public var satz: Int?
     /// So lange läuft die Aufnahme schon.
     public var gelaufenMs: Int
+    /// Auftrag TL: Zählt mit jedem „Nochmal“ hoch; dann läuft der Zeiger auch im selben Satz wieder von vorn.
+    public var anlauf: Int
 
-    public init(bereichId: Kennung?, satz: Int?, gelaufenMs: Int) {
+    public init(bereichId: Kennung?, satz: Int?, gelaufenMs: Int, anlauf: Int = 0) {
         self.bereichId = bereichId
         self.satz = satz
         self.gelaufenMs = gelaufenMs
+        self.anlauf = anlauf
     }
 }
 
@@ -264,6 +267,8 @@ public struct FilmReiheStueck: Hashable, Sendable {
     public var gedreht: Bool
     /// Es liegt ganz in der Spanne (ohne Plan: es wird angesehen).
     public var gewaehlt: Bool
+    /// Auftrag TL: Es gibt schon einen Take darin, aber es ist noch nicht fertig (oranger Punkt).
+    public var angefangen: Bool = false
 }
 
 /// Die Timeline: von oben Kapitel, Szenen und, wenn es welche gibt, Abschnitte; ohne Plan eine Zeile mit den Stücken.
@@ -273,8 +278,16 @@ public struct FilmReihe: Hashable, Sendable {
     /// Die beiden Striche; nil ohne Plan.
     public var spanneVonMs: Int?
     public var spanneBisMs: Int?
+    /// Auftrag TL: die ganze Spanne mit ihrem Raster: Beim Ziehen eines Strichs rastet die Timeline damit selbst ein und meldet erst das
+    /// Ergebnis; nil ohne Plan.
+    public var spanne: AufnahmeSpanne?
     /// Wo der Zeiger steht (während der Aufnahme folgt er der Stimme).
     public var zeigerMs: Int
+    /// Auftrag TL: Die Kamera nimmt auf: Bis hierher (Ende des Satzes) läuft der Zeiger von selbst weiter, bis die Stimme den nächsten
+    /// Satz meldet; nil = er steht.
+    public var laeuftBisMs: Int?
+    /// Der wievielte Anlauf das ist (`FilmLive.anlauf`).
+    public var anlauf: Int = 0
     /// Auftrag SL: Ohne Plan steht „Neu“ am Ende der Reihe wie ein leeres Stück (ab `gesamtMs`); nicht während der Aufnahme.
     public var neu: Bool = false
     /// „Neu“ ist gewählt: Die nächste Aufnahme kommt ans Ende (Live-Bild, kein Stück gewählt; der Zeiger steht dann bei `gesamtMs`).
@@ -473,8 +486,10 @@ public enum FilmSeite {
         let raster = s.spanne?.raster
         // Der Zeiger: während der Aufnahme an der Stelle der Stimme, sonst wo die Sitzung ihn hat.
         var zeiger = s.zeigerMs
+        var laeuftBis: Int?
         if laeuft, let live = e.live, let bereich = live.bereichId, let einheit = raster?.einheit(bereich: bereich, satz: live.satz) {
             zeiger = einheit.vonMs
+            if e.phase == .aufnahme { laeuftBis = einheit.bisMs }
         }
         let zeigerBereich = raster?.einheit(beiMs: zeiger)?.bereichId
         let takeAmZeiger: Bool
@@ -519,7 +534,7 @@ public enum FilmSeite {
         return FilmSeitenStand(
             modus: s.modus, info: info, bild: bild, titelkarte: titelkarte,
             text: s.modus == .dreh ? text(e, folgt: folgt, laeuft: laeuft) : nil,
-            reihe: reihe(e, zeiger: zeiger),
+            reihe: reihe(e, zeiger: zeiger, laeuftBis: laeuftBis),
             leiste: FilmLeiste.fuer(modus: s.modus, phase: e.phase, filmAmZeiger: gedrehtes || (siehtFilm && takeAmZeiger), spielt: e.spielt),
             mitte: mitte(phase: e.phase, kamera: e.kamera, vorgemerkt: s.vorgemerkt),
             kameraWahl: kameraWahl(e.geraete, bild: bildKamera),
@@ -617,7 +632,7 @@ public enum FilmSeite {
 
     /// Die Timeline. Mit Plan: Kapitel, Szenen, Abschnitte mit den Zeiten des Rasters (nur, was man drehen kann; Abschnitte bei
     /// jeder Szene, die mehrere hat: Auftrag DR, `soll_1`). Ohne Plan: die Stücke.
-    static func reihe(_ e: FilmSeitenEingabe, zeiger: Int) -> FilmReihe {
+    static func reihe(_ e: FilmSeitenEingabe, zeiger: Int, laeuftBis: Int? = nil) -> FilmReihe {
         guard let plan = e.plan, let spanne = e.sitzung.spanne else {
             let lage = FilmLosReihe(e.freiStuecke)
             var zeile: [FilmReiheStueck] = []
@@ -646,7 +661,8 @@ public enum FilmSeite {
             return FilmReiheStueck(
                 id: id, ebene: ebene, name: InfoZone.eineZeile(name), kurz: kurz, vonMs: raster.einheiten[stellen.lowerBound].vonMs,
                 bisMs: raster.einheiten[stellen.upperBound].bisMs, farbe: farbe,
-                gedreht: bereiche.allSatisfy { e.stand.istGedreht($0) }, gewaehlt: spanne.enthaelt(id))
+                gedreht: bereiche.allSatisfy { e.stand.istGedreht($0) }, gewaehlt: spanne.enthaelt(id),
+                angefangen: bereiche.contains { e.stand.hatTake($0) } && !bereiche.allSatisfy { e.stand.istGedreht($0) })
         }
         var szenenNummer = 0
         for (kapStelle, kapitel) in plan.abschnitte.enumerated() {
@@ -673,7 +689,8 @@ public enum FilmSeite {
         }
         let zeilen = [kapitelZeile, szenenZeile, abschnittZeile].filter { !$0.isEmpty }
         return FilmReihe(zeilen: zeilen, gesamtMs: raster.einheiten.last?.bisMs ?? 0, spanneVonMs: spanne.vonMs,
-                         spanneBisMs: spanne.bisMs, zeigerMs: zeiger)
+                         spanneBisMs: spanne.bisMs, spanne: spanne, zeigerMs: zeiger, laeuftBisMs: laeuftBis,
+                         anlauf: e.live?.anlauf ?? 0)
     }
 }
 

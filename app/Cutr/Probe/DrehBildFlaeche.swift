@@ -155,7 +155,7 @@ struct DrehBildFlaeche: View, Equatable {
                     plaetze: daten.plaetze)
                     .transition(.opacity)
             }
-            if daten.problem == nil, !daten.kameraWahl.isEmpty, let platz = daten.plaetze.kameras {
+            if daten.problem == nil, !daten.blattOffen, !daten.kameraWahl.isEmpty, let platz = daten.plaetze.kameras {
                 buchstaben.platz(platz)
             }
             if daten.mitte == .kameraStartet || daten.mitte == .vorgemerkt {

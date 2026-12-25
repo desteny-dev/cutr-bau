@@ -83,7 +83,8 @@ struct FilmSeitenAnsicht: View {
     var aktionen = FilmSeitenAktionen()
     // Nur für die Bilder im Katalog:
     var takesOffenVorgabe = false
-    var kameraBlattVorgabe: KameraGruppe? = nil
+    /// Das Kamera-Blatt ist offen, mit dieser Zeile.
+    var kameraBlattVorgabe: KameraFeld? = nil
     var schliessenFrageVorgabe = false
     var zugVorgabe: StueckZug? = nil
     var bildschirmVorgabe: DrehBildschirm? = nil
@@ -91,7 +92,6 @@ struct FilmSeitenAnsicht: View {
     @Environment(\.dynamicTypeSize) private var schriftStufe
     @State private var takesSichtbar = false
     @State private var kameraBlattOffen = false
-    @State private var kameraGruppe: KameraGruppe = .bild
     @State private var schliessenFrage = false
     @State private var tastatur = 0.0
     @State private var uebergaenge = 0
@@ -119,7 +119,9 @@ struct FilmSeitenAnsicht: View {
 
     private var laeuft: Bool { stand.aufnahmeLaeuft }
     private var takesOffen: Bool { (takesOffenVorgabe || takesSichtbar) && !laeuft && stand.modus == .dreh }
-    private var blattOffen: Bool { kameraBlatt != nil && (kameraBlattVorgabe != nil || kameraBlattOffen) }
+    private var blattOffen: Bool {
+        kameraBlatt != nil && stand.modus == .dreh && (kameraBlattVorgabe != nil || kameraBlattOffen)
+    }
     private var frageSichtbar: Bool { schliessenFrageVorgabe || (schliessenFrage && laeuft) }
 
     var body: some View {
@@ -197,25 +199,37 @@ struct FilmSeitenAnsicht: View {
     @ViewBuilder
     private func drehFlaeche(_ a: DrehAufteilung) -> some View {
         bildFlaeche(a)
-        karteGrund(a)
-        timelineFeld(a)
-        infoKarte(a)
-        Farbe.kartenKante.wert
-            .frame(height: 1)
-            .platz(a.trennung)
-        textFeld(a)
-            .platz(a.text, ausrichtung: .topLeading)
-        griff(.bild, strich: a.griffBild, tipp: a.griffBildTipp, a)
-        if let strich = a.griffTimeline, let tipp = a.griffTimelineTipp {
-            griff(.timeline, strich: strich, tipp: tipp, a)
-        }
-        leiste(a)
+        // Unter dem Kamera-Blatt liest VoiceOver nichts vor (es liegt ganz darüber).
+        unterDemBild(a)
+            .accessibilityHidden(blattOffen)
     }
 
-    /// Zurück und Dreh | Schnitt stehen im Dreh und im Schnitt an derselben Stelle; während der Aufnahme sind sie weg.
+    private func unterDemBild(_ a: DrehAufteilung) -> some View {
+        ZStack(alignment: .topLeading) {
+            karteGrund(a)
+            timelineFeld(a)
+            infoKarte(a)
+            Farbe.kartenKante.wert
+                .frame(height: 1)
+                .platz(a.trennung)
+            textFeld(a)
+                .platz(a.text, ausrichtung: .topLeading)
+            // Der Strich unter dem Bild stünde sonst im Rand über dem Blatt und ließe sich noch greifen.
+            if !blattOffen {
+                griff(.bild, strich: a.griffBild, tipp: a.griffBildTipp, a)
+                if let strich = a.griffTimeline, let tipp = a.griffTimelineTipp {
+                    griff(.timeline, strich: strich, tipp: tipp, a)
+                }
+            }
+            leiste(a)
+        }
+    }
+
+    /// Zurück und Dreh | Schnitt stehen im Dreh und im Schnitt an derselben Stelle; während der Aufnahme und mit offenem
+    /// Kamera-Blatt (Soll-Bild 4) sind sie weg.
     @ViewBuilder
     private func kopf(_ a: DrehAufteilung) -> some View {
-        if !laeuft {
+        if !laeuft, !blattOffen {
             DrehKopf(modus: stand.modus, schalterFrei: stand.schalterFrei, plaetze: a.imBild, schliessen: schliessenTippen,
                      aktionen: aktionen)
                 .transition(.opacity)
@@ -234,7 +248,8 @@ struct FilmSeitenAnsicht: View {
                 laeuft: laeuft, problem: stand.problem, warnungen: stand.warnungen, kameraWahl: stand.kameraWahl, hilfen: bildHilfen,
                 platz: a.bild, buehne: a.buehne, plaetze: a.imBild, blattOffen: blattOffen, hatFilm: film != nil,
                 hatWerte: kameraBlatt != nil, seite: kameraBlatt?.seite, kannWenden: aktionen.wenden != nil),
-            kamera: kamera, film: film, hilfenQuelle: bildHilfenQuelle, kameraBlatt: kameraBlatt, blattOffen: $kameraBlattOffen,
+            kamera: kamera, film: film, hilfenQuelle: bildHilfenQuelle, kameraBlatt: kameraBlatt,
+            blattOffen: Binding(get: { blattOffen }, set: { kameraBlattOffen = $0 }),
             laufMs: laufMs, schliessen: schliessenTippen, aktionen: aktionen)
             .equatable()
             .accessibilityHidden(tastatur > 0)
@@ -373,7 +388,7 @@ struct FilmSeitenAnsicht: View {
 
     // MARK: Darüber
 
-    /// Das Kamera-Blatt (unten, die Kamera bleibt sichtbar), die Karte von „Film sichern“ und die Frage vor dem Schließen.
+    /// Das Kamera-Blatt (unter dem Bild, das Bild bleibt frei und scharf), die Karte von „Film sichern“ und die Frage vor dem Schließen.
     @ViewBuilder
     private func ueberlagerung(_ a: DrehAufteilung, schirm: DrehBildschirm) -> some View {
         let oben = a.imBild.zurueck.unten + Double(Abstand.klein)
@@ -381,14 +396,12 @@ struct FilmSeitenAnsicht: View {
         let frei = BildRechteck(x: Double(Abstand.rand), y: oben, breite: max(0, schirm.breite - 2 * Double(Abstand.rand)),
                                 hoehe: max(0, unten - oben))
         if blattOffen, let daten = kameraBlatt {
-            // Auftrag KE: Das Blatt liegt unten über Timeline und Text, ohne die Seite abzudunkeln (Ausnahme von Regel 8), weil jede
+            // Auftrag KE, KB: Das Blatt liegt über Timeline und Text, ohne die Seite abzudunkeln (Ausnahme von Regel 8), weil jede
             // Änderung sofort im Bild zu sehen sein soll.
             KameraBlatt(
-                daten: daten,
-                gruppe: Binding(get: { kameraBlattVorgabe ?? kameraGruppe }, set: { kameraGruppe = $0 }),
-                bildHilfen: Binding(get: { bildHilfen }, set: { aktionen.bildHilfen($0) }),
+                daten: daten, untenFrei: schirm.untenFrei, offen: kameraBlattVorgabe ?? .belichtung,
                 schliessen: { Bewegung.mit(.ueberlagerung) { kameraBlattOffen = false } })
-                .platz(frei, ausrichtung: .bottom)
+                .platz(a.kameraBlatt(schirmHoehe: schirm.hoehe), ausrichtung: .top)
                 .transition(Bewegung.vonUnten)
         }
         if stand.modus == .schnitt, let sicherer, sicherer.stand != .bereit, !frageSichtbar {
@@ -526,24 +539,6 @@ struct DrehTimelineFeld: View, Equatable {
 // MARK: - Maße der Dreh-Timeline
 
 extension Mass {
-    static let filmZeileMin: CGFloat = 28
     /// Während der Aufnahme: die Auswahl ruhig zurückgenommen.
     static let filmZurueck: Double = 0.3
-    /// Nachtrag FP2, ruhige Timeline: das Kapitel als schmale Zeile, die Abschnitte etwas kleiner als die Szenen.
-    static let filmKapitelZeile: CGFloat = 18
-    static let filmAbschnittAnteil: CGFloat = 0.6
-    /// Offenes zart, Gedrehtes in Farbe (über dem Bild durchscheinend).
-    static let filmOffenZart: Double = 0.18
-    /// Auftrag SL: der gestrichelte Rand offener Stücke (Deckkraft auf `nebentext`), damit sie neben gedrehten klar zu sehen sind.
-    static let filmOffenRand: Double = 0.8
-    static let filmFarbeUeberBild: Double = 0.35
-    /// Darunter steht im Stück nichts (nicht einmal die Nummer).
-    static let filmNummerAb: CGFloat = 18
-    /// Der Grund unter einer Beschriftung, damit Zeiger und Bild sie nie durchstreichen.
-    static let filmSchildGrund: Double = 0.6
-    static let filmGriffBreite: CGFloat = 6
-    /// Ab dieser Breite steht im Stück der Name, sonst das Kürzel.
-    static let filmNameAb: CGFloat = 72
-    /// Auftrag SL: „Neu“ am Ende der Reihe (so breit wie ein Stück, dessen Name gerade Platz hat).
-    static let filmNeuBreite: CGFloat = 72
 }

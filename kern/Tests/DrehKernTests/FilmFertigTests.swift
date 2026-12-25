@@ -232,7 +232,7 @@ struct FilmFertigTests {
 
     @Test("Maßstab im Merker: in den Grenzen, alte Daten ohne Maßstab nehmen den Anfang")
     func massstabImMerker() throws {
-        #expect(FilmMerker(punkteJeSekunde: 1).punkteJeSekunde == SchnittMassstab.kleinst)
+        #expect(FilmMerker(punkteJeSekunde: 0.01).punkteJeSekunde == SchnittMassstab.kleinst)
         #expect(FilmMerker(punkteJeSekunde: 1e9).punkteJeSekunde == SchnittMassstab.groesst)
         let alt = try #require(#"{"schriftStufe":2,"kameraSeite":"hinten","bildHilfen":[]}"#.data(using: .utf8))
         let gelesen = FilmMerker.lesen(alt)

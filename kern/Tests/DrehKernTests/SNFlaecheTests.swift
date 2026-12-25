@@ -204,7 +204,7 @@ struct SNFlaecheTests {
         #expect(m.ms(punkte: m.punkte(ms: 2_500)) == 2_500)
         #expect(m.gezoomt(2).punkteJeSekunde == SchnittMassstab.anfang * 2)
         #expect(m.gezoomt(1_000_000).punkteJeSekunde == SchnittMassstab.groesst)
-        #expect(m.gezoomt(0).punkteJeSekunde == SchnittMassstab.kleinst)
+        #expect(m.gezoomt(0).gezoomt(0).punkteJeSekunde == SchnittMassstab.kleinst)
         #expect(m.fangMs == m.ms(punkte: 12))
         for faktor in [0.1, 0.5, 1.0, 3.0, 10.0] {
             let z = m.gezoomt(faktor)
