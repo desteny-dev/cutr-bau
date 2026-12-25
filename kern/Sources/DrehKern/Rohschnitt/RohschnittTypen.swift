@@ -231,14 +231,18 @@ public struct RohschnittStueck: Codable, Hashable, Sendable {
     /// Kamera-Wechsel im Stück (SC1, Konzept DA 2.9): lückenlos über `drehVonMs`…`drehBisMs`, geordnet. Leer = das ganze Stück
     /// auf `kamera` (fehlt dann im JSON). Immer vollständig: `kameraStrecken`.
     public var kameraSpur: [RohschnittKameraStrecke] = []
+    /// Auftrag SN: getrennt, Lautstärke, Übergang. Alles auf Vorgabe fehlt im JSON.
+    public var eigenes: StueckEigenes = .vorgabe
 
+    /// Das Stück: ungetrennt und vorn die Kennung des Teils, sonst die der Trennung, mit der es beginnt.
+    public var id: Kennung { eigenes.stueckId ?? teilId }
     public var dauerMs: Int { filmBisMs - filmVonMs }
 
     public init(teilId: Kennung, abschnittId: Kennung, take: RohschnittTake,
                 filmVonMs: Int, filmBisMs: Int, drehVonMs: Int, drehBisMs: Int,
                 kamera: RohschnittKamera, zoomPromille: Int, bild: [StelleImClip], ton: StelleImClip?, dazu: [Dazu],
                 zusatz: [RohschnittZusatz] = [], auslassungen: [RohschnittAuslassung] = [],
-                kameraSpur: [RohschnittKameraStrecke] = []) {
+                kameraSpur: [RohschnittKameraStrecke] = [], eigenes: StueckEigenes = .vorgabe) {
         self.teilId = teilId
         self.abschnittId = abschnittId
         self.take = take
@@ -254,6 +258,7 @@ public struct RohschnittStueck: Codable, Hashable, Sendable {
         self.zusatz = zusatz
         self.auslassungen = auslassungen
         self.kameraSpur = kameraSpur
+        self.eigenes = eigenes
     }
 
     public init(from decoder: Decoder) throws {
@@ -273,6 +278,7 @@ public struct RohschnittStueck: Codable, Hashable, Sendable {
         zusatz = try c.decode([RohschnittZusatz].self, forKey: .zusatz)
         auslassungen = try c.decodeIfPresent([RohschnittAuslassung].self, forKey: .auslassungen) ?? []
         kameraSpur = try c.decodeIfPresent([RohschnittKameraStrecke].self, forKey: .kameraSpur) ?? []
+        eigenes = try c.decodeIfPresent(StueckEigenes.self, forKey: .eigenes) ?? .vorgabe
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -292,6 +298,7 @@ public struct RohschnittStueck: Codable, Hashable, Sendable {
         try c.encode(zusatz, forKey: .zusatz)
         if !auslassungen.isEmpty { try c.encode(auslassungen, forKey: .auslassungen) }
         if !kameraSpur.isEmpty { try c.encode(kameraSpur, forKey: .kameraSpur) }
+        if eigenes != .vorgabe { try c.encode(eigenes, forKey: .eigenes) }
     }
 
     enum CodingKeys: String, CodingKey {
@@ -310,6 +317,7 @@ public struct RohschnittStueck: Codable, Hashable, Sendable {
         case zusatz
         case auslassungen
         case kameraSpur = "kamera_spur"
+        case eigenes
     }
 }
 

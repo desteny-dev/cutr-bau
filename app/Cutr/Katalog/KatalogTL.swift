@@ -3,10 +3,9 @@ import DrehKern
 
 /// Auftrag TL: die Timeline allein, in jedem Zustand. Der Name sagt, zu welchem Soll-Bild ein Eintrag gehört (`tl_soll_1_…` neben
 /// `soll_1`). Die Reihen sind erfunden (Kern `TimelineBeispiel`); der App-Test misst mit denselben. Auf ganzen Seiten steht sie in
-/// den Einträgen `film_…` und `schnitt…`.
+/// den Einträgen `film_…` und `soll_…`; der Streifen im Schnitt steht in `schnitt_soll_…`.
 enum KatalogTL {
     private static let dreh = "Timeline im Dreh"
-    private static let schnitt = "Timeline im Schnitt"
 
     /// Die Höhen der Soll-Bilder.
     private static let hoeheBereit: CGFloat = 146
@@ -14,7 +13,7 @@ enum KatalogTL {
     private static let hoeheOhnePlan: CGFloat = 116
 
     @MainActor
-    static var eintraege: [KatalogEintrag] { mitPlan + ohnePlan + imSchnitt }
+    static var eintraege: [KatalogEintrag] { mitPlan + ohnePlan }
 
     @MainActor
     private static var mitPlan: [KatalogEintrag] {
@@ -65,18 +64,6 @@ enum KatalogTL {
         ]
     }
 
-    @MainActor
-    private static var imSchnitt: [KatalogEintrag] {
-        [
-            eintrag("tl_schnitt_ruhig", seite: schnitt, zustand: "dasselbe Lineal, derselbe Zeiger (fest in der Mitte), dieselben weichen Ränder") {
-                schnittTimeline(gewaehlt: false)
-            },
-            eintrag("tl_schnitt_stueck_gewaehlt", seite: schnitt, zustand: "Stück 2 gewählt: Rahmen mit zwei Griffen") {
-                schnittTimeline(gewaehlt: true)
-            },
-        ]
-    }
-
     // MARK: Zustände
 
     /// Wie nach einem Tipp auf Szene 2.1 und einem auf 2.2.
@@ -92,24 +79,6 @@ enum KatalogTL {
         let reihe = TimelineBeispiel.ohnePlan()
         return DrehTimeline(reihe: reihe, massstab: SchnittMassstab(), ziehbar: true, aktionen: FilmSeitenAktionen(),
                             zugVorgabe: StueckZug(id: reihe.zeilen[0][1].id, um: 60))
-    }
-
-    @MainActor
-    @ViewBuilder
-    private static func schnittTimeline(gewaehlt: Bool) -> some View {
-        let b = SchnittBeispiel.bauen()
-        let arbeit = schnittArbeit(b, gewaehlt: gewaehlt)
-        if let ansicht = arbeit.ansicht { SchnittTimeline(arbeit: arbeit, ansicht: ansicht) }
-    }
-
-    @MainActor
-    private static func schnittArbeit(_ b: SchnittBeispiel, gewaehlt: Bool) -> SchnittArbeit {
-        let bearbeitung = SchnittBearbeitung(b.stand)
-        let arbeit = SchnittArbeit(
-            bearbeitung: bearbeitung, spieler: FilmSpieler(still: bearbeitung.ansicht.film, positionMs: 0), filmOrdner: nil,
-            speichern: { _, _ in }, uhr: { SchnittBeispiel.jetzt(0) }, sicherer: nil)
-        if gewaehlt { arbeit.auswahl = .stueck(b.teile[1]) }
-        return arbeit
     }
 
     /// Die Timeline läuft über die ganze Breite, sonst ist die Seite leer.

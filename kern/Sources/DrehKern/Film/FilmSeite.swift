@@ -820,18 +820,25 @@ public struct FilmProblem: Hashable, Sendable {
 /// innerhalb der Szene wird gleichmäßig umgerechnet.
 public enum FilmBruecke {
     /// Die Szene an einer Stelle des Plans mit ihrer Zeit im Plan.
-    static func szene(planMs: Int, plan: Plan, tempo: Int?) -> (id: Kennung, vonMs: Int, bisMs: Int)? {
-        let szenen = szenenZeiten(plan: plan, tempo: tempo)
+    static func szene(planMs: Int, plan: Plan, tempo: Int?, film: Film? = nil) -> (id: Kennung, vonMs: Int, bisMs: Int)? {
+        let szenen = szenenZeiten(plan: plan, tempo: tempo, film: film)
         return szenen.first { planMs < $0.bisMs } ?? szenen.last
     }
 
-    static func szenenZeiten(plan: Plan, tempo: Int?) -> [(id: Kennung, vonMs: Int, bisMs: Int)] {
+    /// Je Szene ihre Zeit im Plan. Liegt eine Szene im Film Abschnitt für Abschnitt (Auftrag SN, `Plan.fuerFilm`), dann je Abschnitt.
+    static func szenenZeiten(plan: Plan, tempo: Int?, film: Film? = nil) -> [(id: Kennung, vonMs: Int, bisMs: Int)] {
+        let imFilm = Set((film?.stuecke ?? []).map { $0.teilId })
         let gliederung = PlanGliederung.bauen(plan: plan, tempo: tempo)
         var liste: [(id: Kennung, vonMs: Int, bisMs: Int)] = []
         for (kapStelle, kapitel) in plan.abschnitte.enumerated() where kapStelle < gliederung.kapitel.count {
             let knoten = gliederung.kapitel[kapStelle].szenen
             for (szStelle, szene) in kapitel.teile.enumerated() where szStelle < knoten.count {
-                liste.append((szene.id, knoten[szStelle].szene.vonMs, knoten[szStelle].szene.bisMs))
+                let abschnitte = PlanGliederung.gueltigeAbschnitte(von: szene)
+                if abschnitte.contains(where: { imFilm.contains($0.id) }), abschnitte.count == knoten[szStelle].abschnitte.count {
+                    for (a, lage) in zip(abschnitte, knoten[szStelle].abschnitte) { liste.append((a.id, lage.vonMs, lage.bisMs)) }
+                } else {
+                    liste.append((szene.id, knoten[szStelle].szene.vonMs, knoten[szStelle].szene.bisMs))
+                }
             }
         }
         return liste
@@ -853,7 +860,7 @@ public enum FilmBruecke {
 
     /// Die Stelle im Film zu einer Stelle im Plan; nil, wenn die Szene dort (noch) nicht im Film ist.
     public static func filmMs(planMs: Int, plan: Plan, tempo: Int?, film: Film) -> Int? {
-        guard let szene = szene(planMs: planMs, plan: plan, tempo: tempo), let film = imFilm(szene.id, film: film) else { return nil }
+        guard let szene = szene(planMs: planMs, plan: plan, tempo: tempo, film: film), let film = imFilm(szene.id, film: film) else { return nil }
         return umrechnen(planMs, von: (szene.vonMs, szene.bisMs), nach: (film.vonMs, film.bisMs))
     }
 
@@ -861,7 +868,7 @@ public enum FilmBruecke {
     public static func planMs(filmMs: Int, plan: Plan, tempo: Int?, film: Film) -> Int? {
         guard let position = film.position(beiMs: filmMs) else { return nil }
         let szeneId = film.stuecke[position.stueck].teilId
-        guard let szene = szenenZeiten(plan: plan, tempo: tempo).first(where: { $0.id == szeneId }),
+        guard let szene = szenenZeiten(plan: plan, tempo: tempo, film: film).first(where: { $0.id == szeneId }),
               let imFilm = imFilm(szeneId, film: film) else { return nil }
         return umrechnen(film.geklemmt(filmMs), von: (imFilm.vonMs, imFilm.bisMs), nach: (szene.vonMs, szene.bisMs))
     }

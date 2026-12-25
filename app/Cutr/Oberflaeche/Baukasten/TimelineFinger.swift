@@ -33,10 +33,6 @@ final class TimelineLauf {
 
     /// Wie die Timeline im Protokoll heißt.
     @ObservationIgnored var name = "Timeline"
-    /// Schnitt: Der Zeiger steht fest in der Mitte, der Film läuft unter ihm.
-    @ObservationIgnored var mittig = false {
-        didSet { if mittig != oldValue { gleiten = ZeigerGleiten(ms: Int(zeigerMs.rounded()), dauer: mittig ? 60 : ZeigerGleiten.dauerMs) } }
-    }
     /// Ein Finger hat den Ausschnitt bewegt, auch am Bildschirmrand.
     @ObservationIgnored var beiBewegung: ((TimelineAusschnitt) -> Void)?
     /// Der Finger ist fertig, oder er hat ein weiches Nachrücken angehalten: Hier steht die Ansicht jetzt.
@@ -74,7 +70,6 @@ final class TimelineLauf {
         fahrt = nil
         bereit = true
         uebernimm(neu)
-        mitteGilt()
         stand = neu
     }
 
@@ -95,10 +90,6 @@ final class TimelineLauf {
         laeuftMit = folgt
         gleiten.zu(ms, uhr: Self.uhr, gleitet: gleitet, laeuftBis: laeuftBis, anlauf: anlauf, stufig: Bewegung.reduziert)
         zeigerMs = gleiten.stelle(uhr: Self.uhr)
-        if mittig {
-            fahrt = nil
-            unterDenZeiger()
-        }
         if !gleiten.fertig(uhr: Self.uhr) || folgt { starte() }
     }
 
@@ -115,7 +106,6 @@ final class TimelineLauf {
         var neu = ausschnitt
         neu.versatzPt = versatz
         ausschnitt = neu
-        mitteGilt()
         beiBewegung?(neu)
     }
 
@@ -145,7 +135,6 @@ final class TimelineLauf {
     func vergroessert(um faktor: Double, mitteX x: Double) {
         guard geste == .vergroessert, faktor > 0, faktor.isFinite else { return }
         uebernimm(ausschnitt.haltend(ms: ankerMs, beiX: x, punkte: ausschnitt.punkteJeSekunde * faktor))
-        mitteGilt()
         beiBewegung?(ausschnitt)
     }
 
@@ -165,14 +154,31 @@ final class TimelineLauf {
     /// sagt, ob es weitergeht (false = der Griff steht an seiner Grenze, die Timeline bleibt stehen).
     func amRand(fingerX x: Double, folge: @escaping () -> Bool) {
         guard geste == .zieht else { return }
-        let schub = SchnittAusschnitt.randSchub(fingerX: x, startX: fingerStart, breite: ausschnitt.breitePt,
-                                                rand: TimelineLage.tippBreite)
+        let schub = TimelineAusschnitt.randSchub(fingerX: x, startX: fingerStart, breite: ausschnitt.breitePt,
+                                                 rand: TimelineLage.tippBreite)
         if schub == 0 {
             rand = nil
         } else {
             rand = (schub, folge)
             starte()
         }
+    }
+
+    /// Auftrag SN: Eine Kante ist angefasst: Die Ansicht geht nah heran, während der Finger schon zieht.
+    func heran(zu neu: TimelineAusschnitt, sofort: Bool = false) {
+        guard geste == .zieht, neu != ausschnitt else { return }
+        if sofort {
+            uebernimm(neu)
+        } else {
+            fahrt = (ausschnitt, neu, Self.uhr)
+            starte()
+        }
+    }
+
+    /// Auftrag SN: Vorn im Film ist etwas dazugekommen oder weggefallen: Der Ausschnitt rückt mit, das Bild steht still.
+    func rueckt(zu neu: TimelineAusschnitt) {
+        guard geste == .keine else { return }
+        setze(neu)
     }
 
     func ziehenEndet() {
@@ -222,20 +228,6 @@ final class TimelineLauf {
         flaeche?.uebernimm()
     }
 
-    /// Der Zeiger steht dort, wo gerade die Mitte ist.
-    private func mitteGilt() {
-        guard mittig else { return }
-        let ms = ausschnitt.mitteMs
-        gleiten = ZeigerGleiten(ms: Int(ms.rounded()), dauer: gleiten.dauer)
-        if zeigerMs != ms { zeigerMs = ms }
-    }
-
-    /// Der Film rückt so, dass der Zeiger in der Mitte steht.
-    private func unterDenZeiger() {
-        uebernimm(ausschnitt.haltend(ms: zeigerMs, beiX: ausschnitt.breitePt / 2, punkte: ausschnitt.punkteJeSekunde))
-        if gleiten.fertig(uhr: Self.uhr) { stand = ausschnitt }
-    }
-
     private func starte() {
         guard !takt.laeuft else { return }
         letzterTakt = Self.uhr
@@ -252,7 +244,6 @@ final class TimelineLauf {
             // Schnell los, sanft an.
             let weich = 1 - (1 - anteil) * (1 - anteil) * (1 - anteil)
             uebernimm(f.von.unterwegs(zu: f.ziel, anteil: weich))
-            mitteGilt()
             if anteil < 1 {
                 weiter = true
             } else {
@@ -262,13 +253,9 @@ final class TimelineLauf {
         }
         let gleitet = !gleiten.fertig(uhr: uhr)
         let stelle = gleiten.stelle(uhr: uhr)
-        // Im Schnitt führt beim Schieben und Nachrücken die Mitte den Zeiger, beim Abspielen der Zeiger die Mitte.
-        if !mittig || (geste == .keine && fahrt == nil) {
-            // Weniger als ein Drittel Punkt sieht niemand: Dafür zeichnet sich bei einer langen Aufnahme nichts neu.
-            let weg = abs(stelle - zeigerMs) * ausschnitt.punkteJeSekunde / 1000
-            if stelle != zeigerMs, mittig || !gleitet || weg >= 1.0 / 3 { zeigerMs = stelle }
-            if mittig { unterDenZeiger() }
-        }
+        // Weniger als ein Drittel Punkt sieht niemand: Dafür zeichnet sich bei einer langen Aufnahme nichts neu.
+        let weg = abs(stelle - zeigerMs) * ausschnitt.punkteJeSekunde / 1000
+        if stelle != zeigerMs, !gleitet || weg >= 1.0 / 3 { zeigerMs = stelle }
         weiter = weiter || gleitet
         if laeuftMit, geste == .keine, fahrt == nil {
             let ziel = ausschnitt.mitlaufend(zeigerMs: zeigerMs)
@@ -286,7 +273,6 @@ final class TimelineLauf {
             let vorher = ausschnitt
             uebernimm(vorher.gescrollt(um: r.schub * seit / 1000))
             if r.folge() {
-                mitteGilt()
                 beiBewegung?(ausschnitt)
             } else {
                 uebernimm(vorher)

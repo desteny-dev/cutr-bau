@@ -86,7 +86,7 @@ public struct SchnittStand: Hashable, Sendable {
 }
 
 /// Der Übergang am Anfang eines Stücks.
-public enum UebergangArt: String, Hashable, Sendable, CaseIterable {
+public enum UebergangArt: String, Codable, Hashable, Sendable, CaseIterable {
     case schnitt
     case blende
     /// Auftrag SN: kurz nach Schwarz und wieder auf (Bild und Ton); Spieler und „Film sichern“ zeigen ihn gleich.
@@ -101,9 +101,17 @@ public enum UebergangArt: String, Hashable, Sendable, CaseIterable {
         }
     }
 
-    /// Die Übergänge, die die Schnitt-Seite anbietet: nur die, die Spieler und „Film sichern“ wirklich zeigen. Die Blende
-    /// (zwei Bilder übereinander) zeigen sie noch nicht; eine schon gewählte Blende bleibt im Dokument stehen.
-    public static let angeboten: [UebergangArt] = [.schnitt, .schwarz]
+    /// So lange dauert er, wenn keine Dauer gewählt ist (beide Seiten zusammen).
+    public var vorgabeMs: Int {
+        switch self {
+        case .schnitt: return 0
+        case .blende: return 500
+        case .schwarz: return 2 * Film.blendeMs
+        }
+    }
+
+    /// Die Übergänge, die die Schnitt-Seite anbietet.
+    public static let angeboten: [UebergangArt] = [.schnitt, .blende, .schwarz]
 
     /// Das Symbol (SF Symbols) für die Wahl.
     public var symbol: String {
@@ -137,7 +145,9 @@ public struct SchnittKameraStrecke: Hashable, Sendable {
 
 /// Ein Stück in der Reihe: ein Teil mit seinem Take an seiner Stelle im Film.
 public struct SchnittAnsichtStueck: Hashable, Sendable, Identifiable {
-    public var id: Kennung { teilId }
+    /// Auftrag SN: die Kennung des Stücks (`RohschnittStueck.id`): ohne Trennung die des Teils. Damit fragt die Seite
+    /// (`stueck(teil:)` und alles andere mit `teil:`); `teilId` ist der Teil im Plan.
+    public var id: Kennung { roh.id }
     public var teilId: Kennung
     public var abschnittId: Kennung
     /// Der Name des Teils aus dem Plan.
@@ -155,6 +165,10 @@ public struct SchnittAnsichtStueck: Hashable, Sendable, Identifiable {
     public var uebergang: UebergangArt
     /// Das Wort zum Übergang: `uebergang.wort`, bei einem fremden Namen dieser Name.
     public var uebergangText: String
+    /// Die Dauer des Übergangs (nil = keine gewählt, dann `uebergang.vorgabeMs`).
+    public var uebergangMs: Int? { roh.eigenes.uebergangMs }
+    public var lautstaerke: Int { roh.eigenes.lautstaerke }
+    public var stumm: Bool { roh.eigenes.stumm }
     /// Hat ein „?“ (unsichere Stelle).
     public var unsicher: Bool
     /// Das Stück, wie der Rohschnitt es rechnet.
@@ -166,6 +180,7 @@ public struct SchnittAnsichtStueck: Hashable, Sendable, Identifiable {
 /// Eine Stelle, die aus dem Film fällt (zusammengelegt, wie der Rohschnitt sie rechnet).
 public struct SchnittStelle: Hashable, Sendable, Identifiable {
     public var id: String { teilId.text + "@" + String(drehVonMs) }
+    /// Die Kennung des Stücks (`SchnittAnsichtStueck.id`).
     public var teilId: Kennung
     public var drehId: Kennung
     /// Wo der Film nach der Stelle weitergeht.
@@ -185,6 +200,7 @@ public struct SchnittPause: Hashable, Sendable, Identifiable {
     public var id: String { teilId.text + "@" + String(drehVonMs) + (raus ? "r" : "b") }
     /// true = fällt heraus; false = bleibt im Film.
     public var raus: Bool
+    /// Die Kennung des Stücks (`SchnittAnsichtStueck.id`).
     public var teilId: Kennung
     public var drehId: Kennung
     public var filmMs: Int
@@ -225,12 +241,8 @@ public struct SchnittAnsicht: Sendable {
     let teilErgebnisse: [Kennung: TeilErgebnis]
 
     public var rohschnitt: Rohschnitt { ergebnis.rohschnitt }
-    /// Der Film für Spieler und „Film sichern“: der gebaute Film mit den Schnitten „Über Schwarz“.
-    public var film: Film {
-        var f = ergebnis.film
-        f.ueberSchwarz = stuecke.filter { $0.uebergang == .schwarz && $0.filmVonMs > 0 }.map { $0.filmVonMs }
-        return f
-    }
+    /// Der Film für Spieler und „Film sichern“, mit Übergängen und Lautstärke.
+    public var film: Film { ergebnis.film }
     public var dauerMs: Int { rohschnitt.dauerMs }
     public var zielMs: Int? { stand.video.zielLaengeMs }
     public var stilleAn: Bool { stille.an }
@@ -254,12 +266,13 @@ public struct SchnittAnsicht: Sendable {
         lage = TakeLage(plan: stand.plan, tempo: stand.tempo, drehs: stand.drehs, material: TakeMaterial(
             geraete: alleGeraete, clips: stand.clips, uhren: stand.uhren, hauptKamera: dokument?.hauptKamera ?? .d,
             tonGeraet: dokument?.tonGeraet ?? .d, transkripte: stand.transkripte))
-        let teilIds = erg.rohschnitt.stuecke.map { $0.teilId }
+        var teilIds: [Kennung] = []
+        for s in erg.rohschnitt.stuecke where teilIds.last != s.teilId { teilIds.append(s.teilId) }
         var je: [Kennung: TeilErgebnis] = [:]
         for t in TakeAbleitung.teile(stand.drehs, teilIds: teilIds) { je[t.teilId] = t }
         teilErgebnisse = je
 
-        let namen = Dictionary(stand.plan.alleTeile.map { ($0.id, $0.titel) }, uniquingKeysWith: { a, _ in a })
+        let namen = Dictionary(stand.plan.fuerFilm(drehs: stand.drehs).alleTeile.map { ($0.id, $0.titel) }, uniquingKeysWith: { a, _ in a })
         let dynamisch = Set(stand.drehs.filter { $0.dreh.art == .dynamisch }.map { $0.dreh.id })
         let unsicher = Set(erg.rohschnitt.unsicher.map { $0.teilId })
         var reihe: [SchnittAnsichtStueck] = []
@@ -274,7 +287,7 @@ public struct SchnittAnsicht: Sendable {
                 kameras.append(SchnittKameraStrecke(filmVonMs: von, filmBisMs: bis, buchstabe: k.buchstabe,
                                                     mitten: k.vonMs > s.drehVonMs, drehVonMs: k.vonMs, drehBisMs: k.bisMs))
             }
-            let markerText = erg.rohschnitt.marker.last { $0.art == .uebergang && $0.teilId == s.teilId }?.text
+            let markerText = s.eigenes.uebergang
             let art = markerText.flatMap { UebergangArt(wort: $0) } ?? .schnitt
             reihe.append(SchnittAnsichtStueck(
                 teilId: s.teilId, abschnittId: s.abschnittId, name: namen[s.teilId] ?? "", filmVonMs: s.filmVonMs,
@@ -284,7 +297,7 @@ public struct SchnittAnsicht: Sendable {
             for a in s.auslassungen {
                 let gerechnet = a.herkunft.allSatisfy { h in h == .stille || h == .nochmal }
                 stellenListe.append(SchnittStelle(
-                    teilId: s.teilId, drehId: s.take.drehId, filmMs: s.filmMs(drehMs: a.vonMs), drehVonMs: a.vonMs,
+                    teilId: s.id, drehId: s.take.drehId, filmMs: s.filmMs(drehMs: a.vonMs), drehVonMs: a.vonMs,
                     drehBisMs: a.bisMs, herkunft: a.herkunft, korrekturIds: a.korrekturIds, gestrichelt: gerechnet))
             }
         }
@@ -308,12 +321,12 @@ public struct SchnittAnsicht: Sendable {
                 weitereAuslassungen: stand.weitereAuslassungen).rohschnitt.stuecke
         }
         for m in mitStille {
-            guard let hier = reihe.first(where: { $0.teilId == m.teilId && $0.drehId == m.take.drehId }) else { continue }
+            guard let hier = reihe.first(where: { $0.id == m.id && $0.drehId == m.take.drehId }) else { continue }
             for a in m.auslassungen where a.herkunft.contains(.stille) {
                 let von = max(a.vonMs, hier.roh.drehVonMs)
                 let bis = min(a.bisMs, hier.roh.drehBisMs)
                 guard bis > von else { continue }
-                pausenListe.append(SchnittPause(raus: einstellung.an, teilId: hier.teilId, drehId: hier.drehId,
+                pausenListe.append(SchnittPause(raus: einstellung.an, teilId: hier.id, drehId: hier.drehId,
                                                 filmMs: hier.roh.filmMs(drehMs: von), drehVonMs: von, drehBisMs: bis, korrekturId: nil))
             }
         }
@@ -324,7 +337,7 @@ public struct SchnittAnsicht: Sendable {
             guard let s = reihe.first(where: { $0.drehId == d && $0.roh.drehVonMs < b && v < $0.roh.drehBisMs }) else { continue }
             let von = max(v, s.roh.drehVonMs)
             let bis = min(b, s.roh.drehBisMs)
-            pausenListe.append(SchnittPause(raus: false, teilId: s.teilId, drehId: d, filmMs: s.roh.filmMs(drehMs: von),
+            pausenListe.append(SchnittPause(raus: false, teilId: s.id, drehId: d, filmMs: s.roh.filmMs(drehMs: von),
                                             drehVonMs: von, drehBisMs: bis, korrekturId: einstellung.an ? k.id : nil))
         }
         pausenListe.sort { a, b in a.filmMs == b.filmMs ? a.raus && !b.raus : a.filmMs < b.filmMs }
@@ -338,9 +351,9 @@ public struct SchnittAnsicht: Sendable {
         stuecke.first { filmMs >= $0.filmVonMs && filmMs < $0.filmBisMs } ?? (filmMs < 0 ? stuecke.first : stuecke.last)
     }
 
-    /// Das Stück eines Teils.
+    /// Das Stück mit dieser Kennung (`SchnittAnsichtStueck.id`; ohne Trennung die des Teils).
     public func stueck(teil: Kennung) -> SchnittAnsichtStueck? {
-        stuecke.first { $0.teilId == teil }
+        stuecke.first { $0.id == teil }
     }
 
     /// Die Dreh-Zeit zu einer Stelle im Film innerhalb eines Stücks (Gegenstück zu `RohschnittStueck.filmMs(drehMs:)`).
@@ -363,8 +376,12 @@ public struct SchnittAnsicht: Sendable {
         return s.kameras.first { filmMs >= $0.filmVonMs && filmMs < $0.filmBisMs } ?? s.kameras.last
     }
 
-    /// Die Takes eines Teils zur Wahl (älteste zuerst), mit Empfehlung und deiner Bewertung getrennt.
-    public func takes(teil: Kennung) -> [SchnittTakeZeile] {
+    /// Der Teil im Plan zu einem Stück.
+    func teilId(_ stueck: Kennung) -> Kennung { self.stueck(teil: stueck)?.teilId ?? stueck }
+
+    /// Die Takes eines Stücks zur Wahl (älteste zuerst), mit Empfehlung und deiner Bewertung getrennt.
+    public func takes(teil stueck: Kennung) -> [SchnittTakeZeile] {
+        let teil = teilId(stueck)
         let wahl = SchnittKorrekturen.takes(teil: teil, drehs: stand.drehs, rohschnitt: rohschnitt)
         let liste = teilErgebnisse[teil]?.takes ?? TakeAbleitung.teile(stand.drehs, teilIds: [teil]).first?.takes ?? []
         return wahl.map { w in
@@ -420,7 +437,7 @@ public struct SchnittAnsicht: Sendable {
             } else {
                 let a = abschnitte[s.abschnittId]
                 aus.append(SchnittAbschnittLage(abschnittId: s.abschnittId, titel: a?.titel ?? "", farbe: a?.farbe ?? 0,
-                                                filmVonMs: s.filmVonMs, filmBisMs: s.filmBisMs, erstesTeil: s.teilId))
+                                                filmVonMs: s.filmVonMs, filmBisMs: s.filmBisMs, erstesTeil: s.id))
             }
         }
         return aus
@@ -445,6 +462,6 @@ public struct SchnittAbschnittLage: Hashable, Sendable {
     public var farbe: Int
     public var filmVonMs: Int
     public var filmBisMs: Int
-    /// Der erste Teil des Abschnitts in der Reihe (Tipp auf den Abschnitt wählt ihn).
+    /// Das erste Stück des Abschnitts in der Reihe (Tipp auf den Abschnitt wählt ihn).
     public var erstesTeil: Kennung
 }

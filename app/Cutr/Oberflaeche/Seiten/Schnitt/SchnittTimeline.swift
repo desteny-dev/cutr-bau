@@ -1,640 +1,458 @@
 import SwiftUI
+import UIKit
 import DrehKern
 
-// Auftrag SN, neu mit Auftrag TL: die Timeline der Schnitt-Fläche. Oben Zeit und Lineal wie im Dreh, darunter die Bilder des Films,
-// darunter die Marken (Pausen, herausgenommene Stellen). Der Zeiger steht fest in der Mitte, der Film läuft darunter.
-//
-// Ein Finger schiebt, zwei Finger vergrößern um die Stelle zwischen ihnen, ein Tipp wählt ein Stück, eine Schnittstelle oder eine Pause;
-// am gewählten Stück zieht man die Kanten (Apple Fotos). Alles, was sich dabei bewegt, wohnt in `TimelineLauf` (wie `DrehTimeline`):
-// Der Film-Spieler zieht gedrosselt nach, der Maßstab der Seite ändert sich erst beim Loslassen. Wo was liegt und was ein Finger
-// trifft, sagt der Kern (`SchnittLage.swift`); Bilder, Rastpunkte und Grenzen kommen aus dem Kern über `SchnittArbeit`.
+// Auftrag SN: der Film-Streifen des Schnitts und der schmale Balken darüber. Er bewegt sich wie die Timeline des Drehs: `TimelineLauf`
+// hält Ausschnitt und Zeiger, `TimelineFlaeche` liest die Finger, gezeichnet wird auf festen Ebenen (`SchnittBrett`, `TimelineBrett`).
+// Nur die kleinen Ansichten hier lesen, was sich beim Ziehen und Abspielen ändert; die Seite darum herum zeichnet dabei nichts neu.
 
-/// Was gezeichnet und vorgelesen wird, einmal je Stand der Seite geholt.
-private struct SchnittInhalt: Equatable {
-    let film: Film
-    let stuecke: [SchnittAnsichtStueck]
-    /// Diese Stücke haben keine Aufnahme auf dem iPhone.
-    let fehlt: Set<Kennung>
-    let naehte: [SchnittNaht]
-    let pausen: [SchnittPause]
-    let stellen: [SchnittStelle]
-
-    init(_ ansicht: SchnittAnsicht) {
-        film = ansicht.film
-        stuecke = ansicht.stuecke
-        fehlt = Set(ansicht.stuecke.map(\.teilId).filter { ansicht.fehlt(teil: $0) })
-        naehte = ansicht.naehte
-        pausen = ansicht.pausen
-        stellen = ansicht.stellen
-    }
-}
-
-/// Worauf die Timeline von selbst reagiert.
-private struct SchnittEingang: Equatable {
-    var arbeit: ObjectIdentifier
-    var filmMs: Int
-    var breite: Double
-    var zeigerMs: Int
-    var massstab: SchnittMassstab
-    var laeuft: Bool
-
-    var soll: SchnittAusschnitt { SchnittAusschnitt(massstab: massstab, zeigerMs: zeigerMs) }
-}
-
-/// Was ein Finger hier festhält: eine Kante des gewählten Stücks oder einen Griff von „Stelle raus“.
-private enum SchnittGriff: Equatable {
-    case kante(RandSeite)
-    case raus(RandSeite)
-}
-
-/// Was zwischen zwei Fingerbewegungen gemerkt wird; nichts davon zeichnet etwas neu.
+/// Was die Finger gerade tun; ändert nichts, was gezeichnet wird.
 @MainActor
-private final class SchnittHand {
-    /// Der Eingang, auf den die Ansicht schon reagiert hat.
-    var gesehen: SchnittEingang?
-    var griff: SchnittGriff?
+final class SchnittHand {
+    enum Griff: Equatable {
+        case zeiger
+        case kante(RandSeite)
+        case raus(RandSeite)
+    }
+
+    var griff: Griff?
     var fingerX = 0.0
-    /// Die Stelle im Film, an der der Finger die Kante anfasste.
-    var startMs = 0.0
-    /// So weit steht der Griff von „Stelle raus“ neben dem Finger (Punkte).
+    /// Vom Finger bis zum Griff: So springt er beim Anfassen nicht.
     var versatz = 0.0
-    /// Der Film-Spieler wartet, bis der Finger fertig ist.
-    var haelt = false
+    /// Wo die Kante stand, als der Finger sie nahm (ms im Film).
+    var kanteMs = 0
+    /// Der Maßstab, bevor die Ansicht für eine Kante oder „Stelle raus“ nah heranging.
+    var vorKante: Double?
+    var vorRaus: Double?
     var gemeldet = 0.0
+    fileprivate var gesehen: SchnittEingang?
+    var mitlauf = TimelineMitlauf()
+}
+
+/// Wonach sich der Ausschnitt richtet.
+private struct SchnittEingang: Equatable {
+    var gesamtMs: Int
+    var zeigerMs: Int
+    var breite: Double
+    var stueck: Kennung?
+    var rausOffen: Bool
+    var kanteOffen: Bool
+    var ruck: FilmRuck
 }
 
 struct SchnittTimeline: View {
     let arbeit: SchnittArbeit
-    let ansicht: SchnittAnsicht
-    /// Höhe der Bilder. Nachtrag FP2: Auf der Film-Seite wird die Timeline im Schnitt größer (sie bekommt den Platz des Textes).
-    var bildHoehe: CGFloat = SchnittTimeline.grundBildHoehe
+    let inhalt: SchnittInhalt
+    let lauf: TimelineLauf
+    let lage: TimelineLage
+    /// Womit der Streifen aufgeht (Film-Zeit); nil = der ganze Film.
+    var fenster: Range<Int>?
 
-    @State private var lauf = TimelineLauf()
     @State private var hand = SchnittHand()
     @Environment(\.ohneBewegung) private var ohneBewegung
-    @Environment(\.dynamicTypeSize) private var schriftStufe
-
-    /// Höhe der Bilder, wenn die Seite nichts anderes sagt.
-    static let grundBildHoehe: CGFloat = 56
-    /// So breit ist ein Vorschaubild etwa (der Kern macht daraus feste Stufen).
-    static let bildBreite: CGFloat = 36
-    /// Auftrag SL: so viel Abstand halten die Kanten des gewählten Stücks zum Bildschirmrand (Griff und weicher Rand).
-    static let randAbstand = CGFloat(SchnittTreffer.griff + TimelineLage.weich)
-    /// Beim Schieben springt der Film-Spieler höchstens so oft nach (ms).
-    private static let springenAlleMs = 66.0
-
-    static func hoehe(bilder: CGFloat) -> CGFloat { CGFloat(TimelineLage.schnittHoehe(bildHoehe: Double(bilder))) }
-    static func bildHoehe(in hoehe: CGFloat) -> CGFloat { CGFloat(TimelineLage.schnittBildHoehe(hoehe: Double(hoehe))) }
 
     var body: some View {
-        GeometryReader { geo in
-            ebenen(TimelineLage.schnitt(breite: Double(geo.size.width), bildHoehe: Double(bildHoehe),
-                                        schrift: schriftStufe.timelineFaktor))
+        let start = Self.start(lage, gesamtMs: inhalt.ansicht.dauerMs, gewaehlt: arbeit.auswahl.stueck != nil, fenster: fenster)
+        ZStack(alignment: .topLeading) {
+            SchnittStreifenEbene(arbeit: arbeit, inhalt: inhalt, lauf: lauf, lage: lage, start: start)
+                .mask(TimelineKanten())
+            SchnittVornEbene(arbeit: arbeit, lauf: lauf, lage: lage, start: start)
+            SchnittVorlesen(arbeit: arbeit, inhalt: inhalt, lauf: lauf, lage: lage, start: start)
+            TimelineFlaeche(lauf: lauf, bedienung: bedienung)
+                .accessibilityHidden(true)
+            SchnittFolger(arbeit: arbeit, lauf: lauf, hand: hand, lage: lage, start: start, gesamtMs: inhalt.ansicht.dauerMs,
+                          sofort: sofort)
         }
-        .frame(height: Self.hoehe(bilder: bildHoehe))
-        // Die Zeiten wachsen, solange sie in ihre Höhe passen (Kern `TimelineLage`); das gilt für die Zeichen auf Marken und Griffen.
+        .frame(width: CGFloat(lage.breite), height: CGFloat(lage.hoehe), alignment: .topLeading)
+        .clipped()
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(Bedienkennung.schneiden("timeline"))
-        .onDisappear {
-            hand.griff = nil
-            arbeit.kanteEndet(gilt: false)
-        }
+        .onAppear { lauf.name = "Schnitt" }
+        .onDisappear { lauf.verlassen() }
     }
 
-    private func ebenen(_ lage: TimelineLage) -> some View {
-        let inhalt = SchnittInhalt(ansicht)
-        // Nur für das erste Bild; danach steht alles im Lauf (und die Timeline hängt nicht am Zeiger des Spielers).
-        let start = lauf.bereit ? TimelineAusschnitt(gesamtMs: 0, breitePt: 0) : anfang(filmMs: inhalt.film.dauerMs, breite: lage.breite)
-        let hoehe = Self.hoehe(bilder: bildHoehe)
-        return ZStack(alignment: .topLeading) {
-            SchnittWaechter(arbeit: arbeit, lauf: lauf, filmMs: inhalt.film.dauerMs, breite: lage.breite) { abgleichen($0) }
-            ZStack(alignment: .topLeading) {
-                SchnittLinealEbene(lauf: lauf, lage: lage, start: start)
-                SchnittFilmEbene(lauf: lauf, lage: lage, start: start, inhalt: inhalt, auswahl: arbeit.auswahl,
-                                 bilder: arbeit.bilder, bildBreite: Double(Self.bildBreite * bildHoehe / Self.grundBildHoehe))
-                SchnittGriffEbene(arbeit: arbeit, lauf: lauf, lage: lage, start: start, stuecke: inhalt.stuecke)
-            }
-            .mask(TimelineKanten())
-            SchnittZeigerEbene(lauf: lauf, lage: lage, start: start)
-            SchnittVorlesen(arbeit: arbeit, lauf: lauf, lage: lage, start: start, ansicht: ansicht, inhalt: inhalt,
-                            waehle: { waehle($0) }, zurueckholen: { zurueckholen($0) })
-            TimelineFlaeche(lauf: lauf, bedienung: bedienung(lage))
-                .accessibilityHidden(true)
-        }
-        .frame(width: CGFloat(lage.breite), height: hoehe, alignment: .topLeading)
-        .clipped()
-    }
+    private var sofort: Bool { ohneBewegung || Bewegung.reduziert }
 
-    // MARK: Was von selbst nachrückt
-
-    private func mitte(_ s: SchnittAusschnitt, filmMs: Int, breite: Double) -> TimelineAusschnitt {
-        .mitte(s, filmMs: filmMs, breite: breite, rand: Double(Self.randAbstand))
-    }
-
-    /// Auftrag WG: Womit der Schnitt aufgeht (Kern `SchnittAusschnitt.start`); danach vergrößert nur der Nutzer.
-    private func startStelle(filmMs: Int, breite: Double) -> SchnittAusschnitt {
-        SchnittAusschnitt.start(gemerkt: arbeit.massstab, zeigerMs: arbeit.zeigerMs, filmMs: filmMs, breite: breite,
-                                rand: Double(Self.randAbstand))
-    }
-
-    private func anfang(filmMs: Int, breite: Double) -> TimelineAusschnitt {
-        mitte(startStelle(filmMs: filmMs, breite: breite), filmMs: filmMs, breite: breite)
-    }
-
-    /// Die Seite hat etwas geändert (gewählt, abgespielt, geschnitten): Die Ansicht rückt nach. Liegt ein Finger auf, wartet das bis danach.
-    private func abgleichen(_ neu: SchnittEingang) {
-        guard neu.breite > 0, neu.filmMs > 0 else { return }
-        guard lauf.bereit, let alt = hand.gesehen, alt.arbeit == neu.arbeit else {
-            beginnen(neu)
-            return
-        }
-        guard !lauf.bewegt else { return }
-        hand.gesehen = neu
-        let soll = neu.soll
-        if neu.filmMs != alt.filmMs || neu.breite != alt.breite {
-            lauf.setze(mitte(soll, filmMs: neu.filmMs, breite: neu.breite))
-            return
-        }
-        let sofort = ohneBewegung || Bewegung.reduziert
-        let schritt = neu.zeigerMs - alt.zeigerMs
-        if neu.laeuft, neu.massstab == alt.massstab, schritt >= 0, schritt <= ZeigerGleiten.schrittHoechstensMs {
-            // Der Film läuft. Rückt die Ansicht gerade noch irgendwohin, holt sie ihn danach ein.
-            if schritt > 0, lauf.ziel == lauf.ausschnitt { lauf.zeiger(neu.zeigerMs, gleitet: !sofort, folgt: false) }
-        } else if !lauf.ziel.steht(soll) {
-            lauf.fahre(zu: mitte(soll, filmMs: neu.filmMs, breite: neu.breite), sofort: sofort)
-        }
-    }
-
-    private func beginnen(_ neu: SchnittEingang) {
-        let start = startStelle(filmMs: neu.filmMs, breite: neu.breite)
-        lauf.name = "Schnitt"
-        lauf.mittig = true
-        verbinden()
-        lauf.setze(mitte(start, filmMs: neu.filmMs, breite: neu.breite))
-        var gesehen = neu
-        gesehen.zeigerMs = start.zeigerMs
-        gesehen.massstab = start.massstab
-        hand.gesehen = gesehen
-        if start != neu.soll { arbeit.zeige(start) }
-    }
-
-    /// Was die Finger bewegen, erfahren Spieler (gedrosselt) und Seite (am Ende).
-    private func verbinden() {
-        let arbeit = self.arbeit
-        let hand = self.hand
-        let lauf = self.lauf
-        func springe(_ lauf: TimelineLauf) {
-            let ms = Int(lauf.zeigerMs.rounded())
-            if ms != arbeit.zeigerMs { arbeit.springen(zuMs: ms) }
-            hand.gesehen?.zeigerMs = ms
-        }
-        lauf.beiBewegung = { [weak lauf] _ in
-            guard let lauf else { return }
-            if !hand.haelt {
-                hand.haelt = true
-                arbeit.spieler.ziehenBeginnt()
-            }
-            let jetzt = TimelineLauf.uhr
-            guard jetzt - hand.gemeldet >= Self.springenAlleMs else { return }
-            hand.gemeldet = jetzt
-            springe(lauf)
-        }
-        lauf.beiEnde = { [weak lauf] in
-            guard let lauf else { return }
-            springe(lauf)
-            let massstab = SchnittMassstab(punkteJeSekunde: lauf.ausschnitt.punkteJeSekunde)
-            if massstab != arbeit.massstab { arbeit.massstab = massstab }
-            hand.gesehen?.massstab = massstab
-            if hand.haelt {
-                hand.haelt = false
-                arbeit.spieler.ziehenEndet()
-            }
-        }
+    static func start(_ lage: TimelineLage, gesamtMs: Int, gewaehlt: Bool, fenster: Range<Int>?) -> TimelineAusschnitt {
+        let ganz = lage.ganzerFilm(gesamtMs: gesamtMs)
+        guard let fenster, !fenster.isEmpty else { return gewaehlt ? ganz.mitRand(TimelineLage.streifenLuft) : ganz }
+        return ganz.haltend(ms: Double(fenster.lowerBound), beiX: 0, punkte: lage.breite / Double(fenster.count) * 1000)
     }
 
     // MARK: Finger
 
-    private func bedienung(_ lage: TimelineLage) -> TimelineBedienung {
+    private var bedienung: TimelineBedienung {
         TimelineBedienung(
-            fasstAn: { griffUnter($0, lage) != nil },
-            griff: { finger, ort in ziehen(finger, ort, lage) },
-            tipp: { tippen($0, lage) })
+            fasstAn: { griffUnter($0) != nil },
+            griff: { finger, ort in ziehen(finger, ort) },
+            tipp: { tippen($0) },
+            haelt: { _ in false },
+            halten: { _, _ in },
+            // Wer selbst vergrößert, will diesen Maßstab behalten.
+            vergroessert: { _ in hand.vorRaus = nil })
     }
 
-    private func finger(_ lage: TimelineLage) -> SchnittFinger {
-        var gewaehlt: Kennung?
-        if case .stueck(let teil) = arbeit.auswahl, arbeit.raus == nil { gewaehlt = teil }
-        return SchnittFinger(ansicht: ansicht, lage: lage, ausschnitt: lauf.ausschnitt, gewaehlt: gewaehlt)
+    private func finger(_ gewaehlt: Kennung?) -> SchnittFinger {
+        SchnittFinger(ansicht: inhalt.ansicht, lage: lage, ausschnitt: lauf.ausschnitt, gewaehlt: gewaehlt)
     }
 
-    private func griffUnter(_ ort: CGPoint, _ lage: TimelineLage) -> SchnittGriff? {
-        guard lauf.bereit else { return nil }
-        let f = finger(lage)
+    private func griffUnter(_ ort: CGPoint) -> SchnittHand.Griff? {
+        guard lauf.bereit, !arbeit.kanteOffen, inhalt.ansicht.dauerMs > 0 else { return nil }
+        let x = Double(ort.x)
+        let y = Double(ort.y)
         if let r = arbeit.raus {
-            return f.rausGriff(x: Double(ort.x), y: Double(ort.y), vonMs: r.vonMs, bisMs: r.bisMs).map { .raus($0) }
+            if let seite = finger(nil).rausGriff(x: x, y: y, vonMs: r.vonMs, bisMs: r.bisMs) { return .raus(seite) }
+        } else if let teil = arbeit.auswahl.stueck, let seite = finger(teil).kante(x: x, y: y) {
+            return .kante(seite)
         }
-        return f.kante(x: Double(ort.x), y: Double(ort.y)).map { .kante($0) }
+        let zeigerX = lauf.ausschnitt.x(ms: lauf.zeigerMs)
+        return lage.griff(x: x, y: y, zeigerX: zeigerX, spanneX: nil) == .zeiger ? .zeiger : nil
     }
 
-    private func tippen(_ ort: CGPoint, _ lage: TimelineLage) {
-        guard lauf.bereit, griffUnter(ort, lage) == nil else { return }
-        switch finger(lage).tipp(x: Double(ort.x), y: Double(ort.y)) {
-        case .waehlen(let ziel):
-            waehle(ziel)
-        case .zurueckholen(let stelle):
-            zurueckholen(stelle)
-        case .stelle(let ms):
+    private func tippen(_ ort: CGPoint) {
+        guard lauf.bereit, !arbeit.kanteOffen else { return }
+        let x = Double(ort.x)
+        let ms = min(max(Int(lauf.ausschnitt.ms(beiX: x).rounded()), 0), inhalt.ansicht.dauerMs)
+        // „Stelle raus“ endet nur mit seinen zwei Knöpfen; ein Tipp daneben rückt nur den Zeiger.
+        guard arbeit.raus == nil else { return arbeit.springen(zuMs: ms) }
+        switch finger(arbeit.auswahl.stueck).tipp(x: x, y: Double(ort.y)) {
+        case .waehlen(.stueck(let teil)):
             Haptik.gib(.auswahl)
-            arbeit.springen(zuMs: ms)
+            arbeit.waehle(stueck: teil, beiMs: ms)
+        case .waehlen(.schnittstelle(let teil)):
+            Haptik.gib(.auswahl)
+            arbeit.waehle(.schnittstelle(teil))
+        case .stelle(let stelle):
+            Haptik.gib(.auswahl)
+            arbeit.springen(zuMs: stelle)
         case .griff:
             break
-        case .leer:
-            // Auftrag SL: Ein Tipp ins Leere hebt die Wahl auf.
-            if arbeit.auswahl != .nichts { waehle(nil) }
+        default:
+            arbeit.waehle(nil)
         }
     }
 
-    /// Ein Tipp wählt (Kern `SchnittAuswahl.nachTipp`; nil = ins Leere). Bei einem Stück rückt die Timeline weich, bis beide Kanten mit
-    /// Griff zu sehen sind (Kern `SchnittAusschnitt.passend`).
-    private func waehle(_ ziel: SchnittAuswahl?) {
-        Haptik.gib(.auswahl)
-        arbeit.waehle(ziel)
-        guard let breite = hand.gesehen?.breite,
-              let neu = arbeit.passenderAusschnitt(breite: breite, rand: Double(Self.randAbstand)) else { return }
-        arbeit.zeige(neu)
-    }
-
-    private func zurueckholen(_ s: SchnittStelle) {
-        Haptik.gib(.leicht)
-        let id = s.id
-        arbeit.aendern { a, jetzt in
-            guard let jetzige = a.stellen.first(where: { $0.id == id }) else { return nil }
-            return a.zurueckholen(jetzige, jetzt: jetzt)
-        }
-    }
-
-    // MARK: Kante und „Stelle raus“ ziehen
-
-    private func ziehen(_ finger: TimelineFinger, _ ort: CGPoint, _ lage: TimelineLage) {
+    private func ziehen(_ finger: TimelineFinger, _ ort: CGPoint) {
         hand.fingerX = Double(ort.x)
         switch finger {
         case .beginnt:
-            guard let griff = griffUnter(ort, lage) else { return }
-            greifen(griff)
+            beginnt(ort)
         case .zieht:
             guard hand.griff != nil else { return }
-            nachziehen()
+            _ = nachziehen()
             lauf.amRand(fingerX: hand.fingerX) { nachziehen() }
         case .endet, .abgebrochen:
-            loslassen(gilt: finger == .endet)
+            endet(gilt: finger == .endet)
         }
     }
 
-    private func greifen(_ griff: SchnittGriff) {
+    private func beginnt(_ ort: CGPoint) {
+        guard let griff = griffUnter(ort) else { return }
+        let a = lauf.ausschnitt
         switch griff {
-        case .kante(let seite):
-            guard case .stueck(let teil) = arbeit.auswahl else { return }
-            // Das Stück kann länger werden als der Film: Solange läuft die Timeline auch über seine Enden hinaus.
-            lauf.setze(lauf.ausschnitt.mitLuft(TimelineLage.schnittLuft))
-            lauf.ziehenBeginnt("Kante", fingerX: hand.fingerX)
-            hand.startMs = lauf.ausschnitt.ms(beiX: hand.fingerX)
-            arbeit.kanteBeginnt(teil: teil, seite: seite)
+        case .zeiger:
+            hand.versatz = a.x(ms: lauf.zeigerMs) - hand.fingerX
+            arbeit.spieler.ziehenBeginnt()
+            lauf.ziehenBeginnt("Zeiger", fingerX: hand.fingerX)
         case .raus(let seite):
             guard let r = arbeit.raus else { return }
-            lauf.ziehenBeginnt("Griff", fingerX: hand.fingerX)
-            hand.versatz = lauf.ausschnitt.x(ms: Double(seite == .anfang ? r.vonMs : r.bisMs)) - hand.fingerX
+            hand.versatz = a.x(ms: Double(seite == .anfang ? r.vonMs : r.bisMs)) - hand.fingerX
+            lauf.ziehenBeginnt("Raus-Griff", fingerX: hand.fingerX)
+        case .kante(let seite):
+            guard let teil = arbeit.auswahl.stueck, let s = inhalt.ansicht.stueck(teil: teil) else { return }
+            arbeit.kanteBeginnt(teil: teil, seite: seite)
+            guard arbeit.kanteAktiv else { return }
+            hand.kanteMs = seite == .anfang ? s.filmVonMs : s.filmBisMs
+            hand.versatz = a.x(ms: Double(hand.kanteMs)) - hand.fingerX
+            hand.vorKante = lauf.ziel.punkteJeSekunde
+            lauf.ziehenBeginnt("Kante", fingerX: hand.fingerX)
+            // Über einen ganzen langen Film ist ein Punkt eine halbe Sekunde: Zum Ziehen geht die Ansicht nah heran.
+            lauf.heran(zu: a.mitLuft(TimelineLage.schnittLuft).heran(anMs: Double(hand.kanteMs)), sofort: sofort)
         }
         hand.griff = griff
+        Haptik.gib(.leicht)
     }
 
-    /// Kante oder Griff folgen dem Finger; false = an der Grenze, weiter geht es nicht.
-    @discardableResult
+    /// Der Griff folgt dem Finger; false = er steht an seiner Grenze.
     private func nachziehen() -> Bool {
+        let a = lauf.ausschnitt
+        let ms = a.ms(beiX: hand.fingerX + hand.versatz)
+        guard ms.isFinite else { return false }
+        let stelle = min(max(Int(ms.rounded()), 0), inhalt.ansicht.dauerMs)
         switch hand.griff {
-        case .kante?:
-            let weg = lauf.ausschnitt.ms(beiX: hand.fingerX) - hand.startMs
-            guard weg.isFinite else { return false }
-            let bewegungMs = Int(weg.rounded())
-            if arbeit.kanteZieht(bewegungMs: bewegungMs) { Haptik.gib(.auswahl) }
-            return arbeit.kanteFolgt(bewegungMs: bewegungMs)
+        case .zeiger?:
+            lauf.zeiger(stelle, gleitet: false, folgt: false)
+            zeigerMelden(immer: false)
+            return true
         case .raus(let seite)?:
-            let stelle = lauf.ausschnitt.ms(beiX: hand.fingerX + hand.versatz)
-            guard stelle.isFinite else { return false }
-            let ms = Int(stelle.rounded())
-            arbeit.rausGriff(anfang: seite == .anfang, ms: ms)
-            return (seite == .anfang ? arbeit.raus?.vonMs : arbeit.raus?.bisMs) == ms
+            arbeit.rausGriff(anfang: seite == .anfang, ms: stelle)
+            return true
+        case .kante?:
+            let bewegung = Int(ms.rounded()) - hand.kanteMs
+            if arbeit.kanteZieht(bewegungMs: bewegung, punkteJeSekunde: a.punkteJeSekunde) { Haptik.gib(.auswahl) }
+            return arbeit.kanteFolgt(bewegungMs: bewegung)
         case nil:
             return false
         }
     }
 
-    private func loslassen(gilt: Bool) {
+    private func endet(gilt: Bool) {
         guard let griff = hand.griff else { return }
-        hand.griff = nil
-        lauf.ziehenEndet()
         switch griff {
-        case .kante:
-            if let s = hand.gesehen {
-                lauf.fahre(zu: mitte(s.soll, filmMs: s.filmMs, breite: s.breite), sofort: ohneBewegung || Bewegung.reduziert)
-            }
-            arbeit.kanteEndet(gilt: gilt)
+        case .zeiger:
+            zeigerMelden(immer: true)
+            arbeit.spieler.ziehenEndet()
         case .raus:
             arbeit.rausGriffEndet()
+        case .kante:
+            arbeit.kanteEndet(gilt: gilt)
         }
+        hand.griff = nil
+        lauf.ziehenEndet()
+    }
+
+    /// Nicht jede Bewegung wird ein Sprung des Spielers.
+    private func zeigerMelden(immer: Bool) {
+        let jetzt = TimelineLauf.uhr
+        guard immer || jetzt - hand.gemeldet >= 100 else { return }
+        hand.gemeldet = jetzt
+        let ms = Int(lauf.zeigerMs.rounded())
+        hand.gesehen?.zeigerMs = ms
+        arbeit.springen(zuMs: ms)
     }
 }
 
 // MARK: - Ebenen
-// Jede Ebene liest den Lauf selbst: Beim Schieben zeichnen sich nur diese neu.
 
-/// Sieht als Einziger den Zeiger des Spielers (20-mal je Sekunde) und sagt der Timeline, wenn sich etwas geändert hat.
-private struct SchnittWaechter: View {
+private struct SchnittStreifenEbene: View {
     let arbeit: SchnittArbeit
+    let inhalt: SchnittInhalt
     let lauf: TimelineLauf
-    let filmMs: Int
-    let breite: Double
-    let abgleichen: (SchnittEingang) -> Void
+    let lage: TimelineLage
+    let start: TimelineAusschnitt
 
     var body: some View {
-        let eingang = SchnittEingang(arbeit: ObjectIdentifier(arbeit), filmMs: filmMs, breite: breite, zeigerMs: arbeit.zeigerMs,
-                                     massstab: arbeit.massstab, laeuft: arbeit.spieler.laeuft)
+        let a = lauf.bereit ? lauf.ausschnitt : start
+        ZStack {
+            SchnittBrett(inhalt: inhalt, kurven: arbeit.kurven, bilder: arbeit.bilder, lage: lage, ausschnitt: a,
+                         auswahl: arbeit.auswahl, zug: arbeit.zug, raus: arbeit.raus)
+            // Nur das Lineal: Der Streifen hat keine Reihen mit Namen.
+            TimelineBrett(lage: lage, zeilen: [], ausschnitt: a, zeigerMs: lauf.bereit ? lauf.zeigerMs : Double(arbeit.zeigerMs),
+                          spanne: nil, zehntel: arbeit.kanteAktiv)
+        }
+    }
+}
+
+private struct SchnittVornEbene: View {
+    let arbeit: SchnittArbeit
+    let lauf: TimelineLauf
+    let lage: TimelineLage
+    let start: TimelineAusschnitt
+
+    var body: some View {
+        TimelineVornBrett(lage: lage, ausschnitt: lauf.bereit ? lauf.ausschnitt : start,
+                          zeigerMs: lauf.bereit ? lauf.zeigerMs : Double(arbeit.zeigerMs), spanne: nil, mitGriffen: false,
+                          zehntel: arbeit.kanteAktiv)
+    }
+}
+
+/// Rückt den Ausschnitt nach, wenn sich am Film oder an der Wahl etwas geändert hat, so wenig wie nötig. Liegt ein Finger auf, wartet
+/// das bis danach.
+private struct SchnittFolger: View {
+    let arbeit: SchnittArbeit
+    let lauf: TimelineLauf
+    let hand: SchnittHand
+    let lage: TimelineLage
+    let start: TimelineAusschnitt
+    let gesamtMs: Int
+    let sofort: Bool
+
+    var body: some View {
+        let eingang = SchnittEingang(
+            gesamtMs: gesamtMs, zeigerMs: arbeit.zeigerMs, breite: lage.breite, stueck: arbeit.auswahl.stueck,
+            rausOffen: arbeit.werkzeug == .raus, kanteOffen: arbeit.kanteOffen, ruck: arbeit.ruck)
         Color.clear
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onChange(of: eingang, initial: true) { _, neu in abgleichen(neu) }
             .onChange(of: lauf.bewegt) { _, bewegt in
-                if !bewegt { abgleichen(eingang) }
+                if bewegt {
+                    hand.mitlauf.beruehrungBeginnt()
+                } else {
+                    hand.mitlauf.beruehrungEndet(jetztMs: Int(TimelineLauf.uhr))
+                    abgleichen(eingang)
+                }
             }
     }
-}
 
-private struct SchnittLinealEbene: View {
-    let lauf: TimelineLauf
-    let lage: TimelineLage
-    let start: TimelineAusschnitt
-
-    var body: some View {
-        let a = lauf.bereit ? lauf.ausschnitt : start
-        let ms = lauf.bereit ? lauf.zeigerMs : start.mitteMs
-        Canvas { ctx, _ in
-            let kapsel = TimelineMaler.kapsel(ctx, lage: lage, zeigerX: lage.breite / 2, ms: ms)
-            TimelineMaler.lineal(ctx, lage: lage, a, kapsel: kapsel)
+    private func abgleichen(_ neu: SchnittEingang) {
+        guard lage.breite > 0 else { return }
+        guard lauf.bereit, let alt = hand.gesehen, alt.gesamtMs > 0 else {
+            lauf.setze(start)
+            lauf.zeiger(neu.zeigerMs, gleitet: false, folgt: false)
+            hand.gesehen = neu
+            return
         }
-        .accessibilityHidden(true)
-    }
-}
-
-/// Der Zeiger mit seiner Zeit: fest in der Mitte.
-private struct SchnittZeigerEbene: View {
-    let lauf: TimelineLauf
-    let lage: TimelineLage
-    let start: TimelineAusschnitt
-
-    var body: some View {
-        let ms = lauf.bereit ? lauf.zeigerMs : start.mitteMs
-        Canvas { ctx, _ in
-            TimelineMaler.zeiger(ctx, lage: lage, x: lage.breite / 2, ms: ms)
+        if lauf.bewegt {
+            if hand.griff != .zeiger { lauf.zeiger(neu.zeigerMs, gleitet: hand.griff == nil && !sofort, folgt: false) }
+            return
         }
-        .accessibilityHidden(true)
+        // Losgelassen, aber der neue Film ist noch nicht da: Alles bleibt stehen, wie der Finger es verlassen hat.
+        if neu.kanteOffen {
+            lauf.zeiger(neu.zeigerMs, gleitet: false, folgt: false)
+            return
+        }
+        hand.gesehen = neu
+
+        let schritt = neu.zeigerMs - alt.zeigerMs
+        let laeuft = arbeit.spieler.laeuft && schritt > 0 && schritt <= ZeigerGleiten.schrittHoechstensMs
+        let folgt = hand.mitlauf.folgt(jetztMs: Int(TimelineLauf.uhr), aufnahmeLaeuft: laeuft)
+        lauf.zeiger(neu.zeigerMs, gleitet: laeuft && !sofort, folgt: folgt && laeuft)
+
+        var ziel = lauf.ziel
+        if neu.gesamtMs != alt.gesamtMs || neu.breite != alt.breite || neu.ruck != alt.ruck {
+            var passend = ziel.angepasst(gesamtMs: neu.gesamtMs, breitePt: neu.breite)
+            if neu.ruck != alt.ruck {
+                passend = passend.gescrollt(um: Double(neu.ruck.ms) / 1000 * passend.punkteJeSekunde)
+            }
+            if neu.ruck != alt.ruck {
+                lauf.rueckt(zu: passend)
+            } else if neu.breite != alt.breite || passend.punkteJeSekunde == ziel.punkteJeSekunde {
+                lauf.setze(passend)
+            }
+            ziel = passend
+        }
+        let zeiger = Double(neu.zeigerMs)
+        if let vorher = hand.vorKante {
+            hand.vorKante = nil
+            ziel = ziel.haltend(ms: zeiger, beiX: ziel.x(ms: zeiger), punkte: vorher)
+        }
+        ziel = ziel.mitRand(neu.stueck == nil ? TimelineLage.streifenRand : TimelineLage.streifenLuft)
+        if neu.rausOffen, !alt.rausOffen, let r = arbeit.raus {
+            // Über einen langen Film lägen die zwei Griffe aufeinander.
+            hand.vorRaus = ziel.punkteJeSekunde
+            ziel = ziel.heran(anMs: Double(r.vonMs + r.bisMs) / 2).mitRand(TimelineLage.streifenLuft)
+                .gerueckt(zuVonMs: r.vonMs, bisMs: r.bisMs, luftPt: TimelineLage.tippBreite)
+        } else if !neu.rausOffen, let vorher = hand.vorRaus {
+            hand.vorRaus = nil
+            ziel = ziel.haltend(ms: zeiger, beiX: ziel.x(ms: zeiger), punkte: vorher)
+        } else if !laeuft, schritt != 0 {
+            ziel = ziel.gerueckt(zuVonMs: neu.zeigerMs, bisMs: neu.zeigerMs, luftPt: TimelineLage.weich)
+        }
+        // Läuft die Ansicht mit dem Zeiger mit, rückt sie schon selbst.
+        if !laeuft || ziel.punkteJeSekunde != lauf.ziel.punkteJeSekunde || neu.stueck != alt.stueck {
+            lauf.fahre(zu: ziel, sofort: sofort)
+        }
     }
 }
 
-/// Bilder, Nähte und Marken. Beim Schieben wandert die fertige Ebene nur; neu gebaut wird sie erst eine halbe Breite weiter oder beim
-/// Vergrößern (Kern `TimelineLage.fenster`).
-private struct SchnittFilmEbene: View {
+// MARK: - Der ganze Film als schmaler Balken
+
+/// Der ganze Film in Kapitelfarben; der weiße Rahmen zeigt, was der Streifen gerade zeigt, und lässt sich ziehen.
+struct SchnittUebersichtLeiste: View {
+    let abschnitte: [SchnittAbschnittLage]
+    let gesamtMs: Int
     let lauf: TimelineLauf
-    let lage: TimelineLage
-    let start: TimelineAusschnitt
-    let inhalt: SchnittInhalt
-    let auswahl: SchnittAuswahl
-    let bilder: FilmBilder?
-    let bildBreite: Double
+    /// Der Balken und die größere Fläche, die der Finger trifft.
+    let balken: BildRechteck
+    let tipp: BildRechteck
+
+    @State private var start: TimelineAusschnitt?
+    @GestureState private var haelt = false
 
     var body: some View {
-        let a = lauf.bereit ? lauf.ausschnitt : start
-        let fest = lage.fenster(a)
-        SchnittFilm(lage: fest.lage, ausschnitt: fest.ausschnitt, inhalt: inhalt, auswahl: auswahl, bilder: bilder,
-                    bildBreite: bildBreite)
-            .equatable()
-            .offset(x: CGFloat(fest.ausschnitt.versatzPt - a.versatzPt))
-            .frame(width: CGFloat(lage.breite), alignment: .topLeading)
-            .accessibilityHidden(true)
-    }
-}
-
-private struct SchnittFilm: View, Equatable {
-    let lage: TimelineLage
-    let ausschnitt: TimelineAusschnitt
-    let inhalt: SchnittInhalt
-    let auswahl: SchnittAuswahl
-    let bilder: FilmBilder?
-    let bildBreite: Double
-    @Environment(\.displayScale) private var displayScale
-
-    nonisolated static func == (a: SchnittFilm, b: SchnittFilm) -> Bool {
-        a.lage == b.lage && a.ausschnitt == b.ausschnitt && a.inhalt == b.inhalt && a.auswahl == b.auswahl
-            && a.bilder === b.bilder && a.bildBreite == b.bildBreite
-    }
-
-    var body: some View {
-        let band = lage.reihen[0]
+        let u = SchnittUebersicht(breite: balken.breite, gesamtMs: gesamtMs)
         ZStack(alignment: .topLeading) {
-            ForEach(stellen) { b in
-                FilmBildKachel(bild: b.bild, bilder: bilder, kante: CGFloat(band.hoehe) * displayScale)
-                    .frame(width: CGFloat(max(ausschnitt.breite(vonMs: b.filmMs, bisMs: b.filmMs + b.dauerMs), 1)),
-                           height: CGFloat(band.hoehe))
-                    .clipped()
-                    .offset(x: CGFloat(ausschnitt.x(ms: Double(b.filmMs))), y: CGFloat(band.y))
+            ForEach(Array(abschnitte.enumerated()), id: \.offset) { stelle in
+                let r = u.kapitel(stelle.element)
+                Capsule()
+                    .fill(KapitelFarbe.wert(stelle.element.farbe))
+                    .frame(width: CGFloat(r.breite), height: CGFloat(r.hoehe))
+                    .offset(x: CGFloat(balken.x - tipp.x + r.x), y: CGFloat(balken.y - tipp.y))
             }
-            Canvas { ctx, _ in
-                SchnittMaler.stuecke(ctx, lage: lage, ausschnitt, inhalt)
-                SchnittMaler.marken(ctx, lage: lage, ausschnitt, inhalt, auswahl)
-                SchnittMaler.naehte(ctx, lage: lage, ausschnitt, inhalt, auswahl)
-            }
+            SchnittUebersichtRahmen(uebersicht: u, lauf: lauf)
+                .offset(x: CGFloat(balken.x - tipp.x), y: CGFloat(balken.y - tipp.y))
         }
-        .frame(width: CGFloat(lage.breite), height: CGFloat(TimelineLage.schnittHoehe(bildHoehe: band.hoehe)), alignment: .topLeading)
+        .frame(width: CGFloat(tipp.breite), height: CGFloat(tipp.hoehe), alignment: .topLeading)
+        .contentShape(Rectangle())
+        .gesture(ziehen(u))
+        .onChange(of: haelt) { _, jetzt in
+            // Auch wenn das iPhone die Geste abbricht.
+            if !jetzt { loslassen() }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(SchnittText.uebersicht)
+        .accessibilityHint(SchnittText.uebersichtHinweis)
+        .accessibilityAdjustableAction { richtung in
+            let um = lauf.ziel.breitePt * (richtung == .increment ? 0.8 : -0.8)
+            lauf.fahre(zu: lauf.ziel.gescrollt(um: um), sofort: Bewegung.reduziert)
+        }
+        .accessibilityIdentifier(Bedienkennung.schneiden("uebersicht"))
+        .position(x: CGFloat(tipp.x + tipp.breite / 2), y: CGFloat(tipp.y + tipp.hoehe / 2))
     }
 
-    /// Die Vorschaubilder in diesem Fenster.
-    private var stellen: [FilmBildStelle] {
-        let abstand = SchnittMassstab(punkteJeSekunde: ausschnitt.punkteJeSekunde).bildAbstandMs(bildBreite: bildBreite)
-        return inhalt.film.bildStellen(abstandMs: abstand).filter {
-            Double($0.filmMs + $0.dauerMs) >= ausschnitt.sichtbarVonMs && Double($0.filmMs) <= ausschnitt.sichtbarBisMs
-        }
+    private func ziehen(_ u: SchnittUebersicht) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($haelt) { _, haelt, _ in haelt = true }
+            .onChanged { wert in
+                guard lauf.bereit else { return }
+                if start == nil {
+                    let x = Double(wert.startLocation.x) - (balken.x - tipp.x)
+                    start = u.trifftRahmen(lauf.ausschnitt, x: x) ? lauf.ausschnitt : u.zu(lauf.ausschnitt, x: x)
+                    lauf.ziehenBeginnt("Übersicht", fingerX: x)
+                }
+                guard let start else { return }
+                lauf.heran(zu: u.gezogen(start, um: Double(wert.translation.width)), sofort: true)
+            }
+            .onEnded { _ in loslassen() }
+    }
+
+    private func loslassen() {
+        guard start != nil else { return }
+        start = nil
+        lauf.ziehenEndet()
     }
 }
 
-/// Das gewählte Stück mit seinen zwei Griffen oder die Strecke von „Stelle raus“. Wird eine Kante gezogen, folgt der Rahmen ihr
-/// (losgelassen ändert sich der Film).
-private struct SchnittGriffEbene: View {
-    let arbeit: SchnittArbeit
+/// Nur der Rahmen liest den Ausschnitt.
+private struct SchnittUebersichtRahmen: View {
+    let uebersicht: SchnittUebersicht
     let lauf: TimelineLauf
-    let lage: TimelineLage
-    let start: TimelineAusschnitt
-    let stuecke: [SchnittAnsichtStueck]
 
     var body: some View {
-        let a = lauf.bereit ? lauf.ausschnitt : start
-        let raus = arbeit.raus
-        let rahmen = raus == nil ? gewaehlt : nil
-        Canvas { ctx, _ in
-            if let raus { SchnittMaler.raus(ctx, lage: lage, a, vonMs: raus.vonMs, bisMs: raus.bisMs) }
-            if let rahmen { SchnittMaler.rahmen(ctx, lage: lage, a, vonMs: rahmen.vonMs, bisMs: rahmen.bisMs) }
-        }
-        .accessibilityHidden(true)
-    }
-
-    private var gewaehlt: TimelineSpanne? {
-        guard case .stueck(let teil) = arbeit.auswahl, let s = stuecke.first(where: { $0.teilId == teil }) else { return nil }
-        var spanne = TimelineSpanne(vonMs: s.filmVonMs, bisMs: s.filmBisMs)
-        if let zug = arbeit.zug, zug.teil == teil {
-            switch zug.seite {
-            case .anfang: spanne.vonMs -= zug.umMs
-            case .ende: spanne.bisMs += zug.umMs
-            }
-        }
-        return spanne
-    }
-}
-
-/// Zeichnet die Teile, die nur der Schnitt hat.
-@MainActor
-private enum SchnittMaler {
-    private static func symbol(_ ctx: GraphicsContext, _ name: String, _ schrift: Font, _ farbe: Color) -> GraphicsContext.ResolvedText {
-        ctx.resolve(Text(Image(systemName: name)).font(schrift).foregroundStyle(farbe))
-    }
-
-    /// Eine feine Linie am Anfang jedes Stücks; gestrichelt umrandet, wo die Aufnahme fehlt.
-    static func stuecke(_ ctx: GraphicsContext, lage: TimelineLage, _ a: TimelineAusschnitt, _ inhalt: SchnittInhalt) {
-        let band = lage.reihen[0]
-        for s in inhalt.stuecke {
-            let von = a.x(ms: Double(s.filmVonMs))
-            let bis = a.x(ms: Double(s.filmBisMs))
-            guard bis >= 0, von <= lage.breite else { continue }
-            if inhalt.fehlt.contains(s.teilId) {
-                // Nur so breit, wie das Fenster reicht: Ein langes Stück hätte sonst Tausende Striche.
-                let links = max(von, -10)
-                let r = CGRect(x: links, y: band.y, width: max(min(bis, lage.breite + 10) - links, 1), height: band.hoehe)
-                let innen = r.insetBy(dx: Mass.gestrichelt / 2, dy: Mass.gestrichelt / 2)
-                ctx.stroke(Path(innen), with: .color(Farbe.nebentext.wert),
-                           style: StrokeStyle(lineWidth: Mass.gestrichelt, dash: [Mass.strich, Mass.strichLuecke]))
-            }
-            ctx.fill(Path(CGRect(x: von, y: band.y, width: 1, height: band.hoehe)), with: .color(Farbe.hintergrund.wert))
+        if lauf.bereit {
+            let r = uebersicht.rahmen(lauf.ausschnitt)
+            Rundung.rund(6)
+                .strokeBorder(Farbe.akzent.wert, lineWidth: 2)
+                .frame(width: CGFloat(r.breite), height: CGFloat(r.hoehe))
+                .offset(x: CGFloat(r.x), y: CGFloat(r.y))
         }
     }
-
-    /// Die Schnittstellen: ein kleiner Kreis mit dem Zeichen des Übergangs, mitten auf der Naht.
-    static func naehte(_ ctx: GraphicsContext, lage: TimelineLage, _ a: TimelineAusschnitt, _ inhalt: SchnittInhalt,
-                       _ auswahl: SchnittAuswahl) {
-        let band = lage.reihen[0]
-        let halb = SchnittTreffer.naht / 2
-        for n in inhalt.naehte {
-            let x = a.x(ms: Double(n.filmMs))
-            guard x >= -halb, x <= lage.breite + halb else { continue }
-            let gewaehlt = auswahl == .schnittstelle(n.teilId)
-            let mitte = CGPoint(x: x, y: band.y + band.hoehe / 2)
-            let kreis = CGRect(x: x - halb, y: band.y + band.hoehe / 2 - halb, width: 2 * halb, height: 2 * halb)
-            ctx.fill(Path(ellipseIn: kreis), with: .color(gewaehlt ? Farbe.akzent.wert : Farbe.karte.wert))
-            ctx.stroke(Path(ellipseIn: kreis), with: .color(Farbe.kartenKante.wert), lineWidth: Mass.haarlinie)
-            let zeichen = symbol(ctx, n.art.symbol, Schrift.plakette.font, gewaehlt ? Farbe.aufAkzent.wert : Farbe.text.wert)
-            ctx.draw(zeichen, at: mitte, anchor: .center)
-        }
-    }
-
-    /// Unter den Bildern: die Pausen (raus: eine kurze gestrichelte Marke; bleibt: so lang wie sie ist) und die Stellen, die man selbst
-    /// herausgenommen hat.
-    static func marken(_ ctx: GraphicsContext, lage: TimelineLage, _ a: TimelineAusschnitt, _ inhalt: SchnittInhalt,
-                       _ auswahl: SchnittAuswahl) {
-        let mitte = lage.reihen[0].ende + TimelineLage.schnittMarken / 2
-        for p in inhalt.pausen {
-            let m = SchnittFinger.marke(p, a)
-            guard m.x + m.breite >= 0, m.x <= lage.breite else { continue }
-            let gewaehlt = auswahl == .pause(teil: p.teilId, drehVonMs: p.drehVonMs)
-            let farbe = GraphicsContext.Shading.color(gewaehlt ? Farbe.akzent.wert : Farbe.nebentext.wert)
-            let r = CGRect(x: m.x, y: mitte - TimelineLage.schnittMarke / 2, width: m.breite, height: TimelineLage.schnittMarke)
-            if p.raus {
-                let innen = r.insetBy(dx: Mass.gestrichelt / 2, dy: Mass.gestrichelt / 2)
-                ctx.stroke(Rundung.rund(innen.height / 2).path(in: innen), with: farbe,
-                           style: StrokeStyle(lineWidth: Mass.gestrichelt, dash: [Mass.strichLuecke, Mass.strichLuecke]))
-            } else {
-                ctx.fill(Rundung.rund(r.height / 2).path(in: r), with: farbe)
-            }
-        }
-        for s in inhalt.stellen where !s.gestrichelt {
-            let x = a.x(ms: Double(s.filmMs))
-            guard x >= -TimelineLage.tippBreite, x <= lage.breite + TimelineLage.tippBreite else { continue }
-            ctx.draw(symbol(ctx, "scissors", Schrift.plakette.font, Farbe.nebentext.wert), at: CGPoint(x: x, y: mitte), anchor: .center)
-        }
-    }
-
-    static func rahmen(_ ctx: GraphicsContext, lage: TimelineLage, _ a: TimelineAusschnitt, vonMs: Int, bisMs: Int) {
-        let band = lage.reihen[0]
-        let griff = SchnittTreffer.griff
-        let links = a.x(ms: Double(vonMs)) - griff
-        let rechts = max(a.x(ms: Double(bisMs)) + griff, links + 2 * griff)
-        guard rechts >= 0, links <= lage.breite else { return }
-        let r = CGRect(x: links, y: band.y, width: rechts - links, height: band.hoehe)
-        let akzent = GraphicsContext.Shading.color(Farbe.akzent.wert)
-        let innen = r.insetBy(dx: Mass.auswahlRahmen / 2, dy: Mass.auswahlRahmen / 2)
-        ctx.stroke(Rundung.rund(Radius.vorschau).path(in: innen), with: akzent, lineWidth: Mass.auswahlRahmen)
-        let vorn = CGRect(x: links, y: band.y, width: griff, height: band.hoehe)
-        let hinten = CGRect(x: rechts - griff, y: band.y, width: griff, height: band.hoehe)
-        ctx.fill(Rundung.ungleich(obenLinks: Radius.vorschau, untenLinks: Radius.vorschau).path(in: vorn), with: akzent)
-        ctx.fill(Rundung.ungleich(untenRechts: Radius.vorschau, obenRechts: Radius.vorschau).path(in: hinten), with: akzent)
-        let nachLinks = symbol(ctx, "chevron.compact.left", Schrift.beschriftung.font, Farbe.aufAkzent.wert)
-        let nachRechts = symbol(ctx, "chevron.compact.right", Schrift.beschriftung.font, Farbe.aufAkzent.wert)
-        ctx.draw(nachLinks, at: CGPoint(x: vorn.midX, y: vorn.midY), anchor: .center)
-        ctx.draw(nachRechts, at: CGPoint(x: hinten.midX, y: hinten.midY), anchor: .center)
-    }
-
-    /// „Stelle raus“: die Strecke, die herausgeht, und ihre zwei Griffe.
-    static func raus(_ ctx: GraphicsContext, lage: TimelineLage, _ a: TimelineAusschnitt, vonMs: Int, bisMs: Int) {
-        let band = lage.reihen[0]
-        let von = a.x(ms: Double(vonMs))
-        let bis = a.x(ms: Double(bisMs))
-        let flaeche = CGRect(x: von, y: band.y, width: max(bis - von, 1), height: band.hoehe)
-        ctx.fill(Path(flaeche), with: .color(Farbe.akzent.wert.opacity(Mass.schnittRausGrund)))
-        let breite = SchnittTreffer.griff / 2
-        for x in [von, bis] {
-            let r = CGRect(x: x - breite / 2, y: band.y, width: breite, height: band.hoehe)
-            ctx.fill(Rundung.rund(r.width / 2).path(in: r), with: .color(Farbe.akzent.wert))
-        }
-    }
-}
-
-extension Mass {
-    /// „Stelle raus“: Deckkraft über den Bildern, die herausgehen.
-    static let schnittRausGrund: Double = 0.35
 }
 
 // MARK: - Vorlesen
 
-/// Für VoiceOver (und den Rundgang): Zeiger, Stücke, Schnittstellen, Marken und Griffe als eigene Elemente. Sie folgen der Ansicht,
-/// sobald sie steht, nicht jedem Bild der Bewegung.
+/// Für VoiceOver (und den Rundgang): Zeiger, Stücke, Übergänge und Griffe als eigene Elemente. Sie folgen der Ansicht, sobald sie steht,
+/// nicht jedem Bild der Bewegung.
 private struct SchnittVorlesen: View {
     let arbeit: SchnittArbeit
+    let inhalt: SchnittInhalt
     let lauf: TimelineLauf
     let lage: TimelineLage
     let start: TimelineAusschnitt
-    let ansicht: SchnittAnsicht
-    let inhalt: SchnittInhalt
-    let waehle: (SchnittAuswahl) -> Void
-    let zurueckholen: (SchnittStelle) -> Void
 
     var body: some View {
         let a = lauf.bereit ? lauf.stand : start
-        let f = SchnittFinger(ansicht: ansicht, lage: lage, ausschnitt: a, gewaehlt: gewaehlt)
+        let gewaehlt = arbeit.werkzeug == .raus ? nil : arbeit.auswahl.stueck
+        let f = SchnittFinger(ansicht: inhalt.ansicht, lage: lage, ausschnitt: a, gewaehlt: gewaehlt)
         ZStack(alignment: .topLeading) {
-            // Zuunterst: Ein Stück in der Mitte bleibt antippbar.
-            SchnittZeigerElement(arbeit: arbeit, flaeche: lage.zeigerFlaeche(x: lage.breite / 2))
+            // Zuunterst: Ein Stück unter dem Zeiger bleibt antippbar.
+            SchnittZeigerElement(arbeit: arbeit, lage: lage, ausschnitt: a)
             stuecke(f)
             naehte(f)
-            pausen(f)
-            stellen(f)
-            if let r = arbeit.raus {
-                rausGriff(anfang: true, r, a)
-                rausGriff(anfang: false, r, a)
+            if arbeit.werkzeug == .raus {
+                SchnittRausElement(arbeit: arbeit, anfang: true, lage: lage, ausschnitt: a)
+                SchnittRausElement(arbeit: arbeit, anfang: false, lage: lage, ausschnitt: a)
             } else if let gewaehlt {
                 kante(teil: gewaehlt, seite: .anfang, f)
                 kante(teil: gewaehlt, seite: .ende, f)
@@ -643,22 +461,15 @@ private struct SchnittVorlesen: View {
         .frame(width: CGFloat(lage.breite), alignment: .topLeading)
     }
 
-    private var gewaehlt: Kennung? {
-        guard case .stueck(let teil) = arbeit.auswahl, arbeit.raus == nil else { return nil }
-        return teil
-    }
-
-    private func imBild(_ r: BildRechteck) -> Bool { r.x + r.breite > 0 && r.x < lage.breite }
-
     private func stuecke(_ f: SchnittFinger) -> some View {
-        ForEach(Array(inhalt.stuecke.enumerated()), id: \.element.teilId) { stelle in
+        ForEach(Array(inhalt.stuecke.enumerated()), id: \.element.id) { stelle in
             if let r = f.flaeche(.stueck(stelle.offset)) {
                 let s = stelle.element
                 SchnittElement(flaeche: r)
-                    .accessibilityLabel(s.name)
-                    .accessibilityValue(inhalt.fehlt.contains(s.teilId) ? SchneidenInhalt.fehltWort : s.zeile)
-                    .accessibilityAddTraits(merkmale(arbeit.auswahl == .stueck(s.teilId)))
-                    .accessibilityAction { waehle(.stueck(s.teilId)) }
+                    .accessibilityLabel(inhalt.ansicht.titel(teil: s.id))
+                    .accessibilityValue(inhalt.ansicht.fehlt(teil: s.id) ? SchneidenInhalt.fehltWort : inhalt.ansicht.stueckZeile(teil: s.id))
+                    .accessibilityAddTraits(merkmale(arbeit.auswahl == .stueck(s.id)))
+                    .accessibilityAction { if arbeit.raus == nil { arbeit.waehle(stueck: s.id, beiMs: (s.vonMs + s.bisMs) / 2) } }
                     .accessibilityIdentifier(Bedienkennung.schneiden("stueck_" + String(stelle.offset)))
             }
         }
@@ -671,38 +482,8 @@ private struct SchnittVorlesen: View {
                 SchnittElement(flaeche: r)
                     .accessibilityLabel(SchnittText.naht(n.art))
                     .accessibilityAddTraits(merkmale(arbeit.auswahl == .schnittstelle(n.teilId)))
-                    .accessibilityAction { waehle(.schnittstelle(n.teilId)) }
+                    .accessibilityAction { if arbeit.raus == nil { arbeit.waehle(.schnittstelle(n.teilId)) } }
                     .accessibilityIdentifier(Bedienkennung.schneiden("naht_" + String(stelle.offset)))
-            }
-        }
-    }
-
-    private func pausen(_ f: SchnittFinger) -> some View {
-        ForEach(Array(inhalt.pausen.enumerated()), id: \.element.id) { stelle in
-            let p = stelle.element
-            let r = f.flaeche(p)
-            let ziel = SchnittAuswahl.pause(teil: p.teilId, drehVonMs: p.drehVonMs)
-            if imBild(r) {
-                SchnittElement(flaeche: r)
-                    .accessibilityLabel(SchnittText.pauseVorlesen(raus: p.raus, ms: p.dauerMs))
-                    .accessibilityAddTraits(merkmale(arbeit.auswahl == ziel))
-                    .accessibilityAction { waehle(ziel) }
-                    .accessibilityIdentifier(Bedienkennung.schneiden("pause_" + String(stelle.offset)))
-            }
-        }
-    }
-
-    private func stellen(_ f: SchnittFinger) -> some View {
-        ForEach(Array(inhalt.stellen.enumerated()), id: \.element.id) { stelle in
-            let s = stelle.element
-            let r = f.flaeche(s)
-            if !s.gestrichelt, imBild(r) {
-                SchnittElement(flaeche: r)
-                    .accessibilityLabel(SchnittText.stelleVorlesen(ms: s.dauerMs))
-                    .accessibilityHint(SchnittText.zurueckholen)
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { zurueckholen(s) }
-                    .accessibilityIdentifier(Bedienkennung.schneiden("stelle_" + String(stelle.offset)))
             }
         }
     }
@@ -718,22 +499,6 @@ private struct SchnittVorlesen: View {
                 }
                 .accessibilityIdentifier(Bedienkennung.schneiden(seite == .anfang ? "kante_anfang" : "kante_ende"))
         }
-    }
-
-    private func rausGriff(anfang: Bool, _ r: RausGriffe, _ a: TimelineAusschnitt) -> some View {
-        let ms = anfang ? r.vonMs : r.bisMs
-        let band = lage.reihen[0]
-        let flaeche = BildRechteck(x: a.x(ms: Double(ms)) - TimelineLage.tippBreite / 2, y: band.y,
-                                   breite: TimelineLage.tippBreite, hoehe: band.hoehe)
-        return SchnittElement(flaeche: flaeche)
-            .accessibilityLabel(anfang ? SchnittText.griffAnfang : SchnittText.griffEnde)
-            .accessibilityValue(DauerText.uhr(ms: ms))
-            .accessibilityAdjustableAction { richtung in
-                let schritt = richtung == .increment ? SchnittText.schrittMs : -SchnittText.schrittMs
-                arbeit.rausGriff(anfang: anfang, ms: ms + schritt)
-                arbeit.rausGriffEndet()
-            }
-            .accessibilityIdentifier(Bedienkennung.schneiden(anfang ? "raus_griff_anfang" : "raus_griff_ende"))
     }
 
     private func merkmale(_ gewaehlt: Bool) -> AccessibilityTraits {
@@ -757,12 +522,14 @@ private struct SchnittElement: View {
 /// Der Zeiger liest die Zeit selbst: Beim Abspielen ändert sich nur er, nicht alle Elemente daneben.
 private struct SchnittZeigerElement: View {
     let arbeit: SchnittArbeit
-    let flaeche: BildRechteck
+    let lage: TimelineLage
+    let ausschnitt: TimelineAusschnitt
 
     var body: some View {
-        SchnittElement(flaeche: flaeche)
+        let ms = arbeit.zeigerMs
+        SchnittElement(flaeche: lage.zeigerFlaeche(x: min(max(ausschnitt.x(ms: Double(ms)), 0), lage.breite)))
             .accessibilityLabel(SchnittText.zeiger)
-            .accessibilityValue(DauerText.uhr(ms: arbeit.zeigerMs))
+            .accessibilityValue(DauerText.uhr(ms: ms))
             .accessibilityAdjustableAction { richtung in
                 let schritt = richtung == .increment ? SchnittText.zeigerSchrittMs : -SchnittText.zeigerSchrittMs
                 arbeit.springen(zuMs: arbeit.zeigerMs + schritt)
@@ -771,43 +538,28 @@ private struct SchnittZeigerElement: View {
     }
 }
 
-/// Ein Bild aus einer Datei (Kern `SchnittBild`), gelesen von `FilmBilder`. Solange es lädt (oder ohne Datei), die ruhige Fläche;
-/// kommt ein neues Bild, bleibt das alte stehen, bis das neue da ist (kein Flackern beim Ziehen).
-struct FilmBildKachel: View {
-    let bild: SchnittBild?
-    let bilder: FilmBilder?
-    /// Die längere Seite in Pixeln.
-    let kante: CGFloat
-    /// Genau an der Stelle (Bild an der Kante) statt in der Nähe.
-    var genau = false
-
-    @State private var geladen: FilmBildDaten?
-
-    /// Beim Ziehen kommen viele Wünsche hintereinander: erst lesen, wenn der Finger so lange an einer Stelle bleibt.
-    private static let ruheMs = 60
+/// Ein Griff von „Stelle raus“; auch er liest seine Stelle selbst.
+private struct SchnittRausElement: View {
+    let arbeit: SchnittArbeit
+    let anfang: Bool
+    let lage: TimelineLage
+    let ausschnitt: TimelineAusschnitt
 
     var body: some View {
-        ZStack {
-            // Genau (über dem Film): durchsichtig, bis das Bild da ist; sonst die ruhige Fläche.
-            if genau { Color.clear } else { Farbe.vorschau.wert }
-            if let daten = geladen ?? bild.flatMap({ bilder?.beispiele[$0.dateiname] }) {
-                Image(decorative: daten.bild, scale: 1)
-                    .resizable()
-                    .scaledToFill()
-            }
-        }
-        .clipped()
-        .task(id: bild) {
-            guard let bild, let bilder else {
-                geladen = nil
-                return
-            }
-            if genau {
-                try? await Task.sleep(for: .milliseconds(Self.ruheMs))
-                if Task.isCancelled { return }
-            }
-            let neu = await bilder.bild(bild, kante: kante, genau: genau)
-            if !Task.isCancelled, let neu { geladen = neu }
+        if let r = arbeit.raus {
+            let ms = anfang ? r.vonMs : r.bisMs
+            let band = lage.reihen[0]
+            let mitte = ausschnitt.x(ms: Double(ms)) + (anfang ? -SchnittTreffer.griff : SchnittTreffer.griff) / 2
+            SchnittElement(flaeche: BildRechteck(x: mitte - TimelineLage.tippBreite / 2, y: band.y, breite: TimelineLage.tippBreite,
+                                                 hoehe: band.hoehe))
+                .accessibilityLabel(anfang ? SchnittText.griffAnfang : SchnittText.griffEnde)
+                .accessibilityValue(DauerText.uhr(ms: ms))
+                .accessibilityAdjustableAction { richtung in
+                    let schritt = richtung == .increment ? SchnittText.schrittMs : -SchnittText.schrittMs
+                    arbeit.rausGriff(anfang: anfang, ms: ms + schritt)
+                    arbeit.rausGriffEndet()
+                }
+                .accessibilityIdentifier(Bedienkennung.schneiden(anfang ? "raus_griff_anfang" : "raus_griff_ende"))
         }
     }
 }

@@ -74,6 +74,11 @@ enum TimelineSchrift {
         return neu
     }
 
+    /// Die Zeit am Zeiger: „0:31“, beim Ziehen einer Kante „0:31,2“.
+    static func uhr(_ ms: Double, zehntel: Bool) -> String {
+        zehntel ? DauerText.uhrZehntel(ms: Int(ms.rounded())) : DauerText.uhr(ms: Int(ms.rounded()))
+    }
+
     /// nil = nichts zu zeichnen.
     static func bild(_ wort: TimelineWort, _ look: TimelineLook) -> UIImage? {
         let fertig = Fertig(wort: wort, look: look, fett: UIAccessibility.isBoldTextEnabled)
@@ -101,7 +106,7 @@ enum TimelineSchrift {
 
 /// Eine Ebene mit einem fertigen Wort. Sie tauscht ihr Bild nur, wenn sich das Wort ändert.
 @MainActor
-private final class TimelineWortEbene {
+final class TimelineWortEbene {
     let ebene = CALayer()
     private var wort: TimelineWort?
 
@@ -129,7 +134,7 @@ private final class TimelineWortEbene {
 
 /// Ändert Ebenen, ohne dass sie von selbst dorthin gleiten.
 @MainActor
-private func sofort(_ aendern: () -> Void) {
+func sofort(_ aendern: () -> Void) {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     aendern()
@@ -145,6 +150,8 @@ struct TimelineBrett: UIViewRepresentable {
     let ausschnitt: TimelineAusschnitt
     let zeigerMs: Double
     let spanne: TimelineSpanne?
+    /// Der Zeiger nennt auch die Zehntel (Schnitt, solange eine Kante gezogen wird).
+    var zehntel = false
 
     func makeUIView(context: Context) -> TimelineBrettAnsicht { TimelineBrettAnsicht(frame: .zero) }
 
@@ -338,7 +345,7 @@ final class TimelineBrettAnsicht: UIView {
     private func zeigeLineal(_ b: TimelineBrett, _ look: TimelineLook) {
         let lage = b.lage
         if let band = lage.lineal {
-            let uhr = DauerText.uhr(ms: Int(b.zeigerMs.rounded()))
+            let uhr = TimelineSchrift.uhr(b.zeigerMs, zehntel: b.zehntel)
             let kapsel = lage.kapsel(zeigerX: b.ausschnitt.x(ms: b.zeigerMs),
                                      schriftBreite: TimelineSchrift.breite(uhr, lage.kapselGroesse, .bold))
             let groesse = lage.linealGroesse
@@ -380,6 +387,7 @@ struct TimelineVornBrett: UIViewRepresentable {
     let zeigerMs: Double
     let spanne: TimelineSpanne?
     let mitGriffen: Bool
+    var zehntel = false
 
     func makeUIView(context: Context) -> TimelineVornAnsicht { TimelineVornAnsicht(frame: .zero) }
 
@@ -472,7 +480,7 @@ final class TimelineVornAnsicht: UIView {
     private func zeigeZeiger(_ b: TimelineVornBrett, _ look: TimelineLook) {
         let lage = b.lage
         let x = b.ausschnitt.x(ms: b.zeigerMs)
-        let text = DauerText.uhr(ms: Int(b.zeigerMs.rounded()))
+        let text = TimelineSchrift.uhr(b.zeigerMs, zehntel: b.zehntel)
         let breite = TimelineSchrift.breite(text, lage.kapselGroesse, .bold)
         let ort = lage.kapsel(zeigerX: x, schriftBreite: breite)
         zeiger.isHidden = ort == nil

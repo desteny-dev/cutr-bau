@@ -155,7 +155,7 @@ public struct RohschnittAuslassung: Codable, Hashable, Sendable {
 }
 
 /// Eine Spanne in Dreh-Zeit.
-public struct DrehSpanne: Hashable, Sendable {
+public struct DrehSpanne: Codable, Hashable, Sendable {
     public var vonMs: Int
     public var bisMs: Int
 
@@ -164,6 +164,11 @@ public struct DrehSpanne: Hashable, Sendable {
     public init(vonMs: Int, bisMs: Int) {
         self.vonMs = vonMs
         self.bisMs = bisMs
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case vonMs = "von_ms"
+        case bisMs = "bis_ms"
     }
 }
 

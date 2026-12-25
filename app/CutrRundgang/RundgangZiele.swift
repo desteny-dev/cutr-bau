@@ -213,14 +213,23 @@ enum RundgangZiele {
     /// Auftrag AS: Wert eines Stücks ohne Bild (App: `SchneidenInhalt.fehltWort`, hier als Text, weil der Test nur Kennungen kennt).
     static let aufnahmeFehlt = "Aufnahme fehlt"
     static let kanteEnde = RundgangStelle(absicht: "Griff am Ende des Stücks (Schnitt)", kennung: Bedienkennung.schneiden("kante_ende"))
-    static let schnittTakes = RundgangStelle(absicht: "Knopf „Takes“ (Schnitt)", kennung: Bedienkennung.schneiden("takes"))
+    static let trennen = RundgangStelle(absicht: "„Trennen“ (Schnitt)", kennung: Bedienkennung.schneiden("trennen"))
+    static let entfernen = RundgangStelle(absicht: "„Entfernen“ (Schnitt)", kennung: Bedienkennung.schneiden("entfernen"))
+    /// Die Schnittstelle hinter einem Stück (ab 0). Neben einem gewählten Stück steht keine.
+    static func schnittNaht(_ stelle: Int) -> RundgangStelle {
+        RundgangStelle(absicht: "Schnittstelle \(stelle + 1) (Schnitt)", kennung: Bedienkennung.schneiden("naht_" + String(stelle)))
+    }
+    static let uebergangBlende = RundgangStelle(absicht: "Übergang „Blende“", kennung: Bedienkennung.schneiden("uebergang_blende"))
+    /// Der Regler unter den Übergängen; der Wert sagt die Dauer („0,5 s“).
+    static let uebergangDauer = RundgangStelle(absicht: "Dauer des Übergangs", kennung: Bedienkennung.schneiden("dauer"))
+    static let takesListe = RundgangStelle(absicht: "„Liste“ bei den Takes", kennung: Bedienkennung.schneiden("takes_liste"))
+    static let takesRaster = RundgangStelle(absicht: "„Raster“ bei den Takes", kennung: Bedienkennung.schneiden("takes_raster"))
+    /// Die Takes stehen direkt unter dem gewählten Stück.
     static let schnittTake = RundgangStelle(absicht: "Ein Take (Schnitt)", kennung: Bedienkennung.schneiden("take_"), anfang: true)
     static let filmSichern = RundgangStelle(absicht: "Knopf „Film sichern“", kennung: Bedienkennung.schneiden("sichern"))
     static let filmInFotos = RundgangStelle(absicht: "„In Fotos ansehen“ (Film gesichert)", kennung: Bedienkennung.filmSichern("fotos"))
     static let filmSichernNochmal = RundgangStelle(
         absicht: "„Nochmal“ (Film sichern ging schief)", kennung: Bedienkennung.filmSichern("nochmal"))
-    static let filmSichernSchliessen = RundgangStelle(
-        absicht: "✕ an der Karte „Film sichern“", kennung: Bedienkennung.filmSichern("schliessen"))
 
     // MARK: Schalter (Auftrag SI: jeder mindestens 10-mal schnell umgeschaltet)
 

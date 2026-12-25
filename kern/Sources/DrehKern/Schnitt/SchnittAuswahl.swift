@@ -12,6 +12,8 @@ public struct KantenZiel: Hashable, Sendable {
         case take(takeId: Kennung, vonMs: Int, bisMs: Int)
         /// Sonst: die Verschiebungen der Korrektur `schnitt`.
         case korrektur(anfangMs: Int, endeMs: Int)
+        /// Auftrag SN: Der Teil ist getrennt; Anfang und Ende dieses Stücks (Dreh-Zeit).
+        case stueck(vonMs: Int, bisMs: Int)
     }
 
     /// Die Verschiebung, die wirkt (positiv = länger); 0 = nichts ändert sich.
@@ -23,7 +25,7 @@ public struct KantenZiel: Hashable, Sendable {
 public enum SchnittAuswahl: Hashable, Sendable {
     /// Nichts: abspielen, Film sichern.
     case nichts
-    /// Ein Stück (Teil des Plans).
+    /// Ein Stück (`SchnittAnsichtStueck.id`).
     case stueck(Kennung)
     /// Die Schnittstelle vor dem Stück dieses Teils (der Übergang gehört zum Anfang des Stücks).
     case schnittstelle(Kennung)
@@ -50,6 +52,12 @@ public enum SchnittAuswahl: Hashable, Sendable {
     /// Wahl nie.
     public func nachTipp(auf ziel: SchnittAuswahl?) -> SchnittAuswahl {
         ziel ?? .nichts
+    }
+
+    /// Das gewählte Stück selbst; nil bei allem anderen.
+    public var stueck: Kennung? {
+        if case .stueck(let teil) = self { return teil }
+        return nil
     }
 
     /// Der Teil des gewählten Stücks (auch bei Schnittstelle und Pause: das Stück, zu dem sie gehören).
@@ -116,8 +124,9 @@ public enum SchnittMoeglichkeit: Hashable, Sendable {
 /// Die Schnittstelle zwischen zwei Stücken: vor dem Stück `teilId`, an `filmMs`.
 public struct SchnittNaht: Hashable, Sendable, Identifiable {
     public var id: Kennung { teilId }
+    /// Die Kennung des Stücks (`SchnittAnsichtStueck.id`).
     public var teilId: Kennung
-    /// Der Teil davor.
+    /// Das Stück davor.
     public var vorherTeilId: Kennung
     public var filmMs: Int
     public var art: UebergangArt
@@ -151,12 +160,19 @@ extension Film {
 
     /// Die Vorschaubilder der Timeline: je Stück ab seinem Anfang alle `abstandMs` eins (das letzte bis zum Ende des Stücks),
     /// das Bild jeweils aus der Mitte seiner Strecke.
-    public func bildStellen(abstandMs: Int) -> [FilmBildStelle] {
+    /// - Parameter sicht: nur Bilder, die in diese Strecke des Films reichen; nil = alle.
+    public func bildStellen(abstandMs: Int, sicht: Range<Int>? = nil) -> [FilmBildStelle] {
         let schritt = max(abstandMs, 100)
         var aus: [FilmBildStelle] = []
         for s in stuecke where s.dauerMs > 0 {
             var von = s.filmVonMs
-            while von < s.filmBisMs {
+            var ende = s.filmBisMs
+            if let sicht {
+                guard s.filmBisMs > sicht.lowerBound, s.filmVonMs < sicht.upperBound else { continue }
+                von += max(0, sicht.lowerBound - von) / schritt * schritt
+                ende = min(ende, sicht.upperBound)
+            }
+            while von < ende {
                 let bis = min(von + schritt, s.filmBisMs)
                 let mitte = von + (bis - von) / 2
                 let bild = s.bild.map { SchnittBild(dateiname: $0.dateiname, ms: min($0.vonMs + mitte - s.filmVonMs, $0.bisMs)) }
@@ -173,7 +189,7 @@ extension SchnittAnsicht {
     public var naehte: [SchnittNaht] {
         guard stuecke.count > 1 else { return [] }
         return (1..<stuecke.count).map { i in
-            SchnittNaht(teilId: stuecke[i].teilId, vorherTeilId: stuecke[i - 1].teilId, filmMs: stuecke[i].filmVonMs,
+            SchnittNaht(teilId: stuecke[i].id, vorherTeilId: stuecke[i - 1].id, filmMs: stuecke[i].filmVonMs,
                         art: stuecke[i].uebergang)
         }
     }
@@ -212,16 +228,19 @@ extension SchnittAnsicht {
     }
 
     /// Wohin eine gezogene Kante einrastet (Verschiebungen wie bei `kante`, positiv = länger), sortiert, mit 0 (wo sie jetzt
-    /// ist). Dynamisch: die erkannten Grenzen des Takes und Anfang und Ende jeder Sprechstelle des Drehs in der Nähe (so rastet
-    /// die Kante an Wort- und Pausengrenzen); sonst die Schritte der Korrektur (0,5 s).
+    /// ist). Dynamisch oder getrennt: die erkannten Grenzen des Takes und Anfang und Ende jeder Sprechstelle des Drehs in der Nähe
+    /// (so rastet die Kante an Wort- und Pausengrenzen); sonst die Schritte der Korrektur (0,5 s).
     public func rastpunkte(teil: Kennung, seite: RandSeite) -> [Int] {
         guard let s = stueck(teil: teil) else { return [0] }
         var punkte: Set<Int> = [0]
-        if s.dynamisch, let takeId = s.takeId, let t = lage.take(takeId) {
-            let rand = seite == .anfang ? t.vonMs : t.bisMs
+        let take = s.dynamisch ? s.takeId.flatMap { lage.take($0) } : nil
+        if s.roh.eigenes.getrennt || take != nil {
+            let vonMs = s.roh.eigenes.getrennt ? s.roh.drehVonMs : take?.vonMs ?? s.roh.drehVonMs
+            let bisMs = s.roh.eigenes.getrennt ? s.roh.drehBisMs : take?.bisMs ?? s.roh.drehBisMs
+            let rand = seite == .anfang ? vonMs : bisMs
             func um(_ drehMs: Int) -> Int { seite == .anfang ? rand - drehMs : drehMs - rand }
             var stellen: [Int] = []
-            if let e = lage.erkanntJe[takeId] { stellen.append(seite == .anfang ? e.vonMs : e.bisMs) }
+            if let id = s.takeId, let e = lage.erkanntJe[id] { stellen.append(seite == .anfang ? e.vonMs : e.bisMs) }
             var sprechen = stand.sprechstellen.filter { $0.drehId == s.drehId }
             for t in stand.transkripte {
                 guard let c = stand.clips.first(where: { $0.id == t.clipId && $0.drehId == s.drehId }) else { continue }
@@ -292,7 +311,8 @@ extension SchnittAnsicht {
 
     /// Das Bild zu einem Take in der Take-Wahl: die Mitte des Takes in der Aufnahme der Regie; nil, wenn sie nicht auf diesem
     /// iPhone liegt.
-    public func takeBild(teil: Kennung, drehId: Kennung, nummer: Int) -> SchnittBild? {
+    public func takeBild(teil stueck: Kennung, drehId: Kennung, nummer: Int) -> SchnittBild? {
+        let teil = teilId(stueck)
         let liste = teilErgebnisse[teil]?.takes ?? TakeAbleitung.teile(stand.drehs, teilIds: [teil]).first?.takes ?? []
         guard let take = liste.first(where: { $0.drehId == drehId && $0.nummer == nummer }),
               let dreh = stand.drehs.first(where: { $0.dreh.id == drehId }),
@@ -337,116 +357,4 @@ public struct SchnittMassstab: Hashable, Sendable {
     }
 
     public static let bildStufen = [100, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 64_000, 128_000, 256_000, 512_000]
-
-    /// Auftrag SL: der Maßstab, mit dem die Timeline der Film-Seite beginnt – sie zeigt möglichst viel vom Film. Der Zeiger steht
-    /// fest in der Mitte; vom Zeiger aus muss der weitere Teil des Films (davor oder dahinter) in die halbe Breite passen, mit `rand`
-    /// Punkten zum Bildschirmrand. Passt er schon im gemerkten Maßstab, bleibt der (näher heran wird nie gezoomt); sonst wird
-    /// herausgezoomt, höchstens bis `startKleinst`. Ohne Film bleibt der gemerkte.
-    public static func start(gemerkt: SchnittMassstab, filmMs: Int, zeigerMs: Int, breite: Double, rand: Double) -> SchnittMassstab {
-        let zeiger = min(max(zeigerMs, 0), max(filmMs, 0))
-        let weiter = max(zeiger, filmMs - zeiger)
-        let halb = breite / 2 - rand
-        guard weiter > 0, halb > 0 else { return gemerkt }
-        let passend = max(halb * 1_000 / Double(weiter), startKleinst)
-        return passend < gemerkt.punkteJeSekunde ? SchnittMassstab(punkteJeSekunde: passend) : gemerkt
-    }
-}
-
-/// Auftrag SL: was die Timeline zeigt – Maßstab und Zeiger (der Zeiger steht fest in der Mitte, `x(ms) = breite/2 + punkte(ms) −
-/// punkte(zeiger)`). Hier stehen die Regeln, wann und wie sich der Ausschnitt von selbst bewegt.
-public struct SchnittAusschnitt: Hashable, Sendable {
-    public var massstab: SchnittMassstab
-    public var zeigerMs: Int
-
-    public init(massstab: SchnittMassstab, zeigerMs: Int) {
-        self.massstab = massstab
-        self.zeigerMs = zeigerMs
-    }
-
-    /// Wo eine Stelle des Films auf dem Bildschirm steht.
-    public func x(_ ms: Int, breite: Double) -> Double {
-        breite / 2 + massstab.punkte(ms: ms) - massstab.punkte(ms: zeigerMs)
-    }
-
-    /// Der Ausschnitt, in dem die Strecke `vonMs`…`bisMs` (ein gewähltes Stück) ganz zu sehen ist, mit `rand` Punkten Abstand zu
-    /// beiden Bildschirmrändern (Platz für die Griffe). Steht sie schon so im Bild, bleibt alles, wie es ist. Passt sie im jetzigen
-    /// Maßstab, rückt nur der Zeiger, so wenig wie nötig. Sonst wird herausgezoomt, bis sie passt (höchstens bis
-    /// `SchnittMassstab.kleinst`), und der Zeiger steht in ihrer Mitte. Der Zeiger bleibt im Film (0…`filmMs`).
-    /// Auftrag WG: Ein gewähltes Stück ist gut zu sehen, nicht nur gerade noch im Bild: Ist es schmaler als `gutBreite`, wird
-    /// herangezoomt, bis es so breit ist (höchstens bis `SchnittMassstab.groesst`), und der Zeiger steht in seiner Mitte.
-    public func passend(vonMs: Int, bisMs: Int, breite: Double, rand: Double, filmMs: Int) -> SchnittAusschnitt {
-        let von = min(vonMs, bisMs)
-        let bis = max(vonMs, bisMs)
-        let platz = max(breite - 2 * rand, 1)
-        let halb = breite / 2 - rand
-        let gut = min(Self.gutBreite, platz)
-        let zuSchmal = bis > von && massstab.punkte(ms: bis - von) < gut - 0.5
-        if !zuSchmal && x(von, breite: breite) >= rand && x(bis, breite: breite) <= breite - rand { return self }
-        var ergebnis = self
-        if zuSchmal {
-            ergebnis.massstab = SchnittMassstab(punkteJeSekunde: gut * 1_000 / Double(bis - von))
-            ergebnis.zeigerMs = von + (bis - von) / 2
-        } else if massstab.punkte(ms: bis - von) <= platz {
-            if x(von, breite: breite) < rand {
-                ergebnis.zeigerMs = von + massstab.ms(punkte: halb)
-            } else {
-                ergebnis.zeigerMs = bis - massstab.ms(punkte: halb)
-            }
-        } else {
-            ergebnis.massstab = SchnittMassstab(punkteJeSekunde: platz * 1_000 / Double(max(bis - von, 1)))
-            ergebnis.zeigerMs = von + (bis - von) / 2
-        }
-        ergebnis.zeigerMs = min(max(ergebnis.zeigerMs, 0), max(filmMs, 0))
-        return ergebnis
-    }
-
-    /// Auftrag WG: So breit ist ein gewähltes Stück mindestens (Punkte; zwei Tippflächen), wenn der Platz reicht.
-    public static let gutBreite = 2 * SchnittTreffer.mindest
-
-    /// Auftrag WG: der Ausschnitt, mit dem der Schnitt beginnt. Vorher stand ein 6-Sekunden-Film oft nur 70 pt breit da (Rundgang
-    /// Build 16, Bild 013).
-    /// Auftrag AS: Der Schnitt öffnet mit dem ganzen Film (Rundgang Build 17, Foto 029: ein 15-Sekunden-Film im gemerkten Maßstab
-    /// zeigte nur sein erstes Stück, die anderen lagen rechts außerhalb). Der Maßstab wird so gewählt, dass der Film genau zwischen die
-    /// Ränder passt (`rand` Punkte an jeder Seite), ob dazu heran- oder herausgezoomt werden muss; der Zeiger steht in seiner Mitte.
-    /// Ist der Film selbst bei `SchnittMassstab.startKleinst` zu lang, wird so weit wie möglich herausgezoomt und der Anfang steht am linken
-    /// Rand (der Zeiger bleibt, wenn er schon weiter hinten steht). Ohne Film bleibt alles.
-    public static func start(gemerkt: SchnittMassstab, zeigerMs: Int, filmMs: Int, breite: Double, rand: Double) -> SchnittAusschnitt {
-        let bleibt = SchnittAusschnitt(massstab: gemerkt, zeigerMs: zeigerMs)
-        let platz = breite - 2 * rand
-        guard filmMs > 0, platz > 0 else { return bleibt }
-        let massstab = SchnittMassstab(punkteJeSekunde: max(platz * 1_000 / Double(filmMs), SchnittMassstab.startKleinst))
-        if massstab.punkte(ms: filmMs) <= platz + 0.5 {
-            return SchnittAusschnitt(massstab: massstab, zeigerMs: filmMs / 2)
-        }
-        let halbMs = Int(((breite / 2 - rand) * 1_000 / massstab.punkteJeSekunde).rounded(.down))
-        return SchnittAusschnitt(massstab: massstab, zeigerMs: min(max(zeigerMs, halbMs), filmMs))
-    }
-
-    /// Eine Kante wird gezogen und der Finger steht am Bildschirmrand: So schnell läuft der Film unter ihr weiter (Punkte je
-    /// Sekunde; negativ = nach links, also zu früheren Stellen). In der Mitte 0; im Streifen `rand` an einem Rand wächst es, je
-    /// näher der Finger am Rand ist, bis `randSchubGroesst` (ganz am Rand und darüber hinaus).
-    public static func randSchub(fingerX: Double, breite: Double, rand: Double) -> Double {
-        guard rand > 0, breite > 2 * rand else { return 0 }
-        if fingerX < rand {
-            return -randSchubGroesst * min(1, (rand - fingerX) / rand)
-        }
-        if fingerX > breite - rand {
-            return randSchubGroesst * min(1, (fingerX - (breite - rand)) / rand)
-        }
-        return 0
-    }
-
-    /// Auftrag TL: wie `randSchub`, aber wer einen Griff schon im Streifen am Rand anfasst, schiebt noch nichts: Der Streifen endet dort,
-    /// wo der Finger aufsetzte, und erst weiter nach außen läuft der Film.
-    public static func randSchub(fingerX: Double, startX: Double, breite: Double, rand: Double) -> Double {
-        guard rand > 0, breite > 2 * rand else { return 0 }
-        let links = min(rand, max(startX, 1))
-        let rechts = min(rand, max(breite - startX, 1))
-        if fingerX < links { return -randSchubGroesst * min(1, (links - fingerX) / links) }
-        if fingerX > breite - rechts { return randSchubGroesst * min(1, (fingerX - (breite - rechts)) / rechts) }
-        return 0
-    }
-
-    /// So schnell läuft der Film höchstens unter der Kante weiter (Punkte je Sekunde).
-    public static let randSchubGroesst = 360.0
 }

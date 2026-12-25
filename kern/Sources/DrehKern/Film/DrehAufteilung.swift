@@ -36,10 +36,13 @@ public struct DrehGriffe: Hashable, Sendable, Codable {
     public var bild: Double
     /// Die Höhe der Timeline in Punkten; nil = wie im Soll.
     public var timeline: Double?
+    /// Die Höhe des Bildstreifens im Schnitt; nil = wie im Soll.
+    public var schnitt: Double?
 
-    public init(bild: Double = 1, timeline: Double? = nil) {
+    public init(bild: Double = 1, timeline: Double? = nil, schnitt: Double? = nil) {
         self.bild = bild.isFinite ? min(max(bild, 0), 1) : 1
         self.timeline = timeline.flatMap { $0.isFinite ? $0 : nil }
+        self.schnitt = schnitt.flatMap { $0.isFinite ? $0 : nil }
     }
 }
 
@@ -456,6 +459,6 @@ public struct DrehAufteilung: Hashable, Sendable {
             guard let timeline else { return griffe }
             neu.timeline = min(max(timeline.hoehe + um, Self.timelineMinOhnePlan), Self.timelineMax)
         }
-        return DrehGriffe(bild: neu.bild, timeline: neu.timeline)
+        return DrehGriffe(bild: neu.bild, timeline: neu.timeline, schnitt: neu.schnitt)
     }
 }

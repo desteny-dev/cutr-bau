@@ -136,20 +136,8 @@ struct SLTests {
     }
 }
 
-/// Auftrag SL: Schnitt – die Wahl bleibt, der Ausschnitt rückt das gewählte Stück ins Bild, am Rand läuft der Film weiter.
-@Suite("SL: Schnitt-Ausschnitt und Wahl")
+@Suite("SL: Wahl im Schnitt")
 struct SLSchnittTests {
-    /// So breit wie das Bild des Rundgangs (iPhone 17 Pro Max, Bild 013).
-    static let breite = 440.0
-    /// Griff (14) und weicher Rand (28) der Schnitt-Timeline.
-    static let rand = 42.0
-
-    static func imBild(_ a: SchnittAusschnitt, von: Int, bis: Int) -> Bool {
-        let links = a.x(von, breite: breite)
-        let rechts = a.x(bis, breite: breite)
-        return links >= rand - 1 && rechts <= breite - rand + 1
-    }
-
     @Test("Wahl: nochmal aufs Gewählte tippen behält es, ins Leere tippen hebt es auf, anderes wählt das andere")
     func wahlNachTipp() {
         let stueck = SchnittAuswahl.stueck(Kennung())
@@ -158,65 +146,6 @@ struct SLSchnittTests {
         #expect(stueck.nachTipp(auf: nil) == .nichts)
         #expect(stueck.nachTipp(auf: anderes) == anderes)
         #expect(SchnittAuswahl.nichts.nachTipp(auf: stueck) == stueck)
-    }
-
-    @Test("Ausschnitt: steht das Stück schon ganz im Bild, bleibt alles, wie es ist")
-    func ausschnittBleibt() {
-        let jetzt = SchnittAusschnitt(massstab: SchnittMassstab(), zeigerMs: 2_000)
-        let neu = jetzt.passend(vonMs: 1_000, bisMs: 3_000, breite: Self.breite, rand: Self.rand, filmMs: 60_000)
-        #expect(neu == jetzt)
-    }
-
-    @Test("Ausschnitt wie Bild 013: das Ende lag außerhalb, danach sind beide Kanten zu sehen, der Maßstab bleibt")
-    func ausschnittRueckt() {
-        let jetzt = SchnittAusschnitt(massstab: SchnittMassstab(), zeigerMs: 0)
-        let von = 1_300
-        let bis = 6_500
-        #expect(jetzt.x(bis, breite: Self.breite) > Self.breite)
-        let neu = jetzt.passend(vonMs: von, bisMs: bis, breite: Self.breite, rand: Self.rand, filmMs: 60_000)
-        #expect(Self.imBild(neu, von: von, bis: bis))
-        #expect(neu.massstab == jetzt.massstab)
-        // Nur so weit wie nötig: das Ende steht am rechten Rand.
-        #expect(abs(neu.x(bis, breite: Self.breite) - (Self.breite - Self.rand)) <= 1)
-    }
-
-    @Test("Ausschnitt: ein Stück links außerhalb rückt herein, sein Anfang an den linken Rand")
-    func ausschnittLinks() {
-        let jetzt = SchnittAusschnitt(massstab: SchnittMassstab(), zeigerMs: 20_000)
-        let neu = jetzt.passend(vonMs: 10_000, bisMs: 12_000, breite: Self.breite, rand: Self.rand, filmMs: 60_000)
-        #expect(Self.imBild(neu, von: 10_000, bis: 12_000))
-        #expect(abs(neu.x(10_000, breite: Self.breite) - Self.rand) <= 1)
-    }
-
-    @Test("Ausschnitt: das 40 Sekunden lange Stück rückt zusammen – herausgezoomt, Anfang und Ende zu sehen")
-    func ausschnittLang() {
-        let jetzt = SchnittAusschnitt(massstab: SchnittMassstab(), zeigerMs: 0)
-        let neu = jetzt.passend(vonMs: 0, bisMs: 40_000, breite: Self.breite, rand: Self.rand, filmMs: 40_000)
-        #expect(neu.massstab.punkteJeSekunde < jetzt.massstab.punkteJeSekunde)
-        #expect(Self.imBild(neu, von: 0, bis: 40_000))
-    }
-
-    @Test("Ausschnitt: Auch ein Stück von zehn Minuten passt ganz ins Bild (Auftrag TL), Zeiger in seiner Mitte")
-    func ausschnittZuLang() {
-        let jetzt = SchnittAusschnitt(massstab: SchnittMassstab(), zeigerMs: 0)
-        let neu = jetzt.passend(vonMs: 0, bisMs: 600_000, breite: Self.breite, rand: Self.rand, filmMs: 600_000)
-        #expect(neu.massstab.punkteJeSekunde > SchnittMassstab.kleinst)
-        #expect(Self.imBild(neu, von: 0, bis: 600_000))
-        #expect(neu.zeigerMs == 300_000)
-    }
-
-    @Test("Rand: in der Mitte steht der Film, am Rand läuft er weiter – je näher am Rand, desto schneller")
-    func randSchub() {
-        let mitte = SchnittAusschnitt.randSchub(fingerX: Self.breite / 2, breite: Self.breite, rand: Self.rand)
-        #expect(mitte == 0)
-        let rechtsNah = SchnittAusschnitt.randSchub(fingerX: Self.breite - 10, breite: Self.breite, rand: Self.rand)
-        let rechtsFern = SchnittAusschnitt.randSchub(fingerX: Self.breite - 30, breite: Self.breite, rand: Self.rand)
-        #expect(rechtsNah > rechtsFern)
-        #expect(rechtsFern > 0)
-        let links = SchnittAusschnitt.randSchub(fingerX: 5, breite: Self.breite, rand: Self.rand)
-        #expect(links < 0)
-        let draussen = SchnittAusschnitt.randSchub(fingerX: Self.breite + 50, breite: Self.breite, rand: Self.rand)
-        #expect(draussen == SchnittAusschnitt.randSchubGroesst)
     }
 }
 
@@ -281,47 +210,6 @@ struct SLLosfilmenTests {
         let leer = Self.stand(FilmSitzung(plan: nil, tempo: nil, stand: FilmTakeStand()), [])
         #expect(leer.reihe.neu)
         #expect(!Self.stand(sitzung, s, phase: .aufnahme).reihe.neu)
-    }
-}
-
-@Suite("SL: Dreh-Timeline – Start-Maßstab")
-struct SLStartMassstabTests {
-    static let breite = 400.0
-    static let rand = 28.0
-    static var halb: Double { breite / 2 - rand }
-
-    static func start(filmMs: Int, zeigerMs: Int, gemerkt: SchnittMassstab = SchnittMassstab()) -> SchnittMassstab {
-        SchnittMassstab.start(gemerkt: gemerkt, filmMs: filmMs, zeigerMs: zeigerMs, breite: breite, rand: rand)
-    }
-
-    @Test("Zu Beginn passt der ganze Film neben den Zeiger: herausgezoomt, gerade so weit wie nötig")
-    func filmPasst() {
-        let film = 20_000
-        let m = Self.start(filmMs: film, zeigerMs: 0)
-        #expect(m.punkteJeSekunde < SchnittMassstab.anfang)
-        #expect(m.punkte(ms: film) <= Self.halb + 0.001)
-        #expect(m.punkte(ms: film) >= Self.halb - 0.001)
-    }
-
-    @Test("Kurzer Film: Der gemerkte Maßstab bleibt (näher heran wird nie gezoomt)")
-    func kurzBleibt() {
-        let gemerkt = SchnittMassstab(punkteJeSekunde: 30)
-        #expect(Self.start(filmMs: 2_000, zeigerMs: 0, gemerkt: gemerkt) == gemerkt)
-        #expect(Self.start(filmMs: 0, zeigerMs: 0, gemerkt: gemerkt) == gemerkt)
-    }
-
-    @Test("Steht der Zeiger mitten im Film, muss nur der längere Teil in die halbe Breite passen")
-    func zeigerInDerMitte() {
-        let film = 20_000
-        let vorn = Self.start(filmMs: film, zeigerMs: 0)
-        let mitte = Self.start(filmMs: film, zeigerMs: film / 2)
-        #expect(mitte.punkteJeSekunde > vorn.punkteJeSekunde)
-        #expect(mitte.punkte(ms: film / 2) <= Self.halb + 0.001)
-    }
-
-    @Test("Sehr langer Film: von selbst höchstens bis zu einer Minute auf 400 Punkten")
-    func langerFilm() {
-        #expect(Self.start(filmMs: 600_000, zeigerMs: 0).punkteJeSekunde == SchnittMassstab.startKleinst)
     }
 }
 

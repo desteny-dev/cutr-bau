@@ -17,6 +17,14 @@ public enum KorrekturArt: String, Codable, Hashable, Sendable, CaseIterable {
     case kritzelei
     /// Format 2 (DA17): eine Spanne in einer Aufnahme, die der Rohschnitt überspringt. Gehört zu keinem Teil.
     case auslassen
+    /// Auftrag SN: das Stück an einer Stelle (Dreh-Zeit) in zwei trennen. Das hintere trägt die Kennung dieser Korrektur.
+    case trennen
+    /// Auftrag SN: ein Stück aus dem Film nehmen (das Material bleibt).
+    case entfernen
+    /// Auftrag SN: Anfang und Ende eines getrennten Stücks (Dreh-Zeit).
+    case rand
+    /// Auftrag SN: Lautstärke eines Stücks und stumm.
+    case ton
 }
 
 /// Woher eine Auslassung kommt (nur die gespeicherten; gerechnete Auslassungen stehen nicht im Dokument).
@@ -114,6 +122,13 @@ public struct Korrektur: Codable, Hashable, Sendable, Identifiable {
     public var grund: String?
     /// auslassen
     public var zustand: AuslassenZustand?
+    /// trennen, entfernen, rand, ton, uebergang: das Stück, wenn der Teil getrennt ist – die Kennung der `trennen`-Korrektur, mit
+    /// der es beginnt. Fehlt = das ganze oder das vorderste Stück. (entfernen: `dazuId` = die Trennung, mit der es endet.)
+    public var stueckId: Kennung?
+    /// ton: 0…100 (Prozent; 100 = wie aufgenommen).
+    public var lautstaerke: Int?
+    /// ton: stumm (die Lautstärke bleibt gemerkt). Fehlt = nein.
+    public var stumm: Bool?
 
     public init(id: Kennung = Kennung(), teilId: Kennung?, art: KorrekturArt, angelegtAm: Zeitpunkt,
                 kamera: KameraBuchstabe? = nil, drehId: Kennung? = nil, takeNummer: Int? = nil,
@@ -121,7 +136,7 @@ public struct Korrektur: Codable, Hashable, Sendable, Identifiable {
                 aktion: BRollAktion? = nil, materialId: Kennung? = nil, vonMs: Int? = nil, dauerMs: Int? = nil,
                 stelleMs: Int? = nil, name: String? = nil, striche: [Strich]? = nil,
                 clip: Int? = nil, bisMs: Int? = nil, quelle: AuslassenQuelle? = nil, grund: String? = nil,
-                zustand: AuslassenZustand? = nil) {
+                zustand: AuslassenZustand? = nil, stueckId: Kennung? = nil, lautstaerke: Int? = nil, stumm: Bool? = nil) {
         self.id = id
         self.teilId = teilId
         self.art = art
@@ -145,6 +160,9 @@ public struct Korrektur: Codable, Hashable, Sendable, Identifiable {
         self.quelle = quelle
         self.grund = grund
         self.zustand = zustand
+        self.stueckId = stueckId
+        self.lautstaerke = lautstaerke
+        self.stumm = stumm
     }
 
     enum CodingKeys: String, CodingKey {
@@ -171,6 +189,19 @@ public struct Korrektur: Codable, Hashable, Sendable, Identifiable {
         case quelle
         case grund
         case zustand
+        case stueckId = "stueck_id"
+        case lautstaerke
+        case stumm
+    }
+
+    /// Steht im JSON in `stueck_korrekturen` statt in `korrekturen`: alles, was eine App vor Auftrag SN nicht kennt. Eine
+    /// unbekannte Art in `korrekturen` ließe dort den ganzen Abgleich scheitern; über eine unbekannte Liste liest sie hinweg.
+    var gehoertZumStueck: Bool {
+        switch art {
+        case .trennen, .entfernen, .rand, .ton: return true
+        case .uebergang: return stueckId != nil || dauerMs != nil
+        default: return false
+        }
     }
 
     // MARK: Anlegen je Art
@@ -206,8 +237,35 @@ public struct Korrektur: Codable, Hashable, Sendable, Identifiable {
         Korrektur(id: id, teilId: teil, art: .effekt, angelegtAm: am, stelleMs: stelleMs, name: name)
     }
 
-    public static func neuerUebergang(_ name: String, teil: Kennung, am: Zeitpunkt, id: Kennung = Kennung()) -> Korrektur {
-        Korrektur(id: id, teilId: teil, art: .uebergang, angelegtAm: am, name: name)
+    public static func neuerUebergang(_ name: String, dauerMs: Int? = nil, teil: Kennung, stueck: Kennung? = nil, am: Zeitpunkt,
+                                      id: Kennung = Kennung()) -> Korrektur {
+        Korrektur(id: id, teilId: teil, art: .uebergang, angelegtAm: am, dauerMs: dauerMs, name: name, stueckId: stueck)
+    }
+
+    /// `drehMs`: die Stelle in Dreh-Zeit. Gilt nur, solange der Teil diesen Take zeigt.
+    public static func neueTrennung(drehMs: Int, dreh: Kennung, nummer: Int, teil: Kennung, stueck: Kennung?, am: Zeitpunkt,
+                                    id: Kennung = Kennung()) -> Korrektur {
+        Korrektur(id: id, teilId: teil, art: .trennen, angelegtAm: am, drehId: dreh, takeNummer: nummer, vonMs: drehMs,
+                  stueckId: stueck)
+    }
+
+    /// Gilt nur für diesen Take und nur, solange das Stück an denselben Trennungen beginnt (`stueck`) und endet (`bisStueck`).
+    public static func neuesEntfernen(dreh: Kennung, nummer: Int, teil: Kennung, stueck: Kennung?, bisStueck: Kennung?, am: Zeitpunkt,
+                                      id: Kennung = Kennung()) -> Korrektur {
+        Korrektur(id: id, teilId: teil, art: .entfernen, angelegtAm: am, drehId: dreh, takeNummer: nummer, dazuId: bisStueck,
+                  stueckId: stueck)
+    }
+
+    public static func neuerRand(vonMs: Int, bisMs: Int, dreh: Kennung, nummer: Int, teil: Kennung, stueck: Kennung?, bisStueck: Kennung?,
+                                 am: Zeitpunkt, id: Kennung = Kennung()) -> Korrektur {
+        Korrektur(id: id, teilId: teil, art: .rand, angelegtAm: am, drehId: dreh, takeNummer: nummer, dazuId: bisStueck, vonMs: vonMs,
+                  bisMs: bisMs, stueckId: stueck)
+    }
+
+    public static func neuerTon(lautstaerke: Int, stumm: Bool, teil: Kennung, stueck: Kennung?, am: Zeitpunkt,
+                                id: Kennung = Kennung()) -> Korrektur {
+        Korrektur(id: id, teilId: teil, art: .ton, angelegtAm: am, stueckId: stueck, lautstaerke: lautstaerke,
+                  stumm: stumm ? true : nil)
     }
 
     public static func neueKritzelei(_ striche: [Strich], stelleMs: Int, dauerMs: Int, teil: Kennung, am: Zeitpunkt,
@@ -241,6 +299,8 @@ public struct SchnittDokument: Codable, Hashable, Sendable {
     public var korrekturen: [Korrektur]
     /// Kennungen zurückgenommener Korrekturen. Bleiben entfernt, auch wenn ein anderes Gerät sie noch hat.
     public var entfernt: [Kennung]
+    /// Einträge in `stueck_korrekturen`, die diese App nicht kennt (von einer neueren): unverändert behalten und mitgeschrieben.
+    var fremde: [JSONWert] = []
 
     public init(id: Kennung = Kennung(), schemaVersion: Int = Kodierung.schemaVersion, version: Int = 1,
                 geloeschtAm: Zeitpunkt? = nil, videoId: Kennung, hauptKamera: KameraBuchstabe? = nil,
@@ -265,7 +325,62 @@ public struct SchnittDokument: Codable, Hashable, Sendable {
         case hauptKamera = "haupt_kamera"
         case tonGeraet = "ton_geraet"
         case korrekturen
+        case stueckKorrekturen = "stueck_korrekturen"
         case entfernt
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Kennung.self, forKey: .id)
+        schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
+        version = try c.decode(Int.self, forKey: .version)
+        geloeschtAm = try c.decodeIfPresent(Zeitpunkt.self, forKey: .geloeschtAm)
+        videoId = try c.decode(Kennung.self, forKey: .videoId)
+        hauptKamera = try c.decodeIfPresent(KameraBuchstabe.self, forKey: .hauptKamera)
+        tonGeraet = try c.decodeIfPresent(KameraBuchstabe.self, forKey: .tonGeraet)
+        entfernt = try c.decode([Kennung].self, forKey: .entfernt)
+        korrekturen = try c.decode([Korrektur].self, forKey: .korrekturen)
+        guard let liste = try c.decodeIfPresent([StueckEintrag].self, forKey: .stueckKorrekturen), !liste.isEmpty else { return }
+        for e in liste {
+            switch e {
+            case .bekannt(let k): korrekturen.append(k)
+            case .fremd(let j): fremde.append(j)
+            }
+        }
+        // Eine Liste im Kern, in der Reihenfolge des Entstehens.
+        korrekturen.sort(by: Korrektur.frueher)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(schemaVersion, forKey: .schemaVersion)
+        try c.encode(version, forKey: .version)
+        try c.encodeIfPresent(geloeschtAm, forKey: .geloeschtAm)
+        try c.encode(videoId, forKey: .videoId)
+        try c.encodeIfPresent(hauptKamera, forKey: .hauptKamera)
+        try c.encodeIfPresent(tonGeraet, forKey: .tonGeraet)
+        try c.encode(korrekturen.filter { !$0.gehoertZumStueck }, forKey: .korrekturen)
+        let neue = korrekturen.filter { $0.gehoertZumStueck }.map { StueckEintrag.bekannt($0) } + fremde.map { StueckEintrag.fremd($0) }
+        if !neue.isEmpty { try c.encode(neue, forKey: .stueckKorrekturen) }
+        try c.encode(entfernt, forKey: .entfernt)
+    }
+
+    /// Ein Eintrag in `stueck_korrekturen`: eine Korrektur oder etwas, das erst eine neuere App kennt.
+    private enum StueckEintrag: Codable {
+        case bekannt(Korrektur)
+        case fremd(JSONWert)
+
+        init(from decoder: any Decoder) throws {
+            if let k = try? Korrektur(from: decoder) { self = .bekannt(k) } else { self = .fremd(try JSONWert(from: decoder)) }
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            switch self {
+            case .bekannt(let k): try k.encode(to: encoder)
+            case .fremd(let j): try j.encode(to: encoder)
+            }
+        }
     }
 
     /// Die Korrekturen, die gelten (ohne zurückgenommene), in der Reihenfolge, in der sie angelegt wurden.
@@ -309,6 +424,8 @@ extension SchnittDokument {
     public static let verschiebungMaxMs = 2000
     public static let stricheMax = 20
     public static let punkteMax = 200
+    /// Längste Dauer eines Übergangs.
+    public static let uebergangMaxMs = 2000
 
     /// Was dem Schnitt-Dokument fehlt, damit das Daten-Format es annimmt (leer = in Ordnung).
     public var maengel: [Mangel] {
@@ -344,9 +461,13 @@ extension SchnittDokument {
         case .bRoll: erlaubt = ["aktion", "dazu_id", "material_id", "von_ms", "dauer_ms"]
         case .sound: erlaubt = ["material_id", "stelle_ms"]
         case .effekt: erlaubt = ["name", "stelle_ms"]
-        case .uebergang: erlaubt = ["name"]
+        case .uebergang: erlaubt = ["name", "dauer_ms", "stueck_id"]
         case .kritzelei: erlaubt = ["stelle_ms", "dauer_ms", "striche"]
         case .auslassen: erlaubt = ["dreh_id", "clip", "von_ms", "bis_ms", "quelle", "grund", "zustand", "dazu_id"]
+        case .trennen: erlaubt = ["dreh_id", "take_nummer", "stueck_id", "von_ms"]
+        case .entfernen: erlaubt = ["dreh_id", "take_nummer", "stueck_id", "dazu_id"]
+        case .rand: erlaubt = ["dreh_id", "take_nummer", "stueck_id", "dazu_id", "von_ms", "bis_ms"]
+        case .ton: erlaubt = ["stueck_id", "lautstaerke", "stumm"]
         }
         let gesetzt: [(String, Bool)] = [
             ("kamera", k.kamera != nil), ("dreh_id", k.drehId != nil), ("take_nummer", k.takeNummer != nil),
@@ -355,6 +476,7 @@ extension SchnittDokument {
             ("von_ms", k.vonMs != nil), ("dauer_ms", k.dauerMs != nil), ("stelle_ms", k.stelleMs != nil),
             ("name", k.name != nil), ("striche", k.striche != nil), ("clip", k.clip != nil), ("bis_ms", k.bisMs != nil),
             ("quelle", k.quelle != nil), ("grund", k.grund != nil), ("zustand", k.zustand != nil),
+            ("stueck_id", k.stueckId != nil), ("lautstaerke", k.lautstaerke != nil), ("stumm", k.stumm != nil),
         ]
         for (feld, da) in gesetzt where da && !erlaubt.contains(feld) {
             m.wenn(true, p + "/" + feld, "Eine Korrektur „\(k.art.rawValue)“ hat ein fremdes Feld: \(feld).")
@@ -383,13 +505,31 @@ extension SchnittDokument {
                 m.wenn(n < 1 || n > 60, p + "/name", "Der Name muss 1 bis 60 Zeichen lang sein.")
             }
         }
+        func derTake() {
+            pflicht("dreh_id", k.drehId != nil)
+            pflicht("take_nummer", k.takeNummer != nil)
+            if let n = k.takeNummer { m.wenn(n < 1, p + "/take_nummer", "Die Take-Nummer beginnt bei 1.") }
+        }
         switch k.art {
         case .kamera:
             pflicht("kamera", k.kamera != nil)
         case .take:
-            pflicht("dreh_id", k.drehId != nil)
-            pflicht("take_nummer", k.takeNummer != nil)
-            if let n = k.takeNummer { m.wenn(n < 1, p + "/take_nummer", "Die Take-Nummer beginnt bei 1.") }
+            derTake()
+        case .trennen:
+            derTake()
+            stelle("von_ms", k.vonMs)
+        case .entfernen:
+            derTake()
+        case .rand:
+            derTake()
+            stelle("von_ms", k.vonMs)
+            pflicht("bis_ms", k.bisMs != nil)
+            if let von = k.vonMs, let bis = k.bisMs {
+                m.wenn(bis <= von, p + "/bis_ms", "Das Ende eines Stücks muss nach seinem Anfang liegen.")
+            }
+        case .ton:
+            pflicht("lautstaerke", k.lautstaerke != nil)
+            if let l = k.lautstaerke { m.wenn(l < 0 || l > 100, p + "/lautstaerke", "Die Lautstärke geht von 0 bis 100.") }
         case .schnitt:
             for (feld, wert) in [("anfang_ms", k.anfangMs), ("ende_ms", k.endeMs)] {
                 pflicht(feld, wert != nil)
@@ -423,6 +563,9 @@ extension SchnittDokument {
             stelle("stelle_ms", k.stelleMs)
         case .uebergang:
             name(k.name)
+            if let d = k.dauerMs {
+                m.wenn(d < 1 || d > uebergangMaxMs, p + "/dauer_ms", "Ein Übergang dauert höchstens 2 s.")
+            }
         case .auslassen:
             pflicht("dreh_id", k.drehId != nil)
             pflicht("clip", k.clip != nil)
@@ -523,6 +666,7 @@ extension SchnittDokument {
             d.entfernt.append(id)
             weg.insert(id)
         }
+        for f in anderes.fremde where !d.fremde.contains(f) { d.fremde.append(f) }
         if d.hauptKamera == nil { d.hauptKamera = anderes.hauptKamera }
         if d.tonGeraet == nil { d.tonGeraet = anderes.tonGeraet }
         return d

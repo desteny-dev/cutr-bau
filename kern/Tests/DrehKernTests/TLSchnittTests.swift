@@ -2,49 +2,26 @@ import Foundation
 import Testing
 @testable import DrehKern
 
-@Suite("TL: Timeline im Schnitt – Zeiger in der Mitte, Treffer, Fenster, Weiterlaufen am Rand")
+@Suite("TL: Streifen im Schnitt – Treffer, Fenster, Weiterlaufen am Rand")
 struct TLSchnittTests {
     private let breite = 400.0
     private let bildHoehe = 80.0
 
+    private let oben = SchnittAufteilung.streifenAb
+
+    /// `zeigerMs` steht in der Mitte (bei 200).
     private func ausschnitt(_ filmMs: Int, zeigerMs: Int = 0, punkte: Double = 48) -> TimelineAusschnitt {
-        let s = SchnittAusschnitt(massstab: SchnittMassstab(punkteJeSekunde: punkte), zeigerMs: zeigerMs)
-        return .mitte(s, filmMs: filmMs, breite: breite, rand: 42)
+        TimelineAusschnitt(gesamtMs: filmMs, breitePt: breite, randVorPt: breite / 2, randNachPt: breite / 2,
+                           groesstPunkte: SchnittMassstab.groesst, ganzHoechstens: 0.1)
+            .haltend(ms: Double(zeigerMs), beiX: breite / 2, punkte: punkte)
     }
 
     private func finger(_ a: SchnittAnsicht, zeigerMs: Int = 0, punkte: Double = 48, gewaehlt: Kennung? = nil) -> SchnittFinger {
-        SchnittFinger(ansicht: a, lage: .schnitt(breite: breite, bildHoehe: bildHoehe),
+        SchnittFinger(ansicht: a, lage: .streifen(breite: breite, streifen: bildHoehe),
                       ausschnitt: ausschnitt(a.film.dauerMs, zeigerMs: zeigerMs, punkte: punkte), gewaehlt: gewaehlt)
     }
 
     // MARK: Ausschnitt
-
-    @Test("Der Zeiger steht in der Mitte: am Anfang, am Ende und dazwischen; schieben geht genau von 0 bis zum Ende")
-    func zeigerMitte() {
-        for ms in [0, 7_300, 60_000] {
-            let a = ausschnitt(60_000, zeigerMs: ms)
-            #expect(abs(a.x(ms: Double(ms)) - 200) < 0.001)
-            #expect(abs(a.mitteMs - Double(ms)) < 0.001)
-        }
-        let a = ausschnitt(60_000, zeigerMs: 30_000)
-        #expect(abs(a.gescrollt(um: -99_999).mitteMs) < 0.001)
-        #expect(abs(a.gescrollt(um: 99_999).mitteMs - 60_000) < 0.001)
-        // Federn über das Ende: Der Zeiger bleibt im Film.
-        var federt = a
-        federt.versatzPt = a.maxVersatzPt + 80
-        #expect(federt.mitteMs == 60_000)
-        federt.versatzPt = a.minVersatzPt - 80
-        #expect(federt.mitteMs == 0)
-    }
-
-    @Test("Ganz herausgezoomt passt der Film zwischen die Ränder; hinein geht es bis zur größten Stufe")
-    func zoomGrenzen() {
-        let weit = ausschnitt(60_000, zeigerMs: 30_000, punkte: 0.2)
-        #expect(abs(weit.inhaltPt - (400 - 84)) < 0.001)
-        #expect(abs(weit.x(ms: 0) - 42) < 0.001)
-        let nah = ausschnitt(60_000, zeigerMs: 30_000, punkte: 9_999)
-        #expect(nah.punkteJeSekunde == SchnittMassstab.groesst)
-    }
 
     @Test("Vergrößern im Schnitt hält die Stelle unter den Fingern")
     func zoomUmPunkt() {
@@ -65,23 +42,12 @@ struct TLSchnittTests {
         #expect(a.gescrollt(um: 500).versatzPt == a.versatzPt)
     }
 
-    @Test("Die Höhen: Zeit und Lineal oben, dann die Bilder in genau der verlangten Höhe")
-    func hoehen() throws {
-        let l = TimelineLage.schnitt(breite: breite, bildHoehe: bildHoehe)
-        #expect(l.reihen == [TimelineBand(y: TimelineLage.schnittOben, hoehe: bildHoehe)])
-        let lineal = try #require(l.lineal)
-        #expect(lineal.ende <= TimelineLage.schnittOben)
-        // Auch die kleinste Höhe der Film-Seite behält ihr Lineal.
-        #expect(TimelineLage.schnitt(breite: breite, bildHoehe: 36).lineal != nil)
-        #expect(TimelineLage.schnitt(breite: breite, bildHoehe: 36).reihen[0].hoehe == 36)
-    }
-
     // MARK: Treffer
 
     @Test("Ein Tipp in die Mitte eines Stücks wählt es, auf eine Naht die Schnittstelle, aufs Lineal springt er")
     func tippBilder() throws {
         let a = SchnittAnsicht(SchnittBeispiel.bauen().stand)
-        let y = TimelineLage.schnittOben + bildHoehe / 2
+        let y = oben + bildHoehe / 2
         for s in a.stuecke where s.dauerMs > 3_000 {
             let mitte = (s.filmVonMs + s.filmBisMs) / 2
             let f = finger(a, zeigerMs: mitte)
@@ -95,28 +61,23 @@ struct TLSchnittTests {
         #expect(finger(a).tipp(x: 40, y: 20) == .leer)
     }
 
-    @Test("Unter den Bildern trifft ein Tipp die nächste Marke; ihre Fläche ist mindestens 44 breit")
-    func tippMarken() throws {
+    @Test("Unter den Bildern trifft ein Tipp nichts: Er hebt die Wahl auf")
+    func tippDarunter() throws {
         let a = SchnittAnsicht(SchnittBeispiel.bauen().stand)
-        let y = TimelineLage.schnittOben + bildHoehe + 20
         let p = try #require(a.pausen.first)
-        let f = finger(a, zeigerMs: p.filmMs, punkte: 200)
-        let r = f.flaeche(p)
-        #expect(r.breite >= 44)
-        #expect(f.tipp(x: r.x + r.breite / 2, y: y) == .waehlen(.pause(teil: p.teilId, drehVonMs: p.drehVonMs)))
-        for q in a.pausen { #expect(finger(a, zeigerMs: q.filmMs).flaeche(q).breite >= 44) }
+        #expect(finger(a, zeigerMs: p.filmMs, punkte: 200).tipp(x: 200, y: oben + bildHoehe + 8) == .leer)
     }
 
     @Test("Griffe gibt es nur am gewählten Stück und nur in der Bild-Zeile; ein Tipp auf den Griff ändert nichts")
     func griffe() throws {
         let a = SchnittAnsicht(SchnittBeispiel.bauen().stand)
         let s = try #require(a.stuecke.first { $0.dauerMs > 3_000 })
-        let y = TimelineLage.schnittOben + bildHoehe / 2
+        let y = oben + bildHoehe / 2
         let f = finger(a, zeigerMs: s.filmBisMs, gewaehlt: s.teilId)
         #expect(f.kante(x: 198, y: y) == .ende)
         #expect(f.tipp(x: 198, y: y) == .griff)
         #expect(f.kante(x: 198, y: 10) == nil)
-        #expect(f.kante(x: 198, y: TimelineLage.schnittOben + bildHoehe + 10) == nil)
+        #expect(f.kante(x: 198, y: oben + bildHoehe + 10) == nil)
         #expect(finger(a, zeigerMs: s.filmBisMs).kante(x: 198, y: y) == nil)
         #expect(finger(a, zeigerMs: s.filmVonMs, gewaehlt: s.teilId).kante(x: 202, y: y) == .anfang)
     }
@@ -125,7 +86,7 @@ struct TLSchnittTests {
     func rausGriffe() {
         let a = SchnittAnsicht(SchnittBeispiel.bauen().stand)
         let f = finger(a, zeigerMs: 5_000)
-        let y = TimelineLage.schnittOben + 10
+        let y = oben + 10
         // 48 Punkte je Sekunde: 5,0 s steht bei 200, 5,5 s bei 224.
         #expect(f.rausGriff(x: 195, y: y, vonMs: 5_000, bisMs: 5_500) == .anfang)
         #expect(f.rausGriff(x: 220, y: y, vonMs: 5_000, bisMs: 5_500) == .ende)
@@ -138,7 +99,7 @@ struct TLSchnittTests {
 
     @Test("Das feste Fenster deckt immer alles Sichtbare und bleibt beim Schieben lange dasselbe")
     func fenster() {
-        let l = TimelineLage.schnitt(breite: breite, bildHoehe: bildHoehe)
+        let l = TimelineLage.streifen(breite: breite, streifen: bildHoehe)
         let a = ausschnitt(60_000, zeigerMs: 0)
         var verschiedene: Set<Double> = []
         for schritt in 0...100 {
@@ -183,7 +144,7 @@ struct TLSchnittTests {
     @Test("Am Rand: Wer einen Griff schon im Streifen anfasst, schiebt noch nichts; weiter außen läuft die Timeline, höchstens so schnell")
     func randSchub() {
         func schub(_ x: Double, start: Double) -> Double {
-            SchnittAusschnitt.randSchub(fingerX: x, startX: start, breite: 400, rand: 44)
+            TimelineAusschnitt.randSchub(fingerX: x, startX: start, breite: 400, rand: 44)
         }
         #expect(schub(200, start: 200) == 0)
         #expect(schub(390, start: 390) == 0)
@@ -191,30 +152,11 @@ struct TLSchnittTests {
         #expect(schub(380, start: 200) > 0)
         #expect(schub(20, start: 200) < 0)
         #expect(schub(10, start: 10) == 0)
-        #expect(schub(400, start: 200) == SchnittAusschnitt.randSchubGroesst)
-        #expect(schub(-50, start: 200) == -SchnittAusschnitt.randSchubGroesst)
+        #expect(schub(400, start: 200) == TimelineAusschnitt.randSchubGroesst)
+        #expect(schub(-50, start: 200) == -TimelineAusschnitt.randSchubGroesst)
     }
 
-    @Test("Steht die Ansicht schon richtig, rückt nichts nach: gleiche Stelle und gleicher Maßstab")
-    func steht() {
-        let s = SchnittAusschnitt(massstab: SchnittMassstab(punkteJeSekunde: 40), zeigerMs: 12_345)
-        let a = TimelineAusschnitt.mitte(s, filmMs: 60_000, breite: breite, rand: 34)
-        #expect(a.steht(s))
-        #expect(!a.steht(SchnittAusschnitt(massstab: s.massstab, zeigerMs: 12_400)))
-        #expect(!a.steht(SchnittAusschnitt(massstab: SchnittMassstab(punkteJeSekunde: 41), zeigerMs: 12_345)))
-        #expect(a.mitLuft(TimelineLage.schnittLuft).steht(s))
-    }
-
-    @Test("Höhe der Timeline und Höhe der Bilder gehören zusammen; die Bilder liegen zwischen Lineal und Marken")
-    func hoehe() {
-        #expect(TimelineLage.schnittBildHoehe(hoehe: 150) == 68)
-        #expect(TimelineLage.schnittHoehe(bildHoehe: 68) == 150)
-        let band = TimelineLage.schnitt(breite: breite, bildHoehe: 68).reihen[0]
-        #expect(band.y == TimelineLage.schnittOben)
-        #expect(band.hoehe == 68)
-    }
-
-    @Test("Der Zeiger gleitet im Schnitt kürzer als bei der Aufnahme")
+    @Test("Der Zeiger gleitet so lange wie vorgegeben")
     func gleitenKurz() {
         var g = ZeigerGleiten(ms: 0, dauer: 60)
         g.zu(50, uhr: 1_000, gleitet: true)

@@ -7,13 +7,9 @@ import DrehKern
 
 struct FilmLaufSeite: View {
     @Bindable var lauf: DrehLauf
-    /// Eine andere Seite der App öffnen (aus dem Schnitt oder den Takes); der Dreh geht dafür zu. „Alle Takes“ öffnet dagegen ein
-    /// Blatt über dem Dreh (Auftrag FP2: Takes öffnen und schließen lässt den Dreh offen).
-    var oeffne: (Ziel) -> Void = { _ in }
     @Environment(AppZustand.self) private var zustand
     @Environment(\.openURL) private var oeffneAdresse
     @Environment(\.scenePhase) private var szene
-    @State private var takesOffen = false
 
     var body: some View {
         Group {
@@ -52,60 +48,6 @@ struct FilmLaufSeite: View {
         .rueckgaengigHinweis(Binding(get: { lauf.loeschHinweis }, set: { lauf.loeschHinweis = $0 })) { _ in
             lauf.loeschenZurueck()
         }
-        .blatt(istOffen: $takesOffen, titel: TakeSeitenText.titel) {
-            TakesSeite(videoId: lauf.videoId, oeffne: ziel)
-        }
-    }
-
-    /// Wohin ein Knopf aus Schnitt oder Takes führt: „Alle Takes“ als Blatt, „Schneiden“ in den Schnitt dieser Seite, alles andere
-    /// schließt den Dreh und öffnet die Seite.
-    private func ziel(_ ziel: Ziel) {
-        switch ziel {
-        case .takes(let videoId) where videoId == lauf.videoId:
-            takesOffen = true
-        case .schneiden(let videoId) where videoId == lauf.videoId:
-            takesOffen = false
-            lauf.modusWechseln(.schnitt)
-        default:
-            takesOffen = false
-            lauf.beenden()
-            oeffne(ziel)
-        }
-    }
-
-    private var aktionen: FilmSeitenAktionen {
-        var a = FilmSeitenAktionen()
-        a.schliessen = { lauf.beenden() }
-        a.modus = { lauf.modusWechseln($0) }
-        a.knopf = { lauf.filmKnopf($0) }
-        a.mitte = { lauf.mitte($0) }
-        a.antippen = { lauf.antippen($0) }
-        a.strich = { strich, ms in lauf.strichZiehen(strich, zuMs: ms) }
-        a.zeiger = { lauf.zeigerZiehen(zuMs: $0) }
-        a.neu = { lauf.neuesStueck() }
-        if lauf.kameraWechselMoeglich {
-            a.wenden = { lauf.kameraWechseln(lauf.kameraSeite == .vorn ? .hinten : .vorn) }
-        }
-        a.griffe = { lauf.griffeSetzen($0) }
-        a.textFaktor = { lauf.textFaktorSetzen($0) }
-        a.bildHilfen = { lauf.bildHilfenSetzen($0) }
-        a.kameraWaehlen = { lauf.kameraWaehlen($0) }
-        a.stichworte = { lauf.stichworteSetzen($0) }
-        a.loesung = { loesung in
-            if loesung == .einstellungen, let adresse = URL(string: UIApplication.openSettingsURLString) {
-                oeffneAdresse(adresse)
-            }
-            lauf.loesung(loesung)
-        }
-        a.take = { lauf.takeAnsehen($0) }
-        a.takeWaehlen = { lauf.takeWaehlen($0) }
-        a.takeLoeschen = { lauf.takeLoeschen($0) }
-        a.zurKamera = { lauf.zurKamera() }
-        a.fahne = { lauf.fahne() }
-        a.videoName = { lauf.videoNameSetzen($0) }
-        a.massstab = { lauf.massstabSetzen($0) }
-        a.verschieben = { teil, ms in lauf.stueckZiehen(teil, umMs: ms) }
-        return a
     }
 
     /// Auftrag KE: das Kamera-Blatt, sobald die Kamera ihre Werte kennt.
@@ -118,16 +60,12 @@ struct FilmLaufSeite: View {
                                 seiteWechseln: imBlatt ? { lauf.kameraWechseln($0) } : nil)
     }
 
-    /// Der Schnitt desselben Videos (mit Plan und beim Losfilmen); er beginnt an der Stelle des Zeigers, gibt seine Stelle beim
-    /// Verlassen zurück und hat denselben Maßstab wie die Dreh-Timeline (Auftrag FP2).
+    /// Der Schnitt desselben Videos (mit Plan und beim Losfilmen); er beginnt an der Stelle des Zeigers und gibt seine beim Verlassen
+    /// zurück.
     private var schnitt: some View {
         SchnittSeite(
-            videoId: lauf.videoId,
-            oeffne: ziel,
-            startBei: { lauf.filmStelle($0) },
-            beimVerlassen: { film, ms in lauf.schnittVerlassen(film, beiMs: ms) },
-            massstab: Binding(get: { lauf.merker.massstab }, set: { lauf.massstabSetzen($0) }),
-            sichernOben: false)
+            videoId: lauf.videoId, startBei: { lauf.filmStelle($0) },
+            beimVerlassen: { film, ms in lauf.schnittVerlassen(film, beiMs: ms) })
     }
 }
 

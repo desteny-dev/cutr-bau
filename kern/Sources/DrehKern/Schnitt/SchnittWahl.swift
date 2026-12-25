@@ -7,7 +7,7 @@ import Foundation
 public struct SchnittWahl: Hashable, Sendable {
     /// Die Stelle im Film (ms), an der der Zeiger steht.
     public private(set) var zeigerMs: Int
-    /// Der Teil des gewählten Stücks.
+    /// Das gewählte Stück (`SchnittAnsichtStueck.id`).
     public private(set) var teil: Kennung?
 
     public init(zeigerMs: Int = 0, teil: Kennung? = nil) {
@@ -17,14 +17,14 @@ public struct SchnittWahl: Hashable, Sendable {
 
     /// Am Anfang: der Zeiger vorn, das erste Stück gewählt.
     public static func anfang(in ansicht: SchnittAnsicht) -> SchnittWahl {
-        SchnittWahl(zeigerMs: 0, teil: ansicht.stuecke.first?.teilId)
+        SchnittWahl(zeigerMs: 0, teil: ansicht.stuecke.first?.id)
     }
 
     /// Der Zeiger auf eine Stelle (im Film gehalten); das Stück dort ist gewählt.
     public func zeiger(_ ms: Int, in ansicht: SchnittAnsicht) -> SchnittWahl {
         let ende = max(0, ansicht.dauerMs - 1)
         let neu = min(max(0, ms), ende)
-        return SchnittWahl(zeigerMs: neu, teil: ansicht.stueck(beiMs: neu)?.teilId ?? teil)
+        return SchnittWahl(zeigerMs: neu, teil: ansicht.stueck(beiMs: neu)?.id ?? teil)
     }
 
     /// Ein Stück wählen; der Zeiger springt an seinen Anfang, wenn er nicht schon darin steht.
@@ -81,12 +81,12 @@ public struct SchnittWahl: Hashable, Sendable {
 extension SchnittAnsicht {
     /// Wie das Stück heißt: „1.3 Flasche zeigen“ (Nummer im Plan und eingegebener Titel); ohne Gliederung der Titel des Teils.
     public func name(teil: Kennung) -> String {
-        if let k = lage.knoten(teil) { return k.knopfText }
+        if let k = lage.knoten(teilId(teil)) { return k.knopfText }
         return stueck(teil: teil)?.name ?? ""
     }
 
     /// Die Nummer des Stücks im Plan, „1.3“.
     public func kurzname(teil: Kennung) -> String {
-        lage.knoten(teil)?.kurzname ?? ""
+        lage.knoten(teilId(teil))?.kurzname ?? ""
     }
 }

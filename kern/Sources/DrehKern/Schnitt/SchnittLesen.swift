@@ -6,7 +6,7 @@ import Foundation
 extension SchnittAnsicht {
     /// Die Aufnahme des Stücks liegt (zum Teil) nicht auf diesem iPhone: dort bleibt der Film schwarz.
     public func fehlt(teil: Kennung) -> Bool {
-        film.stuecke.contains { $0.teilId == teil && $0.fehlt }
+        film.stuecke.contains { $0.id == teil && $0.fehlt }
     }
 
     /// Die Bewertung des Takes im Stück: deine, sonst die Empfehlung; nil, wenn es keine gibt.

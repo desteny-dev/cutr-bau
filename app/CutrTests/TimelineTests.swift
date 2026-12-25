@@ -302,31 +302,92 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(Double(neu), stelle, accuracy: 4_000)
     }
 
-    /// Im Schnitt läuft der Film unter dem Zeiger in der Mitte: Beim Loslassen stehen Spieler und Maßstab dort, wo die Timeline steht.
-    func testSchnittFilmLaeuftUnterDemZeiger() throws {
-        let b = SchnittBeispiel.bauen()
-        let bearbeitung = SchnittBearbeitung(b.stand)
-        let arbeit = SchnittArbeit(
-            bearbeitung: bearbeitung, spieler: FilmSpieler(still: bearbeitung.ansicht.film, positionMs: 0), filmOrdner: nil,
-            speichern: { _, _ in }, uhr: { SchnittBeispiel.jetzt(0) }, sicherer: nil)
-        let ansicht = try XCTUnwrap(arbeit.ansicht)
-        let probe = try zeige(SchnittTimeline(arbeit: arbeit, ansicht: ansicht).frame(width: 390))
-        let leer = try leereFlaeche(wie: probe.lauf.ausschnitt, hoehe: probe.huelle.bounds.height)
-        let (_, lauf) = try zeige(SchnittTimeline(arbeit: arbeit, ansicht: ansicht).frame(width: 390))
-        let vorher = arbeit.zeigerMs
-        let schieben = try messung(lauf, "Schieben Schnitt", wische(lauf, um: 60))
-        warte(0.3)
-        XCTAssertGreaterThan(arbeit.zeigerMs, vorher)
-        XCTAssertEqual(Double(arbeit.zeigerMs), lauf.ausschnitt.mitteMs, accuracy: 1)
+    // MARK: Schnitt (Auftrag SN)
 
-        // Die Schnitt-Seite wird gerade neu gebaut (Auftrag SN). Die alte baut ihre Kacheln beim Vergrößern je Schritt neu; das behebt erst
-        // die neue Seite mit `TimelineBrett`. Darum stehen Rechenzeit und Vergrößern hier nur im Protokoll. Für die neue Seite gehören
-        // `pruefeBilder` und `pruefeRechenzeit` für beide Gesten hierher.
-        _ = try messung(lauf, "Vergrößern Schnitt", zoome(lauf, schritte: 30))
-        pruefeBilder(schieben, leer: leer.schieben)
+    /// Der Streifen wie auf der Seite: Er bekommt nach jeder Änderung den neuen Film.
+    private struct StreifenAnsicht: View {
+        let arbeit: SchnittArbeit
+        let lauf = TimelineLauf()
+        let lage = TimelineLage.streifen(breite: 390, streifen: 84, schrift: 1)
+
+        var body: some View {
+            if let inhalt = arbeit.inhalt { SchnittTimeline(arbeit: arbeit, inhalt: inhalt, lauf: lauf, lage: lage) }
+        }
+    }
+
+    /// Der Film der Soll-Bilder (58 s, sechs Stücke) mit Bildern und Tonkurve, ohne Dateien.
+    private func sollArbeit() -> SchnittArbeit {
+        let soll = SchnittSollBeispiel.bauen()
+        let bearbeitung = SchnittBearbeitung(soll.stand)
+        return SchnittArbeit(
+            bearbeitung: bearbeitung, spieler: FilmSpieler(still: bearbeitung.ansicht.film, positionMs: 26_000), filmOrdner: nil,
+            speichern: { _, _ in }, uhr: { SchnittBeispiel.jetzt(0) }, sicherer: nil, bilder: KatalogBilder.aufnahme,
+            pegel: soll.pegel)
+    }
+
+    /// Schieben und Vergrößern im Schnitt sind so ruhig wie im Dreh, mit Bildern und Tonkurve; der Zeiger bleibt am Film.
+    func testSchnittSchiebenUndVergroessern() throws {
+        let arbeit = sollArbeit()
+        let probe = try zeige(StreifenAnsicht(arbeit: arbeit))
+        let leer = try leereFlaeche(wie: probe.lauf.ausschnitt, hoehe: probe.huelle.bounds.height)
+        let (_, lauf) = try zeige(StreifenAnsicht(arbeit: arbeit))
+        let brett = try XCTUnwrap(fenster.flatMap { Self.suche(SchnittBrettAnsicht.self, in: $0) }, "Kein Film-Streifen im Fenster")
+
+        // Der Schnitt geht mit dem ganzen Film auf. Vergrößern: Der Film unter den Fingern bleibt stehen.
+        let ganz = lauf.ausschnitt
+        let mitte = ganz.breitePt / 2
+        let msMitte = ganz.ms(beiX: mitte)
+        var gezeigt = brett.gezeigt
+        let vergroessern = try messung(lauf, "Vergrößern Schnitt", zoome(lauf, schritte: 60))
+        XCTAssertGreaterThanOrEqual(brett.gezeigt - gezeigt, 30)
+        XCTAssertGreaterThan(lauf.ausschnitt.punkteJeSekunde, 2 * ganz.punkteJeSekunde)
+        XCTAssertEqual(lauf.ausschnitt.x(ms: msMitte), mitte, accuracy: 1)
         let gross = lauf.ausschnitt
         warte(0.5)
-        XCTAssertEqual(arbeit.massstab.punkteJeSekunde, gross.punkteJeSekunde, accuracy: 0.001)
-        XCTAssertEqual(lauf.ausschnitt.versatzPt, gross.versatzPt, accuracy: 1)
+        XCTAssertEqual(lauf.ausschnitt, gross)
+
+        // Schieben: Am Ende rückt nichts nach, und der Film bleibt, wo er war.
+        gezeigt = brett.gezeigt
+        let schieben = try messung(lauf, "Schieben Schnitt", wische(lauf, um: 150))
+        XCTAssertGreaterThanOrEqual(brett.gezeigt - gezeigt, 30)
+        warte(0.5)
+        XCTAssertEqual(lauf.ausschnitt.versatzPt, gross.versatzPt + 150, accuracy: 0.01)
+        XCTAssertEqual(arbeit.zeigerMs, 26_000)
+
+        // Derselbe Weg noch einmal: Ebenen, die im Bild bleiben, entstehen nicht neu.
+        let gebaut = brett.gebaut
+        wische(lauf, um: -20)
+        XCTAssertLessThanOrEqual(brett.gebaut - gebaut, 4)
+
+        for (m, ohne) in [(vergroessern, leer.vergroessern), (schieben, leer.schieben)] {
+            pruefeBilder(m, leer: ohne)
+            pruefeRechenzeit(m)
+        }
+    }
+
+    /// Die rechte Kante eines gewählten Stücks: Der Finger zieht, der Film ändert sich beim Loslassen, eine Änderung.
+    func testSchnittKanteZiehen() throws {
+        let arbeit = sollArbeit()
+        arbeit.waehle(stueck: SchnittSollBeispiel.b, beiMs: 26_000)
+        let (huelle, lauf) = try zeige(StreifenAnsicht(arbeit: arbeit))
+        let vorher = try XCTUnwrap(arbeit.ansicht?.stueck(teil: SchnittSollBeispiel.b))
+        let y = huelle.bounds.midY
+        let von = CGPoint(x: lauf.ausschnitt.x(ms: Double(vorher.filmBisMs)), y: y)
+        XCTAssertTrue(huelle.bedienung.fasstAn(von), "Kein Griff an der Kante")
+        huelle.bedienung.griff(.beginnt, von)
+        XCTAssertTrue(arbeit.kanteAktiv)
+        // Die Ansicht geht erst nah heran.
+        warte(0.6)
+        let zeiten = bewege(schritte: 30) { i in huelle.bedienung.griff(.zieht, CGPoint(x: von.x - CGFloat(i) * 2, y: y)) }
+        XCTAssertEqual(arbeit.ansicht?.stueck(teil: SchnittSollBeispiel.b)?.dauerMs, vorher.dauerMs)
+        XCTAssertLessThan(arbeit.zug?.umMs ?? 0, 0)
+        huelle.bedienung.griff(.endet, CGPoint(x: von.x - 60, y: y))
+        warte(1)
+        let kante = try messung(lauf, "Kante", zeiten)
+        pruefeRechenzeit(kante)
+        XCTAssertFalse(arbeit.kanteOffen)
+        let nachher = try XCTUnwrap(arbeit.ansicht?.stueck(teil: SchnittSollBeispiel.b))
+        XCTAssertLessThan(nachher.dauerMs, vorher.dauerMs)
+        XCTAssertEqual(nachher.filmVonMs, vorher.filmVonMs)
     }
 }

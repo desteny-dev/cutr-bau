@@ -114,6 +114,14 @@ public enum SchnittKorrekturen {
             case .abgelehnt?: return "Stelle bleibt"
             case .gilt?, nil: return "Stelle raus"
             }
+        case .trennen:
+            return "Getrennt"
+        case .entfernen:
+            return "Stück entfernt"
+        case .rand:
+            return "Kante gezogen"
+        case .ton:
+            return k.stumm == true ? "Ton stumm" : "Lautstärke " + String(k.lautstaerke ?? 100) + " %"
         }
     }
 
@@ -137,11 +145,13 @@ public enum SchnittKorrekturen {
             let spaeter = alle[(i + 1)...]
             let ueberholt: Bool
             switch k.art {
-            case .kamera, .take, .schnitt, .uebergang:
+            case .kamera, .take, .schnitt:
                 ueberholt = spaeter.contains { $0.art == k.art }
+            case .uebergang, .ton, .rand:
+                ueberholt = spaeter.contains { $0.art == k.art && $0.stueckId == k.stueckId }
             case .overlayText:
                 ueberholt = spaeter.contains { $0.art == .overlayText && $0.dazuId == k.dazuId }
-            case .bRoll, .sound, .effekt, .kritzelei, .auslassen:
+            case .bRoll, .sound, .effekt, .kritzelei, .auslassen, .trennen, .entfernen:
                 ueberholt = false
             }
             return KorrekturZeile(korrektur: k, text: klartext(k, material: material), gilt: !ueberholt)

@@ -67,21 +67,21 @@ public enum TimelineGriff: Hashable, Sendable {
 }
 
 public struct TimelineLage: Hashable, Sendable {
-    public let art: TimelineArt
-    public let breite: Double
-    public let hoehe: Double
+    public internal(set) var art: TimelineArt
+    public internal(set) var breite: Double
+    public internal(set) var hoehe: Double
     /// Die Zeit am Zeiger.
-    public let kapsel: TimelineBand
+    public internal(set) var kapsel: TimelineBand
     /// Lineal; nil, wenn die Timeline flach ist.
-    public let lineal: TimelineBand?
+    public internal(set) var lineal: TimelineBand?
     /// Die Reihen von oben (Kapitel, Szenen, Abschnitte; ohne Plan eine).
-    public let reihen: [TimelineBand]
+    public internal(set) var reihen: [TimelineBand]
     /// Der Strich des Zeigers.
-    public let zeiger: TimelineBand
+    public internal(set) var zeiger: TimelineBand
     /// Die senkrechten roten Striche; ihr waagrechter Balken liegt an der Oberkante.
-    public let striche: TimelineBand
+    public internal(set) var striche: TimelineBand
     /// Die roten Griffe unter den Reihen; nil bei der Aufnahme und ohne Plan.
-    public let griffe: TimelineBand?
+    public internal(set) var griffe: TimelineBand?
     /// Die Schrift-Einstellung des iPhones: 1 = normal (`DrehAufteilung.schriftFaktor`).
     public let schrift: Double
 
@@ -387,7 +387,9 @@ extension TimelineLage {
         var fest = a
         fest.versatzPt = (a.versatzPt / halb).rounded(.down) * halb
         fest.breitePt = halb * 3
-        return (TimelineLage(breite: halb * 3, hoehe: hoehe, reihen: reihen.count, mitPlan: art != .ohnePlan, schrift: schrift), fest)
+        var lang = self
+        lang.breite = halb * 3
+        return (lang, fest)
     }
 }
 

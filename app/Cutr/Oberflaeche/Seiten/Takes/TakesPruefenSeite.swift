@@ -11,8 +11,6 @@ struct TakesPruefenSeite: View {
     @Environment(AppZustand.self) private var zustand
     let videoId: Kennung
     let knotenId: Kennung?
-    /// D11: öffnet eine Seite tiefer (die Schnitt-Seite) im Stapel des Tabs.
-    var oeffne: (Ziel) -> Void = { _ in }
 
     var body: some View {
         let lage = zustand.video(kennung: videoId).flatMap { zustand.takeLage(von: $0) }
@@ -21,7 +19,7 @@ struct TakesPruefenSeite: View {
                 PruefenAnsicht(
                     lage: lage, knotenId: knotenId, jetzt: { zustand.jetzt },
                     tippen: { ereignisse in Task { await zustand.takeTippen(ereignisse) } },
-                    schnitt: { oeffne(.schneiden(videoId)) })
+                    schnitt: { zustand.schnittWunsch = videoId })
             }
         }
         .background(Farbe.hintergrund.wert)

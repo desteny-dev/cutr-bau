@@ -83,6 +83,12 @@ struct SchnittDokumentTests {
             .neueKritzelei([K.strich], stelleMs: 0, dauerMs: 1_000, teil: K.teil1, am: K.spaeter(9)),
             .neueAuslassung(dreh: RohBau.dreh1, clip: 1, vonMs: 4_000, bisMs: 5_500, quelle: .ki, zustand: .vorschlag,
                             grund: "versprecher", am: K.spaeter(10)),
+            .neueTrennung(drehMs: 4_000, dreh: RohBau.dreh1, nummer: 1, teil: K.teil1, stueck: nil, am: K.spaeter(11), id: K.id(2)),
+            .neuerRand(vonMs: 4_100, bisMs: 6_000, dreh: RohBau.dreh1, nummer: 1, teil: K.teil1, stueck: K.id(2), bisStueck: nil,
+                       am: K.spaeter(12)),
+            .neuerTon(lautstaerke: 60, stumm: true, teil: K.teil1, stueck: K.id(2), am: K.spaeter(13)),
+            .neuesEntfernen(dreh: RohBau.dreh1, nummer: 1, teil: K.teil1, stueck: nil, bisStueck: K.id(2), am: K.spaeter(14)),
+            .neuerUebergang("Blende", dauerMs: 500, teil: K.teil1, stueck: K.id(2), am: K.spaeter(15)),
         ]
         let d = K.dokument(alle)
         let zurueck = try Kodierung.lesen(SchnittDokument.self, aus: Kodierung.schreiben(d))

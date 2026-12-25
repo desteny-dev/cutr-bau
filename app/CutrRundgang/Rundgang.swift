@@ -162,6 +162,9 @@ final class Rundgang: XCTestCase {
         try schritt("Schnitt: ein Stück kürzen") { try stueckKuerzen() }
         try schritt("Kein „Aufnahme fehlt“ im Schnitt", weich: true) { try pruefeKeineFehlendeAufnahme() }
         try schritt("Schnitt: anderen Take wählen") { try anderenTakeWaehlen() }
+        try schritt("Schalter Liste | Raster bei den Takes 10-mal schnell", weich: true) { try takesUmschalten() }
+        // Vor dem Merken: Weg 3a zeigt dann, dass ein getrenntes Stück den Neustart übersteht.
+        try schritt("Schnitt: ein Stück trennen", weich: true) { try stueckTrennen(0) }
         schnittVorNeustart = schnittMerkmale()
         videoVorNeustart = RundgangZiele.videoMitPlan
         kanalVorNeustart = (kennung: "", name: RundgangZiele.kanalName)
@@ -424,17 +427,12 @@ final class Rundgang: XCTestCase {
             }
         }
         try schritt("Kein „Aufnahme fehlt“ im Schnitt", weich: true) { try pruefeKeineFehlendeAufnahme() }
+        // Das Beispiel aus Auftrag SN: das zweite Stück in der Mitte trennen, die hintere Hälfte weg, eine Blende von 0,5 s zwischen
+        // die letzten beiden, sichern. `filmSichern` misst den Film in Fotos.
+        try schritt("Zweites Stück am Zeiger trennen") { try stueckTrennen(1) }
+        try schritt("Hintere Hälfte entfernen") { try stueckEntfernen(2) }
+        try schritt("Blende von 0,5 s zwischen den letzten beiden") { try blendeSetzen(naht: 1) }
         try schritt("Film sichern (Fotos des Simulators)") { try filmSichern() }
-        try schritt("Schalter Liste | Raster bei den Takes 10-mal schnell", weich: true) {
-            try tippe(RundgangZiele.schnittStueck(0))
-            try tippe(RundgangZiele.schnittTakes, frist: 5)
-            _ = warte(10) { self.da(RundgangZiele.schalterSchnittTakes) }
-            let umgeschaltet = Result { try schalterSchnell([RundgangZiele.schalterSchnittTakes]) }
-            let geschaltet = vermerk
-            if da(RundgangZiele.blattZu) { try tippe(RundgangZiele.blattZu, frist: 2) }
-            vermerk = geschaltet
-            try umgeschaltet.get()
-        }
     }
 
     // MARK: - Weg 5: Dreh-Seite
@@ -1511,7 +1509,6 @@ final class Rundgang: XCTestCase {
     private func anderenTakeWaehlen() throws {
         try tippe(RundgangZiele.schnittStueck(0))
         let vorher = Self.takeNummer(wert(RundgangZiele.schnittStueck(0)))
-        try tippe(RundgangZiele.schnittTakes, frist: 5)
         try warteAuf(RundgangZiele.schnittTake, frist: 10)
         let praefix = RundgangZiele.schnittTake.kennung
         var nummern: [Int] = []
@@ -1521,7 +1518,7 @@ final class Rundgang: XCTestCase {
         guard let andere = nummern.first(where: { $0 != vorher }) else {
             throw RundgangFehler(gesucht: "einen zweiten Take beim ersten Stück", stattdessen: "Takes: \(nummern)")
         }
-        try tippe(RundgangStelle(absicht: "Take \(andere) (Schnitt)", kennung: praefix + String(andere)))
+        try tippeUnten(RundgangStelle(absicht: "Take \(andere) (Schnitt)", kennung: praefix + String(andere)))
         let gewechselt = warte(5) {
             Self.takeNummer(self.wert(RundgangZiele.schnittStueck(0))) == andere
         }
@@ -1531,19 +1528,104 @@ final class Rundgang: XCTestCase {
                 gesucht: "Stück 1 mit Take \(andere)",
                 stattdessen: wert(RundgangZiele.schnittStueck(0)))
         }
-        if da(RundgangZiele.blattZu) { try tippe(RundgangZiele.blattZu, frist: 2) }
     }
 
-    /// Auftrag SI: tippt „Film sichern“ oben rechts, wartet auf „In Fotos ansehen“ und prüft die Länge: Der Wert der Karte nennt,
+    /// Tippt etwas im Bereich unter der Timeline an. Liegt es tiefer, rollt der Finger nur dort (`insBild` wischt in der Mitte des
+    /// Bildschirms, im Schnitt liegen da der Griff und die Timeline).
+    private func tippeUnten(_ stelle: RundgangStelle) throws {
+        let element = try warteAuf(stelle, frist: 5)
+        for _ in 0..<4 {
+            if element.isHittable { break }
+            let fenster = app.windows.firstMatch.frame
+            let von = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: fenster.midX, dy: fenster.maxY - 80))
+            von.press(forDuration: 0.05, thenDragTo: von.withOffset(CGVector(dx: 0, dy: -140)))
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+        guard element.exists, element.isHittable else { throw fehlt(stelle) }
+        element.tap()
+    }
+
+    /// Auftrag SN: Liste | Raster steht in der Liste hinter dem letzten Take, im Raster oben; darum nicht über `schalterSchnell`.
+    /// Bei nur einem Take gibt es den Schalter nicht, das erste Stück aus Weg 1 hat zwei.
+    private func takesUmschalten() throws {
+        var tipps = 0
+        for _ in 0..<Self.schalterRunden {
+            for ziel in [RundgangZiele.takesRaster, RundgangZiele.takesListe] {
+                try tippeUnten(ziel)
+                tipps += 1
+            }
+        }
+        guard app.state == .runningForeground, warte(3, { self.gewaehlt(RundgangZiele.takesListe) }) else {
+            throw RundgangFehler(gesucht: "„Liste“ gewählt nach \(tipps) schnellen Tipps", stattdessen: sichtbar())
+        }
+        schalterGeprueft.insert(RundgangZiele.schalterSchnittTakes.absicht)
+        vermerk = "\(tipps) Tipps."
+    }
+
+    /// Wählt ein Stück, der Zeiger steht dann darin, und trennt es dort: ein Stück mehr, der Film bleibt gleich lang.
+    private func stueckTrennen(_ stelle: Int) throws {
+        let vorher = schnittWerte()
+        let filmVorher = gesamtSekunden()
+        try tippe(RundgangZiele.schnittStueck(stelle))
+        if !warte(2, { self.finde(RundgangZiele.trennen).exists && self.finde(RundgangZiele.trennen).isEnabled }), vorher.count > 1 {
+            // Der Zeiger steht schon im Stück, aber an seinem Rand: über das Stück daneben kommt er in die Mitte.
+            try tippe(RundgangZiele.schnittStueck(stelle == 0 ? 1 : stelle - 1))
+            try tippe(RundgangZiele.schnittStueck(stelle))
+        }
+        guard warte(3, { self.finde(RundgangZiele.trennen).exists && self.finde(RundgangZiele.trennen).isEnabled }) else {
+            throw RundgangFehler(
+                gesucht: "„Trennen“ bereit, Zeiger mitten in Stück \(stelle + 1)",
+                stattdessen: "Film \(wert(RundgangZiele.schnittFilm)); " + vorher.joined(separator: "; "))
+        }
+        try tippe(RundgangZiele.trennen)
+        let getrennt = warte(5) { self.schnittWerte().count == vorher.count + 1 }
+        vermerk = schnittWerte().joined(separator: "; ")
+        if !getrennt || gesamtSekunden() != filmVorher {
+            throw RundgangFehler(
+                gesucht: "\(vorher.count + 1) Stücke und der Film so lang wie vorher (\(filmVorher ?? -1) s)",
+                stattdessen: "Film \(wert(RundgangZiele.schnittFilm)); " + vermerk)
+        }
+    }
+
+    /// Wählt ein Stück und nimmt es aus dem Film: ein Stück weniger, der Film ist kürzer.
+    private func stueckEntfernen(_ stelle: Int) throws {
+        let vorher = schnittWerte()
+        let filmVorher = gesamtSekunden() ?? 0
+        try tippe(RundgangZiele.schnittStueck(stelle))
+        try tippe(RundgangZiele.entfernen, frist: 5)
+        let weg = warte(5) { self.schnittWerte().count == vorher.count - 1 && (self.gesamtSekunden() ?? Int.max) < filmVorher }
+        vermerk = "Film \(filmVorher) s → \(gesamtSekunden() ?? -1) s; " + schnittWerte().joined(separator: "; ")
+        if !weg {
+            throw RundgangFehler(gesucht: "\(vorher.count - 1) Stücke und einen kürzeren Film", stattdessen: vermerk)
+        }
+    }
+
+    /// Setzt eine Blende an eine Schnittstelle; ihre Dauer steht danach auf 0,5 s, der Film bleibt gleich lang.
+    private func blendeSetzen(naht: Int) throws {
+        let filmVorher = gesamtSekunden()
+        try tippe(RundgangZiele.schnittNaht(naht), frist: 5)
+        try tippe(RundgangZiele.uebergangBlende, frist: 5)
+        let gesetzt = warte(5) {
+            self.gewaehlt(RundgangZiele.uebergangBlende) && self.wert(RundgangZiele.uebergangDauer) == "0,5 s"
+        }
+        vermerk = "Dauer „" + wert(RundgangZiele.uebergangDauer) + "“, Film \(gesamtSekunden() ?? -1) s."
+        if !gesetzt || gesamtSekunden() != filmVorher {
+            throw RundgangFehler(
+                gesucht: "eine Blende von 0,5 s und der Film so lang wie vorher (\(filmVorher ?? -1) s)", stattdessen: vermerk)
+        }
+    }
+
+    /// Auftrag SI: tippt „Film sichern“ oben rechts, wartet auf „In Fotos ansehen“ und prüft die Länge: Der Wert des Knopfes nennt,
     /// wie lang der Film in Fotos ist und wie lang er im Schnitt war („In Fotos N ms, im Schnitt M ms“). Beide müssen bis auf
     /// `fotosSpielraumMs` gleich sein, und die Schnitt-Länge muss zur Zeit über der Timeline passen (die zeigt nur ganze Sekunden).
     /// Auftrag AF: Darf Cutr Fotos nicht lesen, steht dort „Datei N ms, im Schnitt M ms“. Dann misst der Test den Film selbst nach:
     /// die neue Datei im Fotos-Ordner des Simulators (`filmImFotosOrdner`). Findet er sie nicht, gilt die Datei, die nach Fotos ging.
     private func filmSichern() throws {
         let start = Date()
-        // Steht noch die Karte von einem früheren Sichern, erst schließen: sonst gälte ihr „In Fotos ansehen“ als neues Ergebnis.
+        // Steht noch das Ergebnis von einem früheren Sichern da, erst weg damit (es geht, sobald man etwas anderes antippt): sonst
+        // gälte sein „In Fotos ansehen“ als neues.
         if da(RundgangZiele.filmInFotos) || da(RundgangZiele.filmSichernNochmal) {
-            try tippe(RundgangZiele.filmSichernSchliessen, frist: 3)
+            try tippe(RundgangZiele.schnittStueck(0), frist: 3)
             _ = warte(3) { !self.da(RundgangZiele.filmInFotos) && !self.da(RundgangZiele.filmSichernNochmal) }
         }
         let filmSekunden = gesamtSekunden()

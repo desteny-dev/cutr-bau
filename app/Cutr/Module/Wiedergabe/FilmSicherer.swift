@@ -28,6 +28,8 @@ final class FilmSicherer {
     /// Datei, die nach Fotos ging) und so lang war er im Schnitt.
     private(set) var gesichertMs: Int?
     private(set) var gesichertFilmMs: Int?
+    /// Wie groß das Bild der Datei ist („4K“); nil, wenn sie es nicht sagt.
+    private(set) var gesichertGroesse: String?
     /// Kommt `gesichertMs` aus Fotos (sonst aus der Datei, weil Cutr Fotos nicht lesen darf)? Dann misst der Rundgang selbst nach.
     private(set) var gesichertAusFotos = false
     /// Der Film, den „Film sichern“ sichert: derselbe, den der Schnitt zeigt (`SchnittArbeit` setzt ihn bei jeder Änderung).
@@ -40,15 +42,16 @@ final class FilmSicherer {
     ///   - stand: wo das Sichern steht; anders als `.bereit` nur für den Katalog (ein stehendes Bild ohne Bau).
     ///   - fortschritt: 0 … 1, nur für den Katalog.
     ///   - aktiv: nur für den Katalog: der Knopf aktiv, ohne dass es etwas zu sichern gibt.
-    ///   - gesichertMs, gesichertFilmMs, ausFotos: nur für den Katalog (die Längen nach dem Sichern).
+    ///   - gesichertMs, gesichertFilmMs, ausFotos, groesse: nur für den Katalog (was nach dem Sichern dasteht).
     init(still stand: Stand = .bereit, fortschritt: Double = 0, aktiv: Bool = false, gesichertMs: Int? = nil,
-         gesichertFilmMs: Int? = nil, ausFotos: Bool = true) {
+         gesichertFilmMs: Int? = nil, ausFotos: Bool = true, groesse: String? = nil) {
         self.stand = stand
         self.fortschritt = fortschritt
         stillAktiv = aktiv
         self.gesichertMs = gesichertMs
         self.gesichertFilmMs = gesichertFilmMs
         gesichertAusFotos = ausFotos
+        gesichertGroesse = groesse
     }
 
     /// Es gibt etwas zu sichern und gerade baut nichts (der Knopf ist dann aktiv).
@@ -72,6 +75,7 @@ final class FilmSicherer {
         gesichertMs = nil
         gesichertFilmMs = nil
         gesichertAusFotos = false
+        gesichertGroesse = nil
         arbeit = Task { await self.bauen(film: film, ordner: ordner) }
     }
 
@@ -136,6 +140,7 @@ final class FilmSicherer {
             return
         }
         let dateiMs = await Self.laengeMs(ziel)
+        let groesse = await Self.groesse(ziel)
         do {
             let kennung = try await Self.inFotosLegen(ziel)
             let inFotosMs = await Self.laengeInFotos(kennung)
@@ -150,6 +155,7 @@ final class FilmSicherer {
             gesichertMs = laenge
             gesichertFilmMs = film.dauerMs
             gesichertAusFotos = inFotosMs != nil
+            gesichertGroesse = groesse
             stand = .fertig
         } catch {
             Protokoll.schreib("film", "In Fotos legen ging nicht (\(gebaut.name)): \(error)")
@@ -191,6 +197,13 @@ final class FilmSicherer {
     private nonisolated static func laengeMs(_ datei: URL) async -> Int? {
         guard let dauer = try? await AVURLAsset(url: datei).load(.duration), dauer.seconds.isFinite else { return nil }
         return Int((dauer.seconds * 1000).rounded())
+    }
+
+    /// Wie groß das Bild einer Datei ist, in dem Wort, das der Nutzer kennt (Kern `SchnittTexte.aufloesung`).
+    private nonisolated static func groesse(_ datei: URL) async -> String? {
+        guard let spur = try? await AVURLAsset(url: datei).loadTracks(withMediaType: .video).first,
+              let mass = try? await spur.load(.naturalSize) else { return nil }
+        return SchnittTexte.aufloesung(breite: Int(abs(mass.width).rounded()), hoehe: Int(abs(mass.height).rounded()))
     }
 
     /// Fotos ruft den Block auf einem eigenen Faden; darum steht er außerhalb des Haupt-Akteurs. Gibt die Kennung des neuen

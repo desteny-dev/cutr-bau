@@ -1,15 +1,13 @@
 @preconcurrency import AVFoundation
-import CoreImage
 import Foundation
 import DrehKern
 
-/// Was Spieler und „Film sichern“ abspielen: die Stücke hintereinander und, bei Schnitten „Über Schwarz“, die Blenden für Bild
-/// und Ton. Beide nehmen denselben Aufbau: Was man ansieht, wird auch gesichert.
+/// Was Spieler und „Film sichern“ abspielen: die Stücke hintereinander, dazu die Übergänge und die Lautstärke je Stück. Beide nehmen denselben Aufbau: Was man ansieht, wird auch gesichert.
 struct FilmAufbau {
     let komposition: AVMutableComposition
-    /// Die Blenden des Bildes; nil = kein Schnitt „Über Schwarz“ (dann zeichnet AVFoundation die Spur unverändert).
+    /// Die Übergänge im Bild; nil = nur harte Schnitte (dann zeichnet AVFoundation die Spur unverändert).
     let bild: AVVideoComposition?
-    /// Die Blenden des Tons; nil = kein Schnitt „Über Schwarz“ oder kein Ton.
+    /// Lautstärke je Stück und Übergänge im Ton; nil = überall voll oder kein Ton.
     let ton: AVAudioMix?
     /// Auftrag SI: Mindestens ein Stück hat ein Bild aus einer Datei (sonst gibt es nichts zu sichern).
     let hatBild: Bool
@@ -26,7 +24,7 @@ struct FilmAufbau {
 }
 
 /// Legt die Stücke eines Films (Kern) hintereinander in eine Komposition. Spieler und „Film sichern“ nehmen dieselbe:
-/// Was man ansieht, wird auch gesichert. Wann und wie stark geblendet wird, rechnet der Kern (`Film.blenden`, `deckkraft`).
+/// Was man ansieht, wird auch gesichert. Wann und wie stark geblendet wird, rechnet der Kern (`Film.blenden`, `blendSpur`, `tonRampen`).
 /// Auftrag SI: Was in welche Spur kommt, rechnet der Kern (`Film.spurPlan`): Kein Stück verlangt mehr, als seine Datei hat, und
 /// jede Lücke ist eine leere Stelle, so lang wie vorgesehen. Eine Spur ohne eine einzige Datei (Ton im Simulator) kommt gar
 /// nicht erst in die Komposition: Eine leere Spur lässt den Bau mit „Operation Stopped“ scheitern.
@@ -47,8 +45,10 @@ enum FilmKomposition {
         let tonPlan = film.spurPlan(.ton, dateiMs: tonDateien.mapValues(\.ms))
         let hatBild = bildPlan.contains { $0.istDatei }
         let hatTon = tonPlan.contains { $0.istDatei }
+        var bildSpur: AVMutableCompositionTrack?
         if hatBild, let spur = komposition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) {
             if let drehung = einlegen(bildPlan, dateien: bildDateien, in: spur) { spur.preferredTransform = drehung }
+            bildSpur = spur
         }
         var tonSpur: AVMutableCompositionTrack?
         if hatTon, let spur = komposition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
@@ -56,14 +56,11 @@ enum FilmKomposition {
             tonSpur = spur
         }
         let zeilen = film.stueckZeilen(dateiMs: bildMs)
-        let blenden = film.blenden
-        guard !blenden.isEmpty else {
-            return FilmAufbau(komposition: komposition, bild: nil, ton: nil, hatBild: hatBild, stueckZeilen: zeilen)
-        }
         var ton: AVMutableAudioMix?
-        if let tonSpur {
+        let rampen = film.tonRampen
+        if let tonSpur, !rampen.isEmpty {
             let regler = AVMutableAudioMixInputParameters(track: tonSpur)
-            for b in blenden {
+            for b in rampen {
                 regler.setVolumeRamp(fromStartVolume: Float(b.vonWert), toEndVolume: Float(b.bisWert),
                                      timeRange: CMTimeRange(start: zeit(b.vonMs), duration: zeit(b.bisMs - b.vonMs)))
             }
@@ -71,14 +68,24 @@ enum FilmKomposition {
             mix.inputParameters = [regler]
             ton = mix
         }
-        // Eine feste Kopie für den Bild-Bau (die Komposition selbst bleibt beim Spieler).
         var bild: AVVideoComposition?
-        if hatBild, let fest = komposition.copy() as? AVComposition { bild = await blendenBild(fest, film: film) }
-        Protokoll.schreib("film", "Über Schwarz: \(film.ueberSchwarz.count) Schnitte, Bild \(bild != nil ? "ja" : "nein")")
+        if let bildSpur, !film.blenden.isEmpty {
+            let untenPlan = film.blendSpur(dateiMs: bildMs)
+            var unten: (spur: AVMutableCompositionTrack, plan: [SpurTeil])?
+            if !untenPlan.isEmpty,
+               let spur = komposition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) {
+                _ = einlegen(untenPlan, dateien: bildDateien, in: spur)
+                unten = (spur, untenPlan)
+            }
+            bild = uebergaenge(film: film, oben: (bildSpur, bildPlan), unten: unten, dateien: bildDateien)
+            Protokoll.schreib("film", "Übergänge: \(film.uebergaenge.count), davon Über Schwarz \(film.ueberSchwarz.count), Bild "
+                + (bild != nil ? "ja" : "nein"))
+        }
         return FilmAufbau(komposition: komposition, bild: bild, ton: ton, hatBild: hatBild, stueckZeilen: zeilen)
     }
 
-    /// Eine gelesene Datei: ihre Spur einer Art, deren Länge (ms, abgerundet: nie mehr, als da ist) und die Drehung.
+    /// Eine gelesene Datei: ihre Spur einer Art, deren Länge (ms, abgerundet: nie mehr, als da ist), Drehung, Größe und Bilder je
+    /// Sekunde (Größe und Bilder nur beim Bild).
     /// Sie hält auch die Datei selbst fest: Eine Spur kennt ihre Datei nur schwach. Ohne diesen Halt ist die Datei beim Einlegen schon
     /// weg, jede Stelle bleibt leer und der ganze Film schwarz (so in Build 19).
     private struct Datei {
@@ -86,6 +93,22 @@ enum FilmKomposition {
         let spur: AVAssetTrack
         let ms: Int
         let drehung: CGAffineTransform?
+        let groesse: CGSize
+        let bilderJeSekunde: Float
+
+        /// Das aufrechte Bild.
+        var aufrecht: CGRect { CGRect(origin: .zero, size: groesse).applying(drehung ?? .identity) }
+
+        /// Aufrecht, ganz zu sehen und in der Mitte eines Bildes der Größe `ziel`.
+        func passend(in ziel: CGSize) -> CGAffineTransform {
+            let da = aufrecht
+            guard da.width > 0, da.height > 0 else { return drehung ?? .identity }
+            let mass = min(ziel.width / da.width, ziel.height / da.height)
+            return (drehung ?? .identity)
+                .concatenating(CGAffineTransform(translationX: -da.minX, y: -da.minY))
+                .concatenating(CGAffineTransform(scaleX: mass, y: mass))
+                .concatenating(CGAffineTransform(translationX: (ziel.width - da.width * mass) / 2, y: (ziel.height - da.height * mass) / 2))
+        }
     }
 
     /// Liest je Datei die Spur einer Art und ihre Länge. Eine Datei, die fehlt, nicht lesbar ist oder diese Art nicht hat, fehlt
@@ -98,8 +121,14 @@ enum FilmKomposition {
                   let bereich = try? await spur.load(.timeRange) else { continue }
             guard let ms = DateiLaengen.spurMs(bereich) else { continue }
             var drehung: CGAffineTransform?
-            if art == .video { drehung = try? await spur.load(.preferredTransform) }
-            aus[name] = Datei(asset: asset, spur: spur, ms: ms, drehung: drehung)
+            var groesse = CGSize.zero
+            var bilder: Float = 0
+            if art == .video {
+                drehung = try? await spur.load(.preferredTransform)
+                groesse = (try? await spur.load(.naturalSize)) ?? .zero
+                bilder = (try? await spur.load(.nominalFrameRate)) ?? 0
+            }
+            aus[name] = Datei(asset: asset, spur: spur, ms: ms, drehung: drehung, groesse: groesse, bilderJeSekunde: bilder)
         }
         return aus
     }
@@ -122,8 +151,16 @@ enum FilmKomposition {
                 }
                 Protokoll.schreib("film", "Stelle ging nicht in die Spur: \(quelle.dateiname) ab \(quelle.vonMs) ms, \(quelle.dauerMs) ms")
             }
+            if case .standbild(let quelle, _, _) = teil, let datei = dateien[quelle.dateiname],
+               standbild(datei, nach: quelle, an: stelle, in: spur) {
+                letzte = quelle
+                continue
+            }
             if nummer == plan.count - 1, spur.mediaType == .video, let letzte, let datei = dateien[letzte.dateiname],
-               standbild(datei, nach: letzte, an: stelle, in: spur) { continue }
+               standbild(datei, nach: letzte, an: stelle, in: spur) {
+                Protokoll.schreib("film", "Am Ende fehlt Bild: letztes Bild steht \(teil.dauerMs) ms")
+                continue
+            }
             spur.insertEmptyTimeRange(stelle)
         }
         return drehung
@@ -135,33 +172,45 @@ enum FilmKomposition {
         let bereich = CMTimeRange(start: zeit(letzte.bisMs - bildMs), duration: zeit(bildMs))
         guard bildMs > 0, (try? spur.insertTimeRange(bereich, of: datei.spur, at: an.start)) != nil else { return false }
         spur.scaleTimeRange(CMTimeRange(start: an.start, duration: zeit(bildMs)), toDuration: an.duration)
-        Protokoll.schreib("film", "Am Ende fehlt Bild: letztes Bild steht \(Int((an.duration.seconds * 1000).rounded())) ms")
         return true
     }
 
-    /// Das Bild mit Blenden: jedes Bild wird so dunkel, wie der Kern an dieser Stelle sagt. AVFoundation ruft den Block auf
-    /// einem eigenen Faden; darum steht er außerhalb des Haupt-Akteurs und ist `@Sendable`.
-    private nonisolated static func blendenBild(_ asset: AVComposition, film: Film) async -> AVVideoComposition? {
-        do {
-            return try await AVMutableVideoComposition.videoComposition(with: asset, applyingCIFiltersWithHandler: { @Sendable anfrage in
-                let quelle = anfrage.sourceImage
-                let ms = Int((anfrage.compositionTime.seconds * 1000).rounded())
-                let wert = film.deckkraft(beiMs: ms)
-                guard wert < 1 else {
-                    anfrage.finish(with: quelle, context: nil)
-                    return
-                }
-                let w = CGFloat(max(0, wert))
-                let dunkel = quelle.applyingFilter("CIColorMatrix", parameters: [
-                    "inputRVector": CIVector(x: w, y: 0, z: 0, w: 0),
-                    "inputGVector": CIVector(x: 0, y: w, z: 0, w: 0),
-                    "inputBVector": CIVector(x: 0, y: 0, z: w, w: 0),
-                ])
-                anfrage.finish(with: dunkel.cropped(to: quelle.extent), context: nil)
-            })
-        } catch {
-            Protokoll.schreib("film", "Blenden gingen nicht: \(error)")
-            return nil
+    /// Das Bild mit Übergängen: oben der Film, der an jedem Übergang so durchsichtig wird, wie der Kern sagt; darunter bei einer
+    /// Blende das andere Stück, bei „Über Schwarz“ nichts (der Grund ist schwarz). Mit eigener Bild-Anweisung gilt die Drehung der Spur
+    /// nicht mehr: Jede Datei wird hier selbst aufgerichtet und eingepasst.
+    private static func uebergaenge(film: Film, oben: (spur: AVMutableCompositionTrack, plan: [SpurTeil]),
+                                    unten: (spur: AVMutableCompositionTrack, plan: [SpurTeil])?,
+                                    dateien: [String: Datei]) -> AVVideoComposition? {
+        func datei(_ teil: SpurTeil) -> Datei? {
+            switch teil {
+            case .datei(let quelle, _), .standbild(let quelle, _, _): return dateien[quelle.dateiname]
+            case .leer: return nil
+            }
         }
+        guard let erste = oben.plan.lazy.compactMap({ datei($0) }).first else { return nil }
+        let ziel = CGSize(width: abs(erste.aufrecht.width).rounded(), height: abs(erste.aufrecht.height).rounded())
+        guard ziel.width > 0, ziel.height > 0 else { return nil }
+        func ebene(_ lage: (spur: AVMutableCompositionTrack, plan: [SpurTeil])) -> AVMutableVideoCompositionLayerInstruction {
+            let e = AVMutableVideoCompositionLayerInstruction(assetTrack: lage.spur)
+            for teil in lage.plan {
+                if let d = datei(teil) { e.setTransform(d.passend(in: ziel), at: zeit(teil.anMs)) }
+            }
+            return e
+        }
+        let filmEbene = ebene(oben)
+        for b in film.blenden {
+            filmEbene.setOpacityRamp(fromStartOpacity: Float(b.vonWert), toEndOpacity: Float(b.bisWert),
+                                 timeRange: CMTimeRange(start: zeit(b.vonMs), duration: zeit(b.bisMs - b.vonMs)))
+        }
+        let anweisung = AVMutableVideoCompositionInstruction()
+        anweisung.timeRange = CMTimeRange(start: .zero, duration: zeit(film.dauerMs))
+        // Die erste Ebene liegt oben.
+        anweisung.layerInstructions = [filmEbene] + (unten.map { [ebene($0)] } ?? [])
+        let bild = AVMutableVideoComposition()
+        bild.renderSize = ziel
+        let rate = erste.bilderJeSekunde > 1 ? Int32(erste.bilderJeSekunde.rounded()) : 30
+        bild.frameDuration = CMTime(value: 1, timescale: rate)
+        bild.instructions = [anweisung]
+        return bild
     }
 }

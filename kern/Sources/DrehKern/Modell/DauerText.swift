@@ -21,6 +21,12 @@ public enum DauerText {
         return String(m) + ":" + Ziffern.text(s, 2)
     }
 
+    /// „0:31,2“: mit Zehnteln, für alles, was gerade mit dem Finger eingestellt wird. Gerundet wie `uhr(ms:)`.
+    public static func uhrZehntel(ms: Int) -> String {
+        let zehntel = (max(0, ms) + 50) / 100
+        return uhr(sekunden: zehntel / 10) + "," + String(zehntel % 10)
+    }
+
     /// Eine Abweichung mit Vorzeichen (Konzept DA 2.10): „+1:00“, „−1:00“ (echtes Minuszeichen), „± 0“, wenn sie auf ganze Sekunden
     /// gerundet null ist. Gerundet wie `uhr(ms:)` (halbe aufwärts, nach dem Betrag).
     public static func abweichung(ms: Int) -> String {

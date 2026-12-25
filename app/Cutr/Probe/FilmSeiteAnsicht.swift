@@ -166,21 +166,23 @@ struct FilmSeitenAnsicht: View {
             obenFrei: Double(frei.top), untenFrei: Double(frei.bottom))
     }
 
-    private func aufteilung(_ schirm: DrehBildschirm) -> DrehAufteilung {
+    private func eingabe(_ schirm: DrehBildschirm) -> DrehAufteilungEingabe {
         let stufe = DynamicTypeSize.allCases.firstIndex(of: schriftStufe) ?? DrehAufteilung.normaleSchriftStufe
-        return DrehAufteilung.rechnen(DrehAufteilungEingabe(
+        return DrehAufteilungEingabe(
             breite: schirm.breite, hoehe: schirm.hoehe, obenFrei: schirm.obenFrei, untenFrei: schirm.untenFrei,
             schrift: DrehAufteilung.schriftFaktor(stufe: stufe), verhaeltnis: verhaeltnis, griffe: gezogen ?? griffe, mitPlan: mitPlan,
             laeuft: laeuft, hatNeu: !stand.neu.isEmpty, takesOffen: takesOffen, kameras: max(1, stand.kameraWahl.count),
-            tastatur: stand.modus == .dreh ? tastatur : 0))
+            tastatur: stand.modus == .dreh ? tastatur : 0)
     }
+
+    private func aufteilung(_ schirm: DrehBildschirm) -> DrehAufteilung { DrehAufteilung.rechnen(eingabe(schirm)) }
 
     // MARK: Zusammensetzen
 
     private func flaeche(_ a: DrehAufteilung, schirm: DrehBildschirm) -> some View {
         ZStack(alignment: .topLeading) {
             if stand.modus == .schnitt, let schnitt {
-                schnittFlaeche(schnitt, a, schirm: schirm)
+                schnittFlaeche(schnitt, schirm: schirm)
             } else {
                 drehFlaeche(a)
             }
@@ -333,29 +335,11 @@ struct FilmSeitenAnsicht: View {
 
     // MARK: Griffe
 
-    /// Ein Strich, sichtbar 32 breit, zum Anfassen 120 × 44.
     private func griff(_ art: DrehGriff, strich: BildRechteck, tipp: BildRechteck, _ a: DrehAufteilung) -> some View {
-        ZStack(alignment: .topLeading) {
-            Capsule()
-                .fill(Farbe.nebentext.wert.opacity(0.7))
-                .platz(strich)
-                .allowsHitTesting(false)
-            Color.clear
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                        .onChanged { wert in griffZiehen(art, um: Double(wert.translation.height), a) }
-                        .onEnded { _ in griffLoslassen() })
-                .accessibilityElement()
-                .accessibilityLabel(art == .bild ? "Grenze unter dem Bild" : "Grenze über der Info-Zone")
-                .accessibilityHint("Hoch- oder runterwischen verschiebt die Grenze")
-                .accessibilityAdjustableAction { richtung in
-                    let um: Double = richtung == .increment ? 24 : -24
-                    aktionen.griffe(a.gezogen(art, um: um, griffe: gezogen ?? griffe))
-                }
-                .accessibilityIdentifier(Bedienkennung.film("griff_" + String(art.rawValue)))
-                .platz(tipp)
-        }
+        DrehGriffStrich(
+            griff: art, strich: strich, tipp: tipp, name: art == .bild ? "Grenze unter dem Bild" : "Grenze über der Info-Zone",
+            zieht: { griffZiehen(art, um: $0, a) }, endet: griffLoslassen,
+            rueckt: { aktionen.griffe(a.gezogen(art, um: $0, griffe: gezogen ?? griffe)) })
     }
 
     private func griffZiehen(_ art: DrehGriff, um: Double, _ a: DrehAufteilung) {
@@ -365,34 +349,34 @@ struct FilmSeitenAnsicht: View {
         } else {
             start = GriffZug(griff: art, aufteilung: a, griffe: gezogen ?? griffe)
             zug = start
-            Haptik.gib(.auswahl)
-            BildZaehler.beginnt(art == .bild ? "Griff Bild" : "Griff Timeline")
         }
         gezogen = start.aufteilung.gezogen(art, um: um, griffe: start.griffe)
     }
 
     private func griffLoslassen() {
-        BildZaehler.endet()
         zug = nil
         if let gezogen { aktionen.griffe(gezogen) }
     }
 
     // MARK: Schnitt
 
-    /// Auftrag SN: die Schnitt-Fläche mit ihren eigenen Werkzeugen. Ihr Bild steht genau dort, wo im Dreh das Bild steht.
-    private func schnittFlaeche(_ schnitt: AnyView, _ a: DrehAufteilung, schirm: DrehBildschirm) -> some View {
-        let unten = schirm.hoehe - max(schirm.untenFrei, Double(Abstand.mittel))
-        let platz = BildRechteck(x: a.bild.x, y: a.bild.y, breite: a.bild.breite, hoehe: max(0, unten - a.bild.y))
-        return schnitt
+    /// Auftrag SN: die Schnitt-Fläche füllt den Bildschirm und rechnet ihre Plätze aus derselben Eingabe wie der Dreh. Darum steht beim
+    /// Wechsel Dreh | Schnitt alles Gemeinsame still, und ein gezogener Griff gilt für beide.
+    private func schnittFlaeche(_ schnitt: AnyView, schirm: DrehBildschirm) -> some View {
+        schnitt
             .environment(\.schnittPlatz, SchnittPlatz(
-                bild: CGFloat(a.bild.hoehe), luecke: CGFloat(a.karte.y - a.bild.unten), griff: mitPlan))
-            .platz(platz, ausrichtung: .top)
+                eingabe: eingabe(schirm), gezogen: { gezogen = $0 },
+                fertig: {
+                    gezogen = $0
+                    aktionen.griffe($0)
+                }))
+            .platz(BildRechteck(x: 0, y: 0, breite: schirm.breite, hoehe: schirm.hoehe), ausrichtung: .topLeading)
             .transition(.opacity)
     }
 
     // MARK: Darüber
 
-    /// Das Kamera-Blatt (unter dem Bild, das Bild bleibt frei und scharf) und die Karte von „Film sichern“.
+    /// Das Kamera-Blatt (unter dem Bild, das Bild bleibt frei und scharf).
     @ViewBuilder
     private func ueberlagerung(_ a: DrehAufteilung, schirm: DrehBildschirm) -> some View {
         let oben = a.imBild.zurueck.unten + Double(Abstand.klein)
@@ -407,12 +391,6 @@ struct FilmSeitenAnsicht: View {
                 schliessen: { Bewegung.mit(.ueberlagerung) { kameraBlattOffen = false } })
                 .platz(a.kameraBlatt(schirmHoehe: schirm.hoehe), ausrichtung: .top)
                 .transition(Bewegung.vonUnten)
-        }
-        if stand.modus == .schnitt, let sicherer, sicherer.stand != .bereit {
-            // Auftrag SI: Fertig und Fehler von „Film sichern“ ganz zu sehen, unter dem Knopf oben rechts.
-            FilmSichernKarte(sicherer: sicherer)
-                .platz(frei, ausrichtung: .top)
-                .transition(.opacity)
         }
     }
 

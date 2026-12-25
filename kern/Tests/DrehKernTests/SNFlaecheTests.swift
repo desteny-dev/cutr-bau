@@ -55,7 +55,7 @@ struct SNFlaecheTests {
             #expect(naht.art == .schnitt)
         }
         let teil = try #require(n.first?.teilId)
-        #expect(a.moeglichkeiten(.schnittstelle(teil)) == [.uebergang(.schnitt), .uebergang(.schwarz)])
+        #expect(a.moeglichkeiten(.schnittstelle(teil)) == [.uebergang(.schnitt), .uebergang(.blende), .uebergang(.schwarz)])
         // Übergang gewählt: die Schnittstelle zeigt ihn.
         var arbeit = SchnittBearbeitung(b.stand)
         arbeit.ausfuehren(arbeit.ansicht.uebergang(teil: teil, .schwarz, jetzt: B.jetzt(1)))
@@ -177,6 +177,12 @@ struct SNFlaecheTests {
         let a = SchnittAnsicht(B.bauen().stand)
         let f = a.film
         let stellen = f.bildStellen(abstandMs: 1_000)
+        // Nur ein Ausschnitt: genau die Bilder, die hineinreichen, an denselben Stellen.
+        for sicht in [0..<1, 700..<3_300, 2_500..<2_501, 0..<f.dauerMs] {
+            let teil = f.bildStellen(abstandMs: 1_000, sicht: sicht)
+            let soll = stellen.filter { $0.filmMs < sicht.upperBound && $0.filmMs + $0.dauerMs > sicht.lowerBound }
+            #expect(teil == soll)
+        }
         #expect(!stellen.isEmpty)
         #expect(stellen.first?.filmMs == 0)
         let summe = stellen.reduce(0) { $0 + $1.dauerMs }
@@ -298,5 +304,30 @@ struct SNFlaecheTests {
         #expect(kurz.blenden.map { $0.bisMs - $0.vonMs } == [100, 100])
         _ = arbeit.rueckgaengig(jetzt: B.jetzt(2))
         #expect(arbeit.ansicht.film.ueberSchwarz.isEmpty)
+    }
+
+    @Test("Regler für die Dauer: nie länger als die Stücke daneben, der Wert liegt immer darin; Sätze der Seite")
+    func reglerUndSaetze() throws {
+        let b = B.bauen(einIPhone: true, kurz: true)
+        var arbeit = SchnittBearbeitung(b.stand)
+        for s in arbeit.ansicht.stuecke.dropFirst() {
+            let spanne = arbeit.ansicht.uebergangSpanneMs(teil: s.id)
+            #expect(spanne.upperBound <= SchnittDokument.uebergangMaxMs)
+            #expect(spanne.upperBound % SchnittAnsicht.uebergangSchrittMs == 0)
+            arbeit.ausfuehren(arbeit.ansicht.uebergang(teil: s.id, .blende, dauerMs: 500, jetzt: B.jetzt(1)))
+            let wirkt = arbeit.ansicht.uebergangDauerMs(teil: s.id)
+            #expect(spanne.contains(wirkt))
+            if spanne.contains(500) { #expect(wirkt == 500) }
+        }
+        #expect(SchnittTexte.filmZeile(stuecke: 6, dauerMs: 58_000) == "6 Stücke · 0:58")
+        #expect(SchnittTexte.filmZeile(stuecke: 1, dauerMs: 5_000) == "1 Stück · 0:05")
+        #expect(SchnittTexte.pausen(4) == "4 Pausen")
+        #expect(SchnittTexte.pausen(1) == "1 Pause")
+        #expect(SchnittTexte.rausKnopf(1_800) == "1,8 s raus")
+        #expect(SchnittTexte.aufloesung(breite: 3840, hoehe: 2160) == "4K")
+        #expect(SchnittTexte.aufloesung(breite: 1080, hoehe: 1920) == "1080p")
+        #expect(SchnittTexte.aufloesung(breite: 0, hoehe: 0) == nil)
+        #expect(SchnittTexte.gesichertZeile(aufloesung: "4K", dauerMs: 58_000) == "4K · 0:58")
+        #expect(SchnittTexte.gesichertZeile(aufloesung: nil, dauerMs: 58_000) == "0:58")
     }
 }

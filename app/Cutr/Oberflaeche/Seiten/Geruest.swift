@@ -19,8 +19,6 @@ enum Ziel: Hashable {
     case plan(Kennung)
     /// Die Seite „Plan erstellen“ eines Videos (D10): Claude plant lassen, Sprech-Art wählen.
     case planErstellen(Kennung)
-    /// Die Schnitt-Seite eines Videos (D11): Film ansehen, Stücke wählen, Take tauschen, Kamera wechseln, Stellen raus.
-    case schneiden(Kennung)
     /// Die Take-Seiten eines Videos (DA14): Bibliothek, Vorschau, Bitte prüfen, Bewertung.
     case takes(Kennung)
     /// Die Liste „Bitte prüfen“ eines Videos (DA14); mit Knoten nur die Stellen dieser Szene oder dieses Kapitels.
@@ -305,7 +303,7 @@ struct Geruest: View {
             bestaetigen: hindernisBeheben)
         .drehVollbild(istOffen: Binding(get: { drehLauf != nil }, set: { offen in if !offen { drehLauf = nil } })) {
             if let drehLauf {
-                FilmLaufSeite(lauf: drehLauf, oeffne: { ziel in pfade[ort, default: []].append(ziel) })
+                FilmLaufSeite(lauf: drehLauf)
             }
         }
         .environment(offeneBlaetter)
@@ -569,12 +567,10 @@ struct TabStapel: View {
             PlanSeiteAnsicht(videoId: videoId, oeffne: { pfad.append($0) })
         case .planErstellen(let videoId):
             PlanErstellenSeite(videoId: videoId, oeffne: { pfad.append($0) })
-        case .schneiden(let videoId):
-            SchnittSeite(videoId: videoId, oeffne: { pfad.append($0) })
         case .takes(let videoId):
             TakesSeite(videoId: videoId, oeffne: { pfad.append($0) })
         case .takesPruefen(let videoId, let knotenId):
-            TakesPruefenSeite(videoId: videoId, knotenId: knotenId, oeffne: { pfad.append($0) })
+            TakesPruefenSeite(videoId: videoId, knotenId: knotenId)
         case .papierkorb:
             PapierkorbSeite()
         case .format(let formatId):

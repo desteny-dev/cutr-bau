@@ -14,7 +14,7 @@ enum KatalogDR {
     }
 
     /// Das iPhone mit 6,1 Zoll, oben links in das größere Bild gezeichnet.
-    private static let klein = DrehBildschirm(breite: 393, hoehe: 852, obenFrei: 59, untenFrei: 34)
+    static let klein = DrehBildschirm(breite: 393, hoehe: 852, obenFrei: 59, untenFrei: 34)
 
     @MainActor
     private static var sollBilder: [KatalogEintrag] {
@@ -69,28 +69,14 @@ enum KatalogDR {
 
     // MARK: - Die Bilder (Auftrag DN)
 
-    /// So viele verschiedene Beispiele gibt es: Ausschnitte des freien Katalog-Fotos.
-    private static let ausschnitte = [
-        CGRect(x: 0.30, y: 0.22, width: 0.45, height: 0.45), CGRect(x: 0, y: 0, width: 0.6, height: 0.6),
-        CGRect(x: 0.4, y: 0.4, width: 0.6, height: 0.6),
-    ]
-
-    private static func bildName(_ nummer: Int) -> String { "beispiel_\(nummer % ausschnitte.count).mov" }
-
     /// Statt der Aufnahmen: Jedes Stück und jeder Take zeigt ein anderes Bild, sofort da und auf demselben Weg wie in der App.
+    private static func bildName(_ nummer: Int) -> String { "beispiel_\(nummer % KatalogBilder.zahl).mov" }
+
     @MainActor
     private static let beispielBilder: FilmBilder = {
         var bilder: [String: FilmBildDaten] = [:]
-        let foto = Bundle.main.url(forResource: "schneeflocke", withExtension: "jpg").flatMap { UIImage(contentsOfFile: $0.path) }?.cgImage
-        if let foto {
-            for (nummer, teil) in ausschnitte.enumerated() {
-                let flaeche = CGRect(
-                    x: teil.minX * CGFloat(foto.width), y: teil.minY * CGFloat(foto.height),
-                    width: teil.width * CGFloat(foto.width), height: teil.height * CGFloat(foto.height)).integral
-                if let bild = foto.cropping(to: flaeche) { bilder[bildName(nummer)] = FilmBildDaten(bild: bild) }
-            }
-        }
-        return FilmBilder(ordner: FileManager.default.temporaryDirectory, beispiele: bilder)
+        for (nummer, bild) in KatalogBilder.fotos.enumerated() { bilder[bildName(nummer)] = bild }
+        return KatalogBilder.bilder { [bilder] in bilder[$0.dateiname] }
     }()
 
     private static var takeBilder: [String: SchnittBild] {

@@ -50,24 +50,12 @@ enum KatalogFP {
                 ansicht(ohnePlan(gewaehlt: Beispiel.kennung(51)), mitPlan: false, stichworte: stichworte,
                         zug: StueckZug(id: Beispiel.kennung(51), um: 120))
             },
-            eintrag("film_timeline_gross", zustand: "Die Timeline mit zwei Fingern vergrößert: dieselben Stücke breiter, die Namen ganz lesbar, Bilder in den gedrehten Stücken; derselbe Maßstab gilt im Schnitt (Auftrag FP2)") {
+            eintrag("film_timeline_gross", zustand: "Die Timeline mit zwei Fingern vergrößert: dieselben Stücke breiter, die Namen ganz lesbar, Bilder in den gedrehten Stücken") {
                 ansicht(eingabe(danach(), stand: zweiGedreht, phase: .pause), massstab: SchnittMassstab(punkteJeSekunde: 120))
             },
             eintrag("film_schnitt", zustand: "Umgeschaltet auf Schnitt: derselbe Bildschirm, der Film steht oben, darunter die Schnitt-Fläche ohne Info-Zone") {
                 ansicht(eingabe(schnitt(), stand: zweiGedreht, phase: .pause), schnitt: AnyView(schnittSeite()),
                         sicherer: FilmSicherer(aktiv: true))
-            },
-            eintrag("film_schnitt_sichern_laeuft", zustand: "SI: Film sichern läuft: oben rechts neben Dreh | Schnitt der Ring mit dem Fortschritt (40 %) um das Stopp-Zeichen, darunter „Lass Cutr offen, bis der Film fertig ist.“ und Abbrechen") {
-                ansicht(eingabe(schnitt(), stand: zweiGedreht, phase: .pause), schnitt: AnyView(schnittSeite()),
-                        sicherer: FilmSicherer(still: .baut, fortschritt: 0.4))
-            },
-            eintrag("film_schnitt_sichern_fertig", zustand: "SI: Film gesichert: oben rechts ein Haken, darunter ganz zu sehen „Der Film liegt in Fotos.“, In Fotos ansehen und ✕") {
-                ansicht(eingabe(schnitt(), stand: zweiGedreht, phase: .pause), schnitt: AnyView(schnittSeite()),
-                        sicherer: FilmSicherer(still: .fertig, aktiv: true, gesichertMs: 12_000, gesichertFilmMs: 12_000))
-            },
-            eintrag("film_schnitt_sichern_fehler", zustand: "SI: Film sichern ging nicht: oben rechts ein Ausrufezeichen, darunter ganz zu sehen der deutsche Satz, Nochmal versuchen und ✕") {
-                ansicht(eingabe(schnitt(), stand: zweiGedreht, phase: .pause), schnitt: AnyView(schnittSeite()),
-                        sicherer: FilmSicherer(still: .fehler(FilmSichernText.fotosGingNicht), aktiv: true))
             },
         ]
     }
@@ -193,7 +181,7 @@ enum KatalogFP {
         let arbeit = SchnittArbeit(
             bearbeitung: bearbeitung, spieler: FilmSpieler(still: bearbeitung.ansicht.film, positionMs: 0), filmOrdner: nil,
             speichern: { _, _ in }, uhr: { SchnittBeispiel.jetzt(0) }, sicherer: nil)
-        return SchnittSeite(videoId: KatalogVideoSeite.teilsGedrehtesVideo(), arbeit: arbeit, sichernOben: false)
+        return SchnittSeite(videoId: KatalogVideoSeite.teilsGedrehtesVideo(), arbeit: arbeit)
     }
 
     // MARK: - Hilfe

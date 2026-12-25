@@ -1,121 +1,189 @@
-import SwiftUI
 import DrehKern
+import SwiftUI
 
-// Auftrag SN: die Schnitt-Fläche, ein eigener Baustein (die Seite in der App und der Katalog zeigen genau sie). Oben groß der Film,
-// darunter die Zeit mit Rückgängig und Wiederholen, die Timeline mit echten Bildern, eine Zeile zum Gewählten und nur die Symbole,
-// die es für genau das Gewählte gibt (Kern `moeglichkeiten`). Sie rechnet nichts: Was gilt, kommt aus dem Kern, jede Änderung geht
-// über `SchnittArbeit`.
+// Auftrag SN: der Schnitt nach dem Zielbild (`plan/soll_schnitt`). Bild, Karte, Griffe und Leiste stehen genau dort, wo sie im Dreh stehen;
+// jeden Platz rechnet der Kern (`SchnittAufteilung`). Diese Seite liest nichts, was sich beim Ziehen oder Abspielen ändert: Das tun kleine
+// eigene Ansichten, damit nicht die ganze Seite mit jedem Bild neu entsteht.
+
+/// Der Platz des Schnitts auf der Film-Seite: der ganze Bildschirm. Zurück, Dreh | Schnitt und „Film sichern“ legt sie selbst darüber.
+struct SchnittPlatz: Equatable {
+    let eingabe: DrehAufteilungEingabe
+    /// Ein Griff ist gerade in der Hand.
+    let gezogen: @MainActor (DrehGriffe) -> Void
+    /// Losgelassen: so bleibt es.
+    let fertig: @MainActor (DrehGriffe) -> Void
+
+    static func == (a: SchnittPlatz, b: SchnittPlatz) -> Bool { a.eingabe == b.eingabe }
+}
+
+extension EnvironmentValues {
+    @Entry var schnittPlatz: SchnittPlatz? = nil
+}
 
 struct SchnittFlaeche: View {
-    @Bindable var arbeit: SchnittArbeit
-    let ansicht: SchnittAnsicht
-    /// Breite durch Höhe des Bildes (Bildformat des Videos).
-    let verhaeltnis: CGFloat
-    /// Öffnet die Seite „Takes“ (alle Takes mit Vorschau).
-    let alleTakes: () -> Void
-    /// Nur Katalog und Bilder: das Blatt mit den Takes fest gezeichnet.
-    var blattFest = false
+    let arbeit: SchnittArbeit
+    let inhalt: SchnittInhalt
+    /// Womit der Streifen aufgeht (Film-Zeit, Katalog); nil = der ganze Film.
+    var fenster: Range<Int>?
 
-    @Environment(\.displayScale) private var displayScale
-    /// Nachtrag FP2: auf der Film-Seite der Platz, den Bild und Griff im Dreh haben; nil = die Fläche teilt sich selbst auf.
     @Environment(\.schnittPlatz) private var platz
+    @Environment(\.dynamicTypeSize) private var schriftStufe
+    @State private var lauf = TimelineLauf()
+    @State private var griff: GriffZug?
 
-    /// So viel der Seite bleibt über einem fest gezeichneten Blatt sichtbar (Katalog).
-    private static let blattAbstandOben: CGFloat = 120
-    /// So breit ist ein Take im Raster mindestens.
-    private static let rasterBreite: CGFloat = 104
-    /// Die längere Seite eines Take-Bildes (Punkte; gelesen in Pixeln).
-    private static let takeBildKante: CGFloat = 160
-    /// Abgeschaltete Symbole.
-    private static let blass: Double = 0.35
-    /// Nachtrag FP2: so klein werden die Bilder der Timeline im Platz der Film-Seite höchstens (kleiner fiele das Lineal weg).
-    private static let kleinsteBilder: CGFloat = 36
+    /// Ein Knopf, der gerade nichts tun kann.
+    static let blass = 0.35
+
+    private struct GriffZug {
+        let aufteilung: SchnittAufteilung
+        let anfang: DrehGriffe
+        var jetzt: DrehGriffe
+    }
+
+    /// Ändert sich das, blendet der Bereich unter dem Streifen über.
+    private enum Bereich: Hashable {
+        case film, gesichert, stueck, kante, raus, uebergang, ton, raster
+    }
+
+    private var ansicht: SchnittAnsicht { inhalt.ansicht }
 
     var body: some View {
-        if blattFest {
-            BlattVorschau(titel: takesTitel, abstandOben: Self.blattAbstandOben) {
-                seite
-            } inhalt: {
-                takesInhalt
-            }
-        } else {
-            seite
-                .blatt(istOffen: $arbeit.takesOffen, titel: takesTitel) {
-                    takesInhalt
-                }
+        if let platz {
+            let zustand = zustand(platz.eingabe)
+            seite(platz, SchnittAufteilung.rechnen(platz.eingabe, unten: zustand), zustand)
         }
     }
+
+    // MARK: Zusammensetzen
+
+    private func seite(_ platz: SchnittPlatz, _ a: SchnittAufteilung, _ zustand: SchnittUnten) -> some View {
+        let faktor = a.dreh.leisteFaktor
+        let bereich = bereich(zustand)
+        return ZStack(alignment: .topLeading) {
+            SchnittFilmBild(arbeit: arbeit, ansicht: ansicht)
+                .platz(a.dreh.bild, inhalt: a.dreh.bildInhalt, rund: Radius.drehBox)
+            SchnittZeitMarke(arbeit: arbeit, gesamtMs: ansicht.dauerMs, faktor: faktor)
+                .platz(a.zeit)
+            karte(a)
+            SchnittUebersichtLeiste(abschnitte: ansicht.abschnittLagen, gesamtMs: ansicht.dauerMs, lauf: lauf, balken: a.uebersicht,
+                                    tipp: a.uebersichtTipp)
+            SchnittTimeline(
+                arbeit: arbeit, inhalt: inhalt, lauf: lauf,
+                lage: TimelineLage.streifen(breite: a.timeline.breite, streifen: a.streifen.hoehe, schrift: schriftStufe.timelineFaktor),
+                fenster: fenster)
+                .offset(x: CGFloat(a.timeline.x), y: CGFloat(a.timeline.y))
+            SchnittUntenAnsicht(arbeit: arbeit, ansicht: ansicht, zustand: zustand, lage: a.unten, verhaeltnis: platz.eingabe.verhaeltnis)
+                .id(bereich)
+                .transition(.opacity)
+            griffe(platz, a)
+            SchnittLeiste(arbeit: arbeit, a: a)
+        }
+        .animation(Bewegung.wechsel.animation, value: bereich)
+        .onChange(of: arbeit.sicherer.stand) { _, stand in sichernFertig(stand) }
+    }
+
+    private func karte(_ a: SchnittAufteilung) -> some View {
+        Rundung.rund(Radius.drehBox)
+            .fill(Farbe.karte.wert)
+            .overlay(Rundung.rund(Radius.drehBox).strokeBorder(Farbe.kartenKante.wert, lineWidth: 1))
+            .platz(a.dreh.karte)
+            .accessibilityHidden(true)
+    }
+
+    // MARK: Was unter dem Streifen steht
+
+    private func zustand(_ e: DrehAufteilungEingabe) -> SchnittUnten {
+        if arbeit.kanteAktiv { return .kante }
+        switch arbeit.werkzeug {
+        case .raus:
+            // Wie viel größer die Schrift ist, hängt nicht davon ab, wie viele Wörter es sind: erst fragen, dann messen.
+            let u = SchnittAufteilung.rechnen(e, unten: .raus(textHoehe: 0)).unten
+            let umbruch = SchnittWortMass.umbruch(arbeit.woerter, breite: u.platz.breite, faktor: u.faktor)
+            return .raus(textHoehe: SchnittWortMass.hoehe(umbruch))
+        case .ton:
+            return .ton
+        case .raster:
+            return .raster
+        case .keins:
+            break
+        }
+        if let teil = arbeit.auswahl.stueck {
+            return .stueck(kameras: ansicht.kamerasMitBild(teil: teil).count > 1)
+        }
+        if case .schnittstelle(let naht) = arbeit.auswahl {
+            return .uebergang(dauer: ansicht.naehte.first { $0.teilId == naht }.map { $0.art != .schnitt } ?? false)
+        }
+        return .nichts(pausen: !ansicht.pausen.isEmpty, sichern: Self.hatErgebnis(arbeit.sicherer.stand))
+    }
+
+    private func bereich(_ zustand: SchnittUnten) -> Bereich {
+        switch zustand {
+        case .nichts(_, let sichern): return sichern ? .gesichert : .film
+        case .stueck: return .stueck
+        case .kante: return .kante
+        case .raus: return .raus
+        case .uebergang: return .uebergang
+        case .ton: return .ton
+        case .raster: return .raster
+        }
+    }
+
+    private static func hatErgebnis(_ stand: FilmSicherer.Stand) -> Bool {
+        switch stand {
+        case .fertig, .fehler: return true
+        case .bereit, .baut: return false
+        }
+    }
+
+    /// Fertig oder Fehler steht dort, wo sonst der ganze Film steht. Was gerade in der Hand ist, bleibt; dann steht es danach da.
+    private func sichernFertig(_ stand: FilmSicherer.Stand) {
+        guard Self.hatErgebnis(stand), !arbeit.kanteOffen, arbeit.raus == nil else { return }
+        arbeit.auswahl = .nichts
+    }
+
+    // MARK: Griffe
 
     @ViewBuilder
-    private var seite: some View {
-        if let platz {
-            seiteImPlatz(platz)
-                .background(Farbe.hintergrund.wert)
-                .rueckgaengigHinweis($arbeit.hinweis) { _ in arbeit.rueckgaengig() }
-        } else {
-            VStack(spacing: Abstand.box) {
-                grossesBild
-                    .frame(maxWidth: .infinity, maxHeight: Mass.wiedergabeHoehe)
-                VStack(spacing: Abstand.mittel) {
-                    zeitZeile
-                    SchnittTimeline(arbeit: arbeit, ansicht: ansicht)
-                        .padding(.horizontal, -Abstand.seite)
-                }
-                unten
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, Abstand.seite)
-            .padding(.top, Abstand.mittel)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Farbe.hintergrund.wert)
-            .rueckgaengigHinweis($arbeit.hinweis) { _ in arbeit.rueckgaengig() }
-        }
+    private func griffe(_ platz: SchnittPlatz, _ a: SchnittAufteilung) -> some View {
+        let jetzt = platz.eingabe.griffe
+        DrehGriffStrich(
+            griff: .bild, strich: a.dreh.griffBild, tipp: a.griffBildTipp, name: "Grenze unter dem Bild",
+            zieht: { um in ziehen(platz, a) { $0.aufteilung.dreh.gezogen(.bild, um: um, griffe: $0.anfang) } },
+            endet: { losgelassen(platz) },
+            rueckt: { platz.fertig(a.dreh.gezogen(.bild, um: $0, griffe: jetzt)) })
+        DrehGriffStrich(
+            griff: .timeline, strich: a.griffStreifen, tipp: a.griffStreifenTipp, name: "Grenze unter dem Film-Streifen",
+            zieht: { um in ziehen(platz, a) { $0.aufteilung.gezogen(um: um, griffe: $0.anfang) } },
+            endet: { losgelassen(platz) },
+            rueckt: { platz.fertig(a.gezogen(um: $0, griffe: jetzt)) })
     }
 
-    /// Nachtrag FP2, auf der Film-Seite: Bild und Griff stehen, wo sie im Dreh stehen, und sind so groß; darunter füllen die Zeit,
-    /// die (größere) Timeline und die Möglichkeiten des Gewählten den Platz, den im Dreh Text, Timeline und Leiste haben.
-    private func seiteImPlatz(_ platz: SchnittPlatz) -> some View {
-        VStack(spacing: 0) {
-            grossesBild
-                .frame(maxWidth: .infinity)
-                .frame(height: platz.bild)
-                .background(Color.black, in: Rundung.rund(Radius.kachelBild))
-            ZStack {
-                if platz.griff {
-                    // Der Griff des Dreh an derselben Stelle; die Höhen zieht man im Dreh.
-                    Capsule()
-                        .fill(Farbe.nebentext.wert.opacity(Self.blass))
-                        .frame(width: Mass.aufnahmeGriffStrich.width, height: Mass.aufnahmeGriffStrich.height)
-                        .accessibilityHidden(true)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: platz.luecke)
-            VStack(spacing: Abstand.mittel) {
-                zeitZeile
-                GeometryReader { geo in
-                    SchnittTimeline(arbeit: arbeit, ansicht: ansicht,
-                                    bildHoehe: max(Self.kleinsteBilder, SchnittTimeline.bildHoehe(in: geo.size.height)))
-                }
-                .frame(minHeight: SchnittTimeline.hoehe(bilder: Self.kleinsteBilder))
-                unten
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    private func ziehen(_ platz: SchnittPlatz, _ a: SchnittAufteilung, _ rechnen: (GriffZug) -> DrehGriffe) {
+        var zug = griff ?? GriffZug(aufteilung: a, anfang: platz.eingabe.griffe, jetzt: platz.eingabe.griffe)
+        zug.jetzt = rechnen(zug)
+        griff = zug
+        platz.gezogen(zug.jetzt)
     }
 
-    private var gewaehltesStueck: SchnittAnsichtStueck? {
-        guard case .stueck(let teil) = arbeit.auswahl else { return nil }
-        return ansicht.stueck(teil: teil)
+    private func losgelassen(_ platz: SchnittPlatz) {
+        if let griff { platz.fertig(griff.jetzt) }
+        griff = nil
     }
+}
 
-    // MARK: Großes Bild
+// MARK: - Bild
 
-    /// Der Film. Wird eine Kante oder ein Griff gezogen, zeigt er genau das Bild an dieser Stelle.
-    private var grossesBild: some View {
+/// Der Film an der Stelle des Zeigers; beim Ziehen einer Kante genau ihr Bild. Ein Tipp spielt ab und hält an.
+private struct SchnittFilmBild: View {
+    let arbeit: SchnittArbeit
+    let ansicht: SchnittAnsicht
+
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
         let spieler = arbeit.spieler
         let kante = Mass.wiedergabeHoehe * displayScale
-        return ZStack {
+        ZStack {
             if let player = spieler.player, spieler.hatBild {
                 SpielerFlaeche(player: player)
             } else if let bilder = arbeit.bilder, let bild = ansicht.film.bild(beiMs: arbeit.zeigerMs) {
@@ -132,17 +200,7 @@ struct SchnittFlaeche: View {
                     .font(Schrift.beschriftung.font)
                     .foregroundStyle(Farbe.text.wert)
             }
-            if arbeit.zug == nil, arbeit.raus == nil, !spieler.laeuft, !spieler.hatBild {
-                Image(systemName: "play.fill")
-                    .font(Schrift.plus.font)
-                    .foregroundStyle(Farbe.text.wert)
-                    .accessibilityHidden(true)
-            }
         }
-        .aspectRatio(verhaeltnis, contentMode: .fit)
-        .overlay(alignment: .top) { kantenHinweis }
-        .clipShape(Rundung.rund(Radius.kachelBild))
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
         .onTapGesture { spieler.umschalten() }
         .accessibilityElement(children: .ignore)
@@ -152,466 +210,82 @@ struct SchnittFlaeche: View {
         .accessibilityAction { spieler.umschalten() }
         .accessibilityIdentifier(Bedienkennung.schneiden("film"))
     }
-
-    /// Solange eine Kante gezogen wird: welche und um wie viel.
-    @ViewBuilder
-    private var kantenHinweis: some View {
-        if let z = arbeit.zug {
-            Text(SchnittText.kantenHinweis(z.seite, umMs: z.umMs))
-                .font(Schrift.beschriftung.font)
-                .foregroundStyle(Farbe.text.wert)
-                .padding(.horizontal, Abstand.normal)
-                .padding(.vertical, Abstand.klein)
-                .background(Farbe.karte.wert, in: Capsule())
-                .padding(.top, Abstand.normal)
-                .accessibilityIdentifier(Bedienkennung.schneiden("kante_hinweis"))
-        }
-    }
-
-    // MARK: Zeit, Rückgängig, Wiederholen
-
-    private var zeitZeile: some View {
-        HStack(spacing: Abstand.mittel) {
-            Text(SchnittText.zeit(arbeit.zeigerMs, von: ansicht.dauerMs))
-                .font(Schrift.nebentext.font)
-                .foregroundStyle(Farbe.nebentext.wert)
-                .accessibilityIdentifier(Bedienkennung.schneiden("zeit"))
-            Spacer(minLength: Abstand.mittel)
-            kleinerKnopf("arrow.uturn.backward", SchnittText.rueckgaengig, aktiv: arbeit.bearbeitung?.kannRueckgaengig ?? false,
-                         kennung: Bedienkennung.schneiden("rueckgaengig")) { arbeit.rueckgaengig() }
-            kleinerKnopf("arrow.uturn.forward", SchnittText.wiederholen, aktiv: arbeit.bearbeitung?.kannWiederholen ?? false,
-                         kennung: Bedienkennung.schneiden("wiederholen")) { arbeit.wiederholen() }
-        }
-    }
-
-    private func kleinerKnopf(_ symbol: String, _ wort: String, aktiv: Bool, kennung: String,
-                              aktion: @escaping () -> Void) -> some View {
-        Taste(haptik: .leicht, aktion: aktion) {
-            Image(systemName: symbol)
-                .font(Schrift.symbol.font)
-                .foregroundStyle(Farbe.text.wert)
-                .frame(width: Mass.tippMin, height: Mass.tippMin)
-                .contentShape(Rectangle())
-        }
-        .disabled(!aktiv)
-        .opacity(aktiv ? 1 : Self.blass)
-        .accessibilityLabel(wort)
-        .accessibilityIdentifier(kennung)
-    }
-
-    // MARK: Unter der Timeline
-
-    @ViewBuilder
-    private var unten: some View {
-        switch arbeit.werkzeug {
-        case .keins:
-            VStack(spacing: Abstand.normal) {
-                auswahlZeile
-                symbolLeiste
-            }
-        case .kamera:
-            kameraWahl
-        case .bewerten:
-            bewertenWahl
-        case .raus:
-            rausWahl
-        }
-    }
-
-    /// Was gewählt ist, in einer Zeile.
-    @ViewBuilder
-    private var auswahlZeile: some View {
-        switch arbeit.auswahl {
-        case .nichts:
-            if !ansicht.film.fehlende.isEmpty {
-                WarnZeile(FilmSichernText.fehlen(ansicht.film.fehlende.count))
-            }
-        case .stueck(let teil):
-            if let s = ansicht.stueck(teil: teil) {
-                VStack(spacing: Abstand.klein) {
-                    Text(s.name)
-                        .font(Schrift.zeilenTitel.font)
-                        .foregroundStyle(Farbe.text.wert)
-                    Nebentext(ansicht.stueckZeile(teil: teil))
-                }
-                .multilineTextAlignment(.center)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier(Bedienkennung.schneiden("gewaehlt"))
-            }
-        case .schnittstelle(let teil):
-            if let n = ansicht.naehte.first(where: { $0.teilId == teil }) {
-                Text(SchnittText.naht(n.art))
-                    .font(Schrift.zeilenTitel.font)
-                    .foregroundStyle(Farbe.text.wert)
-                    .accessibilityIdentifier(Bedienkennung.schneiden("gewaehlt"))
-            }
-        case .pause(let teil, let von):
-            if let p = ansicht.pause(teil: teil, drehVonMs: von) {
-                VStack(spacing: Abstand.klein) {
-                    Text(SchnittText.pause(ansicht.stueck(teil: teil)?.name ?? "", ms: p.dauerMs))
-                        .font(Schrift.zeilenTitel.font)
-                        .foregroundStyle(Farbe.text.wert)
-                    Nebentext(SchnittText.stilleZeile(an: ansicht.stilleAn, anzahl: ansicht.stilleAnzahl, ms: ansicht.stilleMs))
-                }
-                .multilineTextAlignment(.center)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier(Bedienkennung.schneiden("gewaehlt"))
-            }
-        }
-    }
-
-    /// Nur die Symbole für genau das Gewählte.
-    private var symbolLeiste: some View {
-        HStack(alignment: .top, spacing: Abstand.normal) {
-            ForEach(arbeit.moeglichkeiten, id: \.self) { m in
-                symbolKnopf(m)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(Bedienkennung.schneiden("leiste"))
-    }
-
-    private func symbolKnopf(_ m: SchnittMoeglichkeit) -> SchnittSymbolKnopf {
-        let spieler = arbeit.spieler
-        switch m {
-        case .abspielen:
-            return SchnittSymbolKnopf(
-                symbol: spieler.laeuft ? "pause.fill" : m.symbol, wort: spieler.laeuft ? SchnittText.anhalten : m.wort,
-                aktiv: !ansicht.film.istLeer, kennung: Bedienkennung.schneiden("abspielen")) { spieler.umschalten() }
-        case .sichern:
-            // Auftrag SI: „Film sichern“ steht oben rechts (`FilmSichernKnopf`); der Kern bietet es hier nicht mehr an. Der Fall
-            // bleibt, damit die Auswahl vollständig ist, und hat eine eigene Kennung (die oben gehört dem Knopf oben).
-            let sicherer = arbeit.sicherer
-            return SchnittSymbolKnopf(
-                symbol: m.symbol, wort: m.wort, aktiv: sicherer.kannSichern,
-                kennung: Bedienkennung.schneiden("sichern_unten")) { sicherer.sichern() }
-        case .takes:
-            return SchnittSymbolKnopf(symbol: m.symbol, wort: m.wort, kennung: Bedienkennung.schneiden("takes")) {
-                arbeit.takesOffen = true
-            }
-        case .raus:
-            return SchnittSymbolKnopf(symbol: m.symbol, wort: m.wort, kennung: Bedienkennung.schneiden("stelle_raus")) {
-                arbeit.rausBeginnt()
-            }
-        case .kamera:
-            return SchnittSymbolKnopf(symbol: m.symbol, wort: m.wort, kennung: Bedienkennung.schneiden("kamera")) {
-                arbeit.werkzeug = .kamera
-            }
-        case .bewerten:
-            return SchnittSymbolKnopf(symbol: m.symbol, wort: m.wort, kennung: Bedienkennung.schneiden("bewerten")) {
-                arbeit.werkzeug = .bewerten
-            }
-        case .uebergang(let art):
-            let teil = arbeit.auswahl.teil
-            let jetzt = ansicht.naehte.first { $0.teilId == teil }?.art
-            return SchnittSymbolKnopf(
-                symbol: m.symbol, wort: m.wort, gewaehlt: jetzt == art,
-                kennung: Bedienkennung.schneiden("uebergang_" + art.rawValue)) {
-                guard let teil, jetzt != art else { return }
-                arbeit.aendern { a, zeit in a.uebergang(teil: teil, art, jetzt: zeit) }
-            }
-        case .pause:
-            let raus = pauseRaus
-            return SchnittSymbolKnopf(
-                symbol: m.symbol, wort: raus ? SchnittTexte.pauseRaus : SchnittTexte.pauseBleibt, gewaehlt: raus,
-                kennung: Bedienkennung.schneiden("pause_umschalten")) { pauseUmschalten() }
-        case .stilleUeberall:
-            let an = ansicht.stilleAn
-            return SchnittSymbolKnopf(
-                symbol: m.symbol, wort: m.wort, gewaehlt: an, kennung: Bedienkennung.schneiden("alle_pausen")) {
-                arbeit.aendern { a, _ in a.stille(raus: !an) }
-            }
-        }
-    }
-
-    private var pauseRaus: Bool {
-        guard case .pause(let teil, let von) = arbeit.auswahl else { return false }
-        return ansicht.pause(teil: teil, drehVonMs: von)?.raus ?? false
-    }
-
-    private func pauseUmschalten() {
-        guard case .pause(let teil, let von) = arbeit.auswahl else { return }
-        arbeit.aendern { a, jetzt in
-            guard let p = a.pause(teil: teil, drehVonMs: von) else { return nil }
-            return a.pauseUmschalten(p, jetzt: jetzt)
-        }
-    }
-
-    // MARK: Werkzeuge
-
-    private func werkzeugKopf(_ titel: String) -> some View {
-        HStack(spacing: Abstand.mittel) {
-            Beschriftung(titel)
-            Spacer(minLength: Abstand.mittel)
-            Taste(haptik: .leicht, aktion: { arbeit.werkzeug = .keins }) {
-                Image(systemName: "xmark")
-                    .font(Schrift.beschriftung.font)
-                    .foregroundStyle(Farbe.nebentext.wert)
-                    .frame(width: Mass.tippMin, height: Mass.tippMin)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(SchnittText.schliessen)
-            .accessibilityIdentifier(Bedienkennung.schneiden("werkzeug_zu"))
-        }
-    }
-
-    /// Die Kameras als Buchstaben. Steht der Zeiger im Stück, gilt die Wahl ab dort (Kern teilt), sonst für das ganze Stück.
-    @ViewBuilder
-    private var kameraWahl: some View {
-        if let s = gewaehltesStueck {
-            let zeiger = arbeit.zeigerMs
-            let ab: Int? = zeiger > s.filmVonMs && zeiger < s.filmBisMs ? zeiger : nil
-            let teil = s.teilId
-            VStack(spacing: Abstand.normal) {
-                werkzeugKopf(SchnittMoeglichkeit.kamera.wort)
-                HStack(spacing: Abstand.normal) {
-                    ForEach(ansicht.kamerasMitBild(teil: teil, filmMs: ab), id: \.buchstabe) { k in
-                        Taste(haptik: .auswahl, aktion: {
-                            guard !k.gewaehlt else { return }
-                            let b = k.buchstabe
-                            arbeit.aendern { a, jetzt in a.kamera(teil: teil, buchstabe: b, filmMs: ab, jetzt: jetzt) }
-                        }) {
-                            Text(k.buchstabe.rawValue)
-                                .font(Schrift.knopf.font)
-                                .foregroundStyle(k.gewaehlt ? Farbe.aufAkzent.wert : Farbe.text.wert)
-                                .frame(width: Mass.knopfHoehe, height: Mass.knopfHoehe)
-                                .background(k.gewaehlt ? Farbe.akzent.wert : Farbe.fuellung.wert, in: Circle())
-                                .contentShape(Circle())
-                        }
-                        .accessibilityLabel(SchnittText.kameraVorlesen(k.buchstabe))
-                        .accessibilityAddTraits(k.gewaehlt ? [.isButton, .isSelected] : .isButton)
-                        .accessibilityIdentifier(Bedienkennung.schneiden("kamera_" + k.buchstabe.rawValue))
-                    }
-                }
-            }
-        }
-    }
-
-    /// gut · teils gut · schlecht für den Take im Stück (◇ Empfehlung, ◆ deine).
-    @ViewBuilder
-    private var bewertenWahl: some View {
-        if let s = gewaehltesStueck, let takeId = s.takeId {
-            let blick = ansicht.takes(teil: s.teilId).first { $0.takeId == takeId }?.blick
-            let deine = blick?.nutzer?.wert
-            VStack(spacing: Abstand.normal) {
-                werkzeugKopf(SchnittText.bewertung)
-                HStack(spacing: Abstand.mittel) {
-                    ForEach(AufnahmeBewertung.allCases, id: \.self) { wert in
-                        Chip(SchnittText.bewertungsPlatz(wert, empfehlung: blick?.empfehlung?.wert, deine: deine),
-                             gewaehlt: deine == wert) {
-                            guard deine != wert else { return }
-                            arbeit.aendern { a, jetzt in a.bewerte(takeId: takeId, wert: wert, jetzt: jetzt) }
-                        }
-                        .accessibilityIdentifier(Bedienkennung.schneiden("bewertung_" + wert.rawValue))
-                    }
-                }
-            }
-        }
-    }
-
-    /// „Stelle raus“: Die zwei Griffe stehen auf der Timeline; hier steht, was herausgeht.
-    @ViewBuilder
-    private var rausWahl: some View {
-        if let r = arbeit.raus {
-            VStack(spacing: Abstand.normal) {
-                Text(SchnittText.rausSpanne(vonMs: r.vonMs, bisMs: r.bisMs))
-                    .font(Schrift.zeilenTitel.font)
-                    .foregroundStyle(Farbe.text.wert)
-                    .accessibilityIdentifier(Bedienkennung.schneiden("raus_spanne"))
-                HStack(spacing: Abstand.mittel) {
-                    Knopf(SchnittText.abbrechen, art: .neben, kompakt: true) { arbeit.rausAbbrechen() }
-                        .accessibilityIdentifier(Bedienkennung.schneiden("raus_abbrechen"))
-                    Knopf(SchnittText.raus, symbol: "scissors", kompakt: true) { arbeit.rausBestaetigt() }
-                        .accessibilityIdentifier(Bedienkennung.schneiden("raus"))
-                }
-            }
-        }
-    }
-
-    // MARK: Takes
-
-    private var takesTitel: String {
-        gewaehltesStueck.map { SchnittText.takesFuer($0.name) } ?? SchnittMoeglichkeit.takes.wort
-    }
-
-    /// Die Takes des gewählten Stücks mit Bildern, als Raster oder Liste. Ein Tipp nimmt den Take (das Blatt geht zu).
-    @ViewBuilder
-    private var takesInhalt: some View {
-        if let s = gewaehltesStueck {
-            let zeilen = ansicht.takes(teil: s.teilId)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Abstand.box) {
-                    HStack(spacing: Abstand.mittel) {
-                        Spacer(minLength: 0)
-                        AnsichtWahl(gewaehlt: $arbeit.takeAnsicht,
-                                    kennungListe: Bedienkennung.schneiden("takes_liste"),
-                                    kennungRaster: Bedienkennung.schneiden("takes_raster"))
-                    }
-                    if arbeit.takeAnsicht == .raster {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.rasterBreite), spacing: Abstand.mittel)],
-                                  alignment: .leading, spacing: Abstand.normal) {
-                            ForEach(zeilen, id: \.wahl) { z in
-                                takeKachel(z, teil: s.teilId)
-                            }
-                        }
-                    } else {
-                        Karte {
-                            ForEach(zeilen, id: \.wahl) { z in
-                                takeZeile(z, teil: s.teilId)
-                            }
-                        }
-                    }
-                    Knopf(SchnittText.alleTakes, symbol: "rectangle.stack", art: .neben) {
-                        arbeit.takesOffen = false
-                        alleTakes()
-                    }
-                    .accessibilityIdentifier(Bedienkennung.schneiden("alle_takes"))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, Mass.platzUnten)
-            }
-            .scrollIndicators(.hidden)
-        }
-    }
-
-    private func nimm(_ z: SchnittTakeZeile, teil: Kennung) {
-        arbeit.takesOffen = false
-        guard !z.wahl.gewaehlt else { return }
-        let drehId = z.wahl.drehId
-        let nummer = z.wahl.nummer
-        arbeit.aendern { a, jetzt in a.tausche(teil: teil, drehId: drehId, nummer: nummer, jetzt: jetzt) }
-    }
-
-    private func takeBild(_ z: SchnittTakeZeile, teil: Kennung) -> some View {
-        ZStack {
-            if let bilder = arbeit.bilder, let bild = ansicht.takeBild(teil: teil, drehId: z.wahl.drehId, nummer: z.wahl.nummer) {
-                FilmBildKachel(bild: bild, bilder: bilder, kante: Self.takeBildKante * displayScale)
-            } else {
-                AufnahmeBildPlatzhalter()
-            }
-        }
-    }
-
-    /// „◇ gut   ◆ teils gut“ (Empfehlung und deine, getrennt); nil, wenn es keine gibt.
-    private func bewertungText(_ z: SchnittTakeZeile) -> String? {
-        let beide = [z.blick?.empfehlung, z.blick?.nutzer].compactMap { $0 }
-        return beide.isEmpty ? nil : beide.map { $0.kurzText }.joined(separator: "   ")
-    }
-
-    private func takeKachel(_ z: SchnittTakeZeile, teil: Kennung) -> some View {
-        let gewaehlt = z.wahl.gewaehlt
-        return Taste(haptik: .auswahl, aktion: { nimm(z, teil: teil) }) {
-            VStack(alignment: .leading, spacing: Abstand.klein) {
-                takeBild(z, teil: teil)
-                    .aspectRatio(verhaeltnis, contentMode: .fit)
-                    .clipShape(Rundung.rund(Radius.kachelBild))
-                    .overlay {
-                        if gewaehlt {
-                            Rundung.rund(Radius.kachelBild)
-                                .strokeBorder(Farbe.akzent.wert, lineWidth: Mass.auswahlRahmen)
-                        }
-                    }
-                    .overlay(alignment: .topTrailing) {
-                        if gewaehlt {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(Schrift.symbol.font)
-                                .foregroundStyle(Farbe.akzent.wert, Farbe.aufAkzent.wert)
-                                .padding(Abstand.mittel)
-                        }
-                    }
-                TakeTexte(titel: SchnittText.take(z.wahl.nummer),
-                          unten: SchnittText.takeUnten(dauerMs: z.wahl.dauerMs, inhalt: z.inhalt),
-                          bewertung: bewertungText(z))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(gewaehlt ? [.isButton, .isSelected] : .isButton)
-        .accessibilityIdentifier(Bedienkennung.schneiden("take_" + String(z.wahl.nummer)))
-    }
-
-    private func takeZeile(_ z: SchnittTakeZeile, teil: Kennung) -> some View {
-        let gewaehlt = z.wahl.gewaehlt
-        return Taste(haptik: .auswahl, stil: .zeile, aktion: { nimm(z, teil: teil) }) {
-            HStack(spacing: Abstand.normal) {
-                takeBild(z, teil: teil)
-                    .frame(width: Mass.bildPlatz.width, height: Mass.bildPlatz.height)
-                    .clipShape(Rundung.rund(Radius.vorschau))
-                TakeTexte(titel: SchnittText.take(z.wahl.nummer),
-                          unten: SchnittText.takeUnten(dauerMs: z.wahl.dauerMs, inhalt: z.inhalt),
-                          bewertung: bewertungText(z))
-                Spacer(minLength: Abstand.mittel)
-                if gewaehlt {
-                    Image(systemName: "checkmark")
-                        .font(Schrift.knopf.font)
-                        .foregroundStyle(Farbe.akzent.wert)
-                        .accessibilityHidden(true)
-                }
-            }
-            .padding(.horizontal, Abstand.normal)
-            .padding(.vertical, Abstand.normal)
-            .frame(maxWidth: .infinity, minHeight: Mass.zeileMin, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(gewaehlt ? [.isButton, .isSelected] : .isButton)
-        .accessibilityIdentifier(Bedienkennung.schneiden("take_" + String(z.wahl.nummer)))
-    }
 }
 
-/// Ein Symbol der Leiste unter der Timeline: ein Kreis so groß wie ein Knopf, darunter das Wort. Gewählt (Übergang, der gilt;
-/// Pause raus) = Akzent-Fläche.
-private struct SchnittSymbolKnopf: View {
-    let symbol: String
-    let wort: String
-    var gewaehlt = false
-    var aktiv = true
-    let kennung: String
-    let aktion: () -> Void
-
-    /// So breit ist ein Platz mindestens (das Wort darunter darf etwas breiter sein als der Kreis).
-    private static let breite: CGFloat = 64
-    private static let blass: Double = 0.35
+/// „0:26 / 0:58“ unten rechts im Bild.
+private struct SchnittZeitMarke: View {
+    let arbeit: SchnittArbeit
+    let gesamtMs: Int
+    let faktor: Double
 
     var body: some View {
+        Text(SchnittText.zeit(arbeit.zeigerMs, von: gesamtMs))
+            .font(Schrift.dreh(14 * faktor, .semibold))
+            .monospacedDigit()
+            .foregroundStyle(Farbe.text.wert)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .padding(.horizontal, Abstand.mittel)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Farbe.karte.wert.opacity(BildKreis.glas), in: Capsule())
+            .allowsHitTesting(false)
+            .accessibilityIdentifier(Bedienkennung.schneiden("zeit"))
+    }
+}
+
+// MARK: - Leiste
+
+/// Rückgängig, Abspielen, Wiederholen: nur Symbole, an den Plätzen der Leiste des Drehs.
+private struct SchnittLeiste: View {
+    let arbeit: SchnittArbeit
+    let a: SchnittAufteilung
+
+    var body: some View {
+        Capsule()
+            .fill(Farbe.karte.wert.opacity(0.96))
+            .overlay(Capsule().fill(Farbe.fuellung.wert))
+            .overlay(Capsule().strokeBorder(Farbe.kartenKante.wert, lineWidth: 1))
+            .platz(a.dreh.leiste)
+            .accessibilityHidden(true)
+        schritt("arrow.uturn.backward", SchnittText.rueckgaengig, geht: arbeit.bearbeitung?.kannRueckgaengig ?? false,
+                kennung: Bedienkennung.schneiden("rueckgaengig")) { arbeit.rueckgaengig() }
+            .platz(a.rueckgaengig)
+        SchnittSpielKnopf(spieler: arbeit.spieler)
+            .platz(a.abspielen)
+        schritt("arrow.uturn.forward", SchnittText.wiederholen, geht: arbeit.bearbeitung?.kannWiederholen ?? false,
+                kennung: Bedienkennung.schneiden("wiederholen")) { arbeit.wiederholen() }
+            .platz(a.wiederholen)
+    }
+
+    private func schritt(_ symbol: String, _ wort: String, geht: Bool, kennung: String, aktion: @escaping () -> Void) -> some View {
         Taste(haptik: .leicht, aktion: aktion) {
-            VStack(spacing: Abstand.klein) {
-                Image(systemName: symbol)
-                    .font(Schrift.knopf.font)
-                    .foregroundStyle(gewaehlt ? Farbe.aufAkzent.wert : Farbe.text.wert)
-                    .frame(width: Mass.knopfHoehe, height: Mass.knopfHoehe)
-                    .background(gewaehlt ? Farbe.akzent.wert : Farbe.fuellung.wert, in: Circle())
-                Text(wort)
-                    .font(Schrift.beschriftung.font)
-                    .foregroundStyle(Farbe.nebentext.wert)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-            }
-            .frame(minWidth: Self.breite)
-            .contentShape(Rectangle())
+            Image(systemName: symbol)
+                .font(Schrift.dreh(21, .medium))
+                .foregroundStyle(Farbe.text.wert)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
         }
-        .disabled(!aktiv)
-        .opacity(aktiv ? 1 : Self.blass)
-        .accessibilityElement(children: .ignore)
+        .disabled(!geht)
+        .opacity(geht ? 1 : SchnittFlaeche.blass)
         .accessibilityLabel(wort)
-        .accessibilityAddTraits(gewaehlt ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier(kennung)
     }
 }
 
-/// Nachtrag FP2: Auf der Film-Seite sitzen Bild und Griff im Schnitt an denselben Plätzen und in denselben Größen wie im Dreh. Die
-/// Film-Seite gibt der Schnitt-Fläche dafür den Platz mit (über die Umgebung, weil die Schnitt-Seite als fertige Ansicht hereinkommt).
-struct SchnittPlatz: Equatable {
-    /// Die Höhe des Bildes (wie im Dreh).
-    var bild: CGFloat
-    /// Der Abstand unter dem Bild (mit Plan die Lücke des Griffs, ohne Plan der Abstand zur Reihe).
-    var luecke: CGFloat
-    /// Mit Plan: der Griff in der Lücke.
-    var griff: Bool
-}
+private struct SchnittSpielKnopf: View {
+    let spieler: FilmSpieler
 
-extension EnvironmentValues {
-    @Entry var schnittPlatz: SchnittPlatz? = nil
+    var body: some View {
+        Taste(haptik: .leicht, aktion: { spieler.umschalten() }) {
+            Image(systemName: spieler.laeuft ? "pause.fill" : "play.fill")
+                .font(Schrift.dreh(20, .bold))
+                .foregroundStyle(Farbe.aufAkzent.wert)
+                .frame(width: 48, height: 48)
+                .background(Farbe.akzent.wert, in: Circle())
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(spieler.laeuft ? SchnittText.anhalten : SchnittMoeglichkeit.abspielen.wort)
+        .accessibilityIdentifier(Bedienkennung.schneiden("abspielen"))
+    }
 }

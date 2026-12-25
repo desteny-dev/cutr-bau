@@ -97,26 +97,49 @@ final class FilmSpieler {
     }
 
     private var tauschNummer = 0
+    /// Bis hierhin spielt eine einzelne Stelle; danach steht der Zeiger bei `danachMs`.
+    private var halt: (bisMs: Int, danachMs: Int)?
+    /// Abspielen ist gewünscht, der Spieler wartet noch auf die Ton-Sitzung. Der Sprung davor meldet sich in dieser Zeit mit „steht“;
+    /// das darf das Abspielen nicht abbrechen.
+    private var startet = false
 
     // MARK: Bedienen
 
+    /// Spielt nur eine Stelle (ein Übergang, der gerade gewählt wurde) und kehrt dann zu `danachMs` zurück.
+    func abspielen(vonMs: Int, bisMs: Int, danachMs: Int) {
+        guard player != nil, bereit else { return }
+        springen(zuMs: vonMs)
+        halt = (bisMs: min(bisMs, film.dauerMs), danachMs: danachMs)
+        starten()
+    }
+
     func abspielen() {
-        guard let player, bereit else { return }
+        halt = nil
+        guard player != nil, bereit else { return }
         // Auftrag SI: Nach dem Öffnen vom Anfang, danach ab dem Zeiger, am Ende wieder vom Anfang (Kern).
         let start = film.abspielStart(zeigerMs: positionMs, bewegt: bewegt)
         if start != positionMs { springen(zuMs: start, vomNutzer: false) }
         bewegt = true
+        starten()
+    }
+
+    private func starten() {
+        guard let player else { return }
         // Mit der Aufnahme-Sitzung (Aufnehmen und Spielen) kommt der Ton schon über den Lautsprecher; sonst auf „Wiedergabe“ stellen,
         // damit er auch bei stumm geschaltetem iPhone zu hören ist. G1: die Ton-Sitzung abseits des Haupt-Fadens, dann spielen.
         laeuft = true
+        startet = true
         Task { [weak self] in
             await AudioSitzung.wiedergabeVorbereiten()
             guard let self, self.laeuft else { return }
+            self.startet = false
             player.play()
         }
     }
 
     func anhalten() {
+        halt = nil
+        startet = false
         player?.pause()
         laeuft = false
     }
@@ -128,7 +151,10 @@ final class FilmSpieler {
     /// Springt an eine Stelle im Film (der Kern klemmt sie). `vomNutzer` = false: Die App rückt den Zeiger von selbst (Stelle
     /// beim Öffnen, Ausschnitt, Tausch); das zählt nicht als Bewegung für „Abspielen vom Anfang“.
     func springen(zuMs ms: Int, vomNutzer: Bool = true) {
-        if vomNutzer { bewegt = true }
+        if vomNutzer {
+            bewegt = true
+            halt = nil
+        }
         let stelle = film.geklemmt(ms)
         positionMs = stelle
         player?.seek(to: FilmKomposition.zeit(stelle), toleranceBefore: .zero, toleranceAfter: .zero)
@@ -149,6 +175,12 @@ final class FilmSpieler {
         if !ziehen {
             let sekunden = zeit.seconds
             if sekunden.isFinite { positionMs = film.geklemmt(Int((sekunden * 1000).rounded())) }
+        }
+        if startet { return }
+        if let ende = halt, laeuft, positionMs >= ende.bisMs {
+            anhalten()
+            springen(zuMs: ende.danachMs)
+            return
         }
         let spielt = player.rate != 0
         if laeuft != spielt { laeuft = spielt }

@@ -27,7 +27,7 @@ struct TakesSeite: View {
                     tippen: { ereignisse in Task { await zustand.takeTippen(ereignisse) } },
                     drehen: { zustand.drehWunsch = videoId },
                     pruefen: { oeffne(.takesPruefen(videoId, $0)) },
-                    schnitt: { oeffne(.schneiden(videoId)) })
+                    schnitt: { zustand.schnittWunsch = videoId })
             } else {
                 ohnePlan
             }

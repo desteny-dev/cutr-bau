@@ -22,7 +22,9 @@ struct PruefenTests {
     static let dinge: Set<String> = ["kanal", "format", "video", "plan", "dreh", "ereignis", "schnitt"]
     /// Proben aus `schema/proben/falsch`, die der Kern absichtlich annimmt: Er liest großzügig und schreibt immer die
     /// feste Form (Kennung klein, Zeitpunkt mit ms). Ein solches Dokument geht nie so zum Server zurück.
-    static let liestGrosszuegig: Set<String> = ["video__kennung_gross.json", "video__zeit_ohne_millisekunden.json"]
+    /// Auftrag SN: Trennen in der alten Liste liest der Kern; geschrieben wird es immer in die eigene (`SNStueckeTests`).
+    static let liestGrosszuegig: Set<String> = ["video__kennung_gross.json", "video__zeit_ohne_millisekunden.json",
+                                                "schnitt__trennen_in_korrekturen.json"]
 
     /// Mängel eines Dokuments dieser Art; `nil` = der Kern kann es gar nicht lesen (gilt als abgelehnt).
     static func maengel(_ ding: String, _ daten: Data) -> [Mangel]? {

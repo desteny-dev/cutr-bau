@@ -18,11 +18,14 @@ public enum SpurTeil: Hashable, Sendable {
     case datei(DateiStelle, anMs: Int)
     /// Nichts (schwarz bzw. still), ab `anMs`, `dauerMs` lang.
     case leer(anMs: Int, dauerMs: Int)
+    /// Auftrag SN: ein einzelnes Bild (`stelle` ist so lang wie ein Bild), gedehnt auf `dauerMs`; nur in der Spur unter einer Blende.
+    case standbild(DateiStelle, anMs: Int, dauerMs: Int)
 
     public var anMs: Int {
         switch self {
         case .datei(_, let an): return an
         case .leer(let an, _): return an
+        case .standbild(_, let an, _): return an
         }
     }
 
@@ -30,6 +33,7 @@ public enum SpurTeil: Hashable, Sendable {
         switch self {
         case .datei(let stelle, _): return stelle.dauerMs
         case .leer(_, let dauer): return dauer
+        case .standbild(_, _, let dauer): return dauer
         }
     }
 

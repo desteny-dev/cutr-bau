@@ -11,6 +11,24 @@ enum SchnittText {
 
     static let stelleRaus = "Stelle raus"
     static let raus = "Raus"
+    static let wiederRein = "Wieder rein"
+    static let pausenRaus = "Alle Pausen raus"
+    static let pausenRein = "Alle Pausen wieder rein"
+    static let trennen = "Trennen"
+    static let entfernen = "Entfernen"
+    static let ton = "Ton"
+    static let stumm = "Stumm"
+    static let lautstaerke = "Lautstärke"
+    static let uebergang = "Übergang"
+    static let schnitt = "Schnitt"
+    static let dauer = "Dauer"
+    static let takes = "Takes"
+    static let zurueck = "Zurück"
+    static let uebersicht = "Ganzer Film"
+    static let uebersichtHinweis = "Hoch- oder runterwischen verschiebt den Ausschnitt"
+    static let gesichert = "In Fotos gesichert"
+    static let ansehen = "Ansehen"
+    static let nochmalKurz = "Nochmal"
     static let abbrechen = "Abbrechen"
     static let schliessen = "Schließen"
     static let alleTakes = "Alle Takes und Vorschau"
@@ -39,6 +57,8 @@ enum SchnittText {
 
     // MARK: Sätze
 
+    static func prozent(_ wert: Int) -> String { String(wert) + " %" }
+
     static func take(_ nummer: Int) -> String { "Take " + String(nummer) }
 
     /// „Kamera B“ (VoiceOver an einem Buchstaben).
@@ -49,47 +69,13 @@ enum SchnittText {
         DauerText.uhr(ms: zeigerMs) + " / " + DauerText.uhr(ms: dauerMs)
     }
 
-    /// Über dem großen Bild, solange eine Kante gezogen wird: „Ende · 1,2 s kürzer“, „Anfang · 0,5 s länger“, „Ende“.
-    static func kantenHinweis(_ seite: RandSeite, umMs: Int) -> String {
-        let wo = seite == .anfang ? griffAnfang : griffEnde
-        guard umMs != 0 else { return wo }
-        return wo + " \u{00B7} " + SchnittTexte.sekunden(abs(umMs)) + (umMs > 0 ? " länger" : " kürzer")
-    }
-
     /// „Schnittstelle · Harter Schnitt“ (VoiceOver und die Zeile zur gewählten Schnittstelle).
     static func naht(_ art: UebergangArt) -> String { "Schnittstelle \u{00B7} " + art.wort }
-
-    /// „Pause, 1,6 s, raus“ (VoiceOver an der Marke).
-    static func pauseVorlesen(raus: Bool, ms: Int) -> String {
-        "Pause, " + SchnittTexte.sekunden(ms) + (raus ? ", raus" : ", bleibt im Film")
-    }
-
-    /// „Stelle raus, 1,6 s“ (VoiceOver an der Schere).
-    static func stelleVorlesen(ms: Int) -> String { stelleRaus + ", " + SchnittTexte.sekunden(ms) }
 
     /// „Raus: 0:13 bis 0:15 · 2,0 s“.
     static func rausSpanne(vonMs: Int, bisMs: Int) -> String {
         "Raus: " + DauerText.uhr(ms: vonMs) + " bis " + DauerText.uhr(ms: bisMs) + " \u{00B7} " + SchnittTexte.sekunden(bisMs - vonMs)
     }
-
-    /// Zur gewählten Pause: „3 Pausen raus · 5,0 s kürzer“ oder „Pausen bleiben im Film“.
-    static func stilleZeile(an: Bool, anzahl: Int, ms: Int) -> String {
-        guard an else { return "Pausen bleiben im Film" }
-        let pausen = anzahl == 1 ? "1 Pause raus" : String(anzahl) + " Pausen raus"
-        return pausen + " \u{00B7} " + SchnittTexte.sekunden(ms) + " kürzer"
-    }
-
-    /// „Pause in 2.1 a · 1,6 s“.
-    static func pause(_ stueck: String, ms: Int) -> String { "Pause in " + stueck + " \u{00B7} " + SchnittTexte.sekunden(ms) }
-
-    /// „0:05 · Einen Tisch aus altem Holz“ unter einem Take in der Wahl.
-    static func takeUnten(dauerMs: Int, inhalt: String?) -> String {
-        guard let inhalt, !inhalt.isEmpty else { return DauerText.uhr(ms: dauerMs) }
-        return DauerText.uhr(ms: dauerMs) + " \u{00B7} " + inhalt
-    }
-
-    /// „Takes für 1.1 b“ im Blatt.
-    static func takesFuer(_ stueck: String) -> String { "Takes für " + stueck }
 }
 
 /// Die Wörter von „Film sichern“ (`FilmSicherer`; Knopf oben rechts auf der Film-Seite und im Schnitt). Auftrag SI: Der Nutzer
@@ -104,7 +90,6 @@ enum FilmSichernText {
     static let bauGingNicht = "Der Film ließ sich nicht sichern. Versuch es noch einmal."
     static let keinBild = "Im Film ist noch kein Bild, das sich sichern lässt."
     static let fotosGingNicht = "Der Film ist fertig, ließ sich aber nicht in Fotos legen. Ist auf dem iPhone noch Platz?"
-    static let schliessen = "Schließen"
     /// Für VoiceOver: wie weit der Bau ist („40 %“).
     static func prozent(_ anteil: Double) -> String {
         String(Int((min(1, max(0, anteil)) * 100).rounded())) + " %"
@@ -115,7 +100,6 @@ enum FilmSichernText {
         guard let gesichertMs, let filmMs else { return fertigSatz }
         return (ausFotos ? "In Fotos " : "Datei ") + String(gesichertMs) + " ms, im Schnitt " + String(filmMs) + " ms"
     }
-    static let bildschirmBleibt = "Lass Cutr offen, bis der Film fertig ist."
     static let fertigSatz = "Der Film liegt in Fotos."
     static func fehlen(_ anzahl: Int) -> String {
         anzahl == 1 ? "1 Stück liegt nicht auf diesem iPhone und bleibt schwarz."

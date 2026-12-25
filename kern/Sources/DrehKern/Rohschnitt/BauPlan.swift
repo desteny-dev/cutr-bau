@@ -54,6 +54,13 @@ public struct BauStueck: Codable, Hashable, Sendable {
     public var bild: BauDatei
     /// `nil` = kein Ton.
     public var ton: BauDatei?
+    /// Auftrag SN: das Stück im Schnitt, wenn der Teil getrennt ist (sonst nil).
+    public var stueckId: Kennung?
+    /// 0…99; nil = 100 (wie aufgenommen).
+    public var lautstaerke: Int?
+    /// Der sichtbare Übergang am Anfang (Blende, Über Schwarz) und seine Dauer; nil = harter Schnitt.
+    public var uebergang: UebergangArt?
+    public var uebergangMs: Int?
 
     public init(teilId: Kennung, kamera: KameraBuchstabe, filmVonMs: Int, filmBisMs: Int, zoomPromille: Int,
                 bild: BauDatei, ton: BauDatei?) {
@@ -74,6 +81,10 @@ public struct BauStueck: Codable, Hashable, Sendable {
         case zoomPromille = "zoom_promille"
         case bild
         case ton
+        case stueckId = "stueck_id"
+        case lautstaerke
+        case uebergang
+        case uebergangMs = "uebergang_ms"
     }
 }
 
@@ -210,6 +221,7 @@ public struct BauPlan: Codable, Hashable, Sendable {
             var stuecke: [BauStueck] = []
             var ebenen: [BauEbene] = []
             for s in teile {
+                let ersteStelle = stuecke.count
                 // Ohne Auslassung und Kamera-Wechsel ein Bau-Stück; sonst eins je Spanne, die bleibt (DA20), und je Kamera (SC1).
                 for rest in Self.imFilm(s) {
                     for teil in Self.jeKamera(s, rest) {
@@ -221,6 +233,14 @@ public struct BauPlan: Codable, Hashable, Sendable {
                                                  }),
                                                  ton: s.ton.map { datei(Self.verschoben($0, s, teil.spanne)) }))
                     }
+                }
+                for i in stuecke.indices[ersteStelle...] {
+                    stuecke[i].stueckId = s.eigenes.stueckId
+                    if s.eigenes.hoerbar < 100 { stuecke[i].lautstaerke = s.eigenes.hoerbar }
+                }
+                if ersteStelle < stuecke.count, let art = s.eigenes.uebergang.flatMap({ UebergangArt(wort: $0) }), art != .schnitt {
+                    stuecke[ersteStelle].uebergang = art
+                    stuecke[ersteStelle].uebergangMs = s.eigenes.uebergangMs ?? art.vorgabeMs
                 }
                 ebenen += Self.ebenen(s, materialMit)
             }
@@ -321,6 +341,8 @@ public struct BauPlan: Codable, Hashable, Sendable {
             h.zahl(s.zoomPromille)
             h.datei(s.bild)
             if let t = s.ton { h.datei(t) } else { h.feld("ohne-ton") }
+            if let l = s.lautstaerke { h.feld("laut"); h.zahl(l) }
+            if let u = s.uebergang { h.feld(u.rawValue); h.zahl(s.uebergangMs ?? 0) }
         }
         for e in ebenen {
             h.feld("e")

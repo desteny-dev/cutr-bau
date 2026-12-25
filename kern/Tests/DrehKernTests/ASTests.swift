@@ -375,31 +375,3 @@ struct ASDrehTrefferTests {
         #expect(t.ziel(bei: mitte(stuecke[2])) == .stueck(2))
     }
 }
-
-@Suite("Auftrag AS: Der Schnitt öffnet mit dem ganzen Film")
-struct ASSchnittStartTests {
-    /// Wie im Rundgang (Build 17, Foto 029, Rahmen aus dem Baum): Timeline 408 pt breit, ein Film von 15 s, gemerkt sind 44,5 pt/s
-    /// (Stück 1 mit 5 s war 222,7 pt breit).
-    let breite = 408.0
-    let rand = 42.0
-    let filmMs = 15_000
-    let gemerkt = SchnittMassstab(punkteJeSekunde: 222.7 / 5)
-
-    @Test("Ein Film, der im gemerkten Maßstab breiter ist als die Timeline, steht beim Öffnen ganz zwischen den Rändern")
-    func ganzerFilm() {
-        let vorher = SchnittAusschnitt(massstab: gemerkt, zeigerMs: 0)
-        #expect(vorher.x(filmMs, breite: breite) > breite)
-        let a = SchnittAusschnitt.start(gemerkt: gemerkt, zeigerMs: 0, filmMs: filmMs, breite: breite, rand: rand)
-        #expect(abs(a.x(0, breite: breite) - rand) < 0.5)
-        #expect(abs(a.x(filmMs, breite: breite) - (breite - rand)) < 0.5)
-    }
-
-    @Test("Wo der Zeiger stand, ändert nichts: Der ganze Film ist zu sehen")
-    func zeigerEgal() {
-        for zeiger in [0, 7_000, 15_000] {
-            let a = SchnittAusschnitt.start(gemerkt: gemerkt, zeigerMs: zeiger, filmMs: filmMs, breite: breite, rand: rand)
-            #expect(a.x(0, breite: breite) >= rand - 0.5)
-            #expect(a.x(filmMs, breite: breite) <= breite - rand + 0.5)
-        }
-    }
-}

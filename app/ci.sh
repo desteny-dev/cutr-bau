@@ -133,12 +133,20 @@ case "${1:-}" in
     if command -v xcodegen >/dev/null 2>&1; then
       XG=xcodegen
     else
-      curl -fsSL -o /tmp/xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+      curl -fsSL --retry 5 --retry-all-errors -o /tmp/xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
       rm -rf /tmp/xcodegen && unzip -q -o /tmp/xcodegen.zip -d /tmp
       XG=/tmp/xcodegen/bin/xcodegen
     fi
     "$XG" --version
     "$XG" generate --spec app/project.yml
+    # Fremde Pakete hier laden und bei Netz-Aussetzern neu versuchen. Der Bau selbst braucht danach kein Netz mehr dafür
+    # (Lauf 51821694558, 25.12.: „Could not resolve host: github.com“ ließ einen ganzen Teil ausfallen).
+    for versuch in 1 2 3 4; do
+      if xcodebuild -resolvePackageDependencies -project app/Cutr.xcodeproj -scheme Cutr -derivedDataPath "$ABGELEITET" \
+        > "$LAUF/logs/pakete.log" 2>&1; then echo "Pakete da (Versuch $versuch)"; break; fi
+      echo "Pakete nicht geladen (Versuch $versuch)"; tail -n 5 "$LAUF/logs/pakete.log"
+      if [ "$versuch" -lt 4 ]; then sleep $((versuch * 20)); fi
+    done
     ;;
   bauen|bauen-tests)
     UDID=$(simulator)

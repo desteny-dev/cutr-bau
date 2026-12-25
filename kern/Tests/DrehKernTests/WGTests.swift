@@ -250,43 +250,35 @@ struct WGVideoKnoepfeTests {
 @Suite("WG: Kurze Stücke trifft man")
 struct WGSchnittTrefferTests {
     let breite = 440.0
-    let rand = 42.0
-    /// Der Film aus dem Beispiel: 6 s, drei Stücke (0,3 s, 3 s, 2,7 s), der Maßstab ist von einem langen Film gemerkt.
+    /// Der Film aus dem Beispiel: 6 s, drei Stücke (0,3 s, 3 s, 2,7 s).
     let grenzen = [0, 300, 3_300, 6_000]
-    let gemerkt = SchnittMassstab(punkteJeSekunde: 12)
 
-    private func treffer(_ a: SchnittAusschnitt, gewaehlt: Int?) -> SchnittTreffer {
-        let stuecke = zip(grenzen, grenzen.dropFirst()).map { a.x($0, breite: breite)...a.x($1, breite: breite) }
-        let naehte = grenzen.dropFirst().dropLast().map { a.x($0, breite: breite) }
-        return SchnittTreffer(stuecke: stuecke, naehte: Array(naehte), gewaehlt: gewaehlt)
+    /// So geht der Schnitt auf: der ganze Film von Rand zu Rand.
+    private func ganz(_ filmMs: Int) -> TimelineAusschnitt {
+        TimelineLage.streifen(breite: breite, streifen: 84).ganzerFilm(gesamtMs: filmMs)
     }
 
-    private func mitte(_ stelle: Int, _ a: SchnittAusschnitt) -> Double {
-        let von = a.x(grenzen[stelle], breite: breite)
-        let bis = a.x(grenzen[stelle + 1], breite: breite)
-        return (von + bis) / 2
+    /// Weit herausgezoomt (12 Punkte je Sekunde): Das erste Stück ist keine 4 Punkte breit.
+    private var weit: TimelineAusschnitt {
+        TimelineAusschnitt(gesamtMs: 6_000, breitePt: breite, randVorPt: 184, randNachPt: 184, groesstPunkte: SchnittMassstab.groesst)
+    }
+
+    private func treffer(_ a: TimelineAusschnitt, gewaehlt: Int?) -> SchnittTreffer {
+        let x = grenzen.map { a.x(ms: Double($0)) }
+        return SchnittTreffer(stuecke: zip(x, x.dropFirst()).map { $0...$1 }, naehte: Array(x.dropFirst().dropLast()), gewaehlt: gewaehlt)
+    }
+
+    private func mitte(_ stelle: Int, _ a: TimelineAusschnitt) -> Double {
+        (a.x(ms: Double(grenzen[stelle])) + a.x(ms: Double(grenzen[stelle + 1]))) / 2
     }
 
     private func ueberlappungsfrei(_ t: SchnittTreffer) -> Bool {
         zip(t.zonen, t.zonen.dropFirst()).allSatisfy { a, b in a.bis <= b.von && a.von < a.bis }
     }
 
-    @Test("Ein kurzer Film nutzt zu Beginn die Breite; ein sehr langer zeigt so viel wie möglich, ab dem Anfang (Auftrag AS)")
-    func startFuellt() {
-        let filmMs = grenzen[grenzen.count - 1]
-        let a = SchnittAusschnitt.start(gemerkt: gemerkt, zeigerMs: 0, filmMs: filmMs, breite: breite, rand: rand)
-        #expect(abs(a.x(0, breite: breite) - rand) < 0.5)
-        #expect(abs(a.x(filmMs, breite: breite) - (breite - rand)) < 0.5)
-        let lang = SchnittAusschnitt.start(gemerkt: gemerkt, zeigerMs: 1_234, filmMs: 120_000, breite: breite, rand: rand)
-        #expect(lang.massstab == SchnittMassstab(punkteJeSekunde: SchnittMassstab.startKleinst))
-        #expect(abs(lang.x(0, breite: breite) - rand) < 0.5)
-        let leer = SchnittAusschnitt.start(gemerkt: gemerkt, zeigerMs: 0, filmMs: 0, breite: breite, rand: rand)
-        #expect(leer == SchnittAusschnitt(massstab: gemerkt, zeigerMs: 0))
-    }
-
     @Test("Beispiel: das kürzeste Stück neben dem gewählten antippen trifft genau dieses Stück")
     func kurzesNebenGewaehltem() {
-        let a = SchnittAusschnitt.start(gemerkt: gemerkt, zeigerMs: 0, filmMs: 6_000, breite: breite, rand: rand)
+        let a = ganz(6_000)
         let t = treffer(a, gewaehlt: 1)
         #expect(t.ziel(bei: mitte(0, a)) == .stueck(0))
         #expect(t.ziel(bei: mitte(2, a)) == .stueck(2))
@@ -306,14 +298,15 @@ struct WGSchnittTrefferTests {
         #expect(ansicht.film.dauerMs > 0)
         #expect(ansicht.film.dauerMs < 10_000)
         let kuerzestes = try #require(s.indices.min { s[$0].dauerMs < s[$1].dauerMs })
-        let a = SchnittAusschnitt.start(gemerkt: gemerkt, zeigerMs: 0, filmMs: ansicht.film.dauerMs, breite: breite, rand: rand)
-        let zuerst = a.x(s[0].filmVonMs, breite: breite)
-        let zuletzt = a.x(s[s.count - 1].filmBisMs, breite: breite)
+        let a = ganz(ansicht.film.dauerMs)
+        let rand = TimelineLage.streifenRand
+        let zuerst = a.x(ms: Double(s[0].filmVonMs))
+        let zuletzt = a.x(ms: Double(s[s.count - 1].filmBisMs))
         #expect(zuerst >= rand - 0.5)
         #expect(zuletzt <= breite - rand + 0.5)
         #expect(zuletzt - zuerst >= (breite - 2 * rand) * 0.9)
-        let bereiche = s.map { a.x($0.filmVonMs, breite: breite)...a.x($0.filmBisMs, breite: breite) }
-        let naehte = ansicht.naehte.map { a.x($0.filmMs, breite: breite) }
+        let bereiche = s.map { a.x(ms: Double($0.filmVonMs))...a.x(ms: Double($0.filmBisMs)) }
+        let naehte = ansicht.naehte.map { a.x(ms: Double($0.filmMs)) }
         for gewaehlt in s.indices where gewaehlt != kuerzestes {
             let t = SchnittTreffer(stuecke: bereiche, naehte: naehte, gewaehlt: gewaehlt)
             let m = (bereiche[kuerzestes].lowerBound + bereiche[kuerzestes].upperBound) / 2
@@ -324,7 +317,8 @@ struct WGSchnittTrefferTests {
 
     @Test("Auch ohne Heranzoomen (12 pt/s, das erste Stück keine 4 pt breit) trifft jeder Tipp auf eine Stück-Mitte sein Stück")
     func ohneZoom() {
-        let a = SchnittAusschnitt(massstab: gemerkt, zeigerMs: 3_000)
+        let a = weit
+        #expect(abs(a.punkteJeSekunde - 12) < 0.001)
         for gewaehlt in [nil, 0, 1, 2] {
             let t = treffer(a, gewaehlt: gewaehlt)
             #expect(ueberlappungsfrei(t))
@@ -336,8 +330,7 @@ struct WGSchnittTrefferTests {
 
     @Test("Ein schmales Stück bekommt eine volle Tippfläche, solange kein Nachbar zu nah ist")
     func schmalVolleFlaeche() {
-        let a = SchnittAusschnitt(massstab: gemerkt, zeigerMs: 3_000)
-        let t = treffer(a, gewaehlt: nil)
+        let t = treffer(weit, gewaehlt: nil)
         let zone = t.zone(.stueck(0))
         #expect(zone != nil)
         #expect((zone?.breite ?? 0) >= SchnittTreffer.mindest / 2)
@@ -368,24 +361,6 @@ struct WGSchnittTrefferTests {
         #expect((mitWahl.zone(.griff(.anfang))?.breite ?? 0) >= SchnittTreffer.mindest - 0.001)
         #expect(mitWahl.ziel(bei: 300) == .stueck(1))
         #expect(mitWahl.ziel(bei: 100) == .stueck(0))
-    }
-
-    @Test("Ein gewähltes kurzes Stück wird gut sichtbar: herangezoomt, beide Kanten mit Griff im Bild")
-    func gewaehltGutZuSehen() {
-        let a = SchnittAusschnitt(massstab: gemerkt, zeigerMs: 3_000)
-        let neu = a.passend(vonMs: grenzen[0], bisMs: grenzen[1], breite: breite, rand: rand, filmMs: 6_000)
-        let von = neu.x(grenzen[0], breite: breite)
-        let bis = neu.x(grenzen[1], breite: breite)
-        #expect(bis - von >= SchnittAusschnitt.gutBreite - 0.5)
-        #expect(von >= rand)
-        #expect(bis <= breite - rand)
-        // Danach greift man beide Griffe auf voller Breite.
-        let t = treffer(neu, gewaehlt: 0)
-        #expect((t.zone(.griff(.anfang))?.breite ?? 0) >= SchnittTreffer.mindest - 0.001)
-        #expect((t.zone(.griff(.ende))?.breite ?? 0) >= SchnittTreffer.mindest - 0.001)
-        // Ein Stück, das schon gut zu sehen ist, bleibt, wie es ist.
-        let breit = SchnittAusschnitt(massstab: SchnittMassstab(punkteJeSekunde: 100), zeigerMs: 1_800)
-        #expect(breit.passend(vonMs: grenzen[1], bisMs: grenzen[2], breite: breite, rand: rand, filmMs: 6_000) == breit)
     }
 }
 

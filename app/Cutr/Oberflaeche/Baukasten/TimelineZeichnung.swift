@@ -1,9 +1,9 @@
 import SwiftUI
 import DrehKern
 
-// Auftrag TL: weiche Ränder, Maße und was noch auf einer `Canvas` entsteht: Zeiger und Lineal im Schnitt, das leere Stück ohne Plan. Der
-// Dreh zeigt Lineal, Reihen, Striche und Zeiger als feste Ebenen (`TimelineBrett`), die beim Schieben nur wandern. Wo was liegt, sagt
-// der Kern (`TimelineLage`).
+// Auftrag TL: weiche Ränder, Maße und das Einzige, was noch auf einer `Canvas` entsteht: das leere Stück ohne Plan. Lineal, Reihen, Bilder,
+// Striche und Zeiger sind feste Ebenen (`TimelineBrett`, im Schnitt `SchnittBrett`), die beim Schieben nur wandern. Wo was liegt, sagt der
+// Kern (`TimelineLage`).
 
 extension CGRect {
     init(_ r: BildRechteck) {
@@ -11,49 +11,8 @@ extension CGRect {
     }
 }
 
-/// Die einzelnen Teile; jeder zeichnet auf eine fertige `GraphicsContext`.
 @MainActor
 enum TimelineMaler {
-    // MARK: Zeiger
-
-    static func kapsel(_ ctx: GraphicsContext, lage: TimelineLage, zeigerX x: Double, ms: Double) -> BildRechteck? {
-        let uhr = DauerText.uhr(ms: Int(ms.rounded()))
-        return lage.kapsel(zeigerX: x, schriftBreite: TimelineSchrift.breite(uhr, lage.kapselGroesse, .bold))
-    }
-
-    /// Der weiße Zeiger mit der Zeit darüber; er liegt über allem.
-    static func zeiger(_ ctx: GraphicsContext, lage: TimelineLage, x: Double, ms: Double) {
-        guard let k = kapsel(ctx, lage: lage, zeigerX: x, ms: ms) else { return }
-        let strich = CGRect(x: x - TimelineLage.zeigerBreite / 2, y: lage.zeiger.y - 4,
-                            width: TimelineLage.zeigerBreite, height: lage.zeiger.hoehe + 4)
-        ctx.fill(Path(strich), with: .color(Farbe.akzent.wert))
-        let r = CGRect(k)
-        ctx.fill(Rundung.rund(r.height / 2).path(in: r), with: .color(Farbe.akzent.wert))
-        let zeit = ctx.resolve(Text(DauerText.uhr(ms: Int(ms.rounded())))
-            .font(Schrift.dreh(lage.kapselGroesse, .bold))
-            .foregroundStyle(Farbe.aufAkzent.wert))
-        ctx.draw(zeit, at: CGPoint(x: r.midX, y: r.midY), anchor: .center)
-    }
-
-    // MARK: Lineal
-
-    static func lineal(_ ctx: GraphicsContext, lage: TimelineLage, _ a: TimelineAusschnitt, kapsel: BildRechteck?) {
-        guard let band = lage.lineal else { return }
-        let farbe = Farbe.nebentext.wert.opacity(Mass.timelineLineal)
-        for s in lage.linealStriche(a) {
-            let strich = CGRect(x: s.x - 0.5, y: band.ende - TimelineLage.linealStrich, width: 1, height: TimelineLage.linealStrich)
-            ctx.fill(Path(strich), with: .color(farbe))
-            let uhr = DauerText.uhr(ms: s.ms)
-            let breite = TimelineSchrift.breite(uhr, lage.linealGroesse)
-            guard TimelineLage.linealSchriftFrei(x: s.x, breite: breite, kapsel: kapsel) else { continue }
-            let wort = ctx.resolve(Text(uhr).font(Schrift.dreh(lage.linealGroesse)).foregroundStyle(Farbe.nebentext.wert))
-            let ort = CGPoint(x: s.x + TimelineLage.linealSchriftLuft, y: band.ende - TimelineLage.linealStrich / 2)
-            ctx.draw(wort, at: ort, anchor: .leading)
-        }
-    }
-
-    // MARK: Ohne Plan
-
     /// Das nächste, noch leere Stück: gestrichelt, mit seiner Nummer. Rot, wenn die nächste Aufnahme dorthin kommt.
     static func neu(_ ctx: GraphicsContext, lage: TimelineLage, _ a: TimelineAusschnitt, nummer: Int, gewaehlt: Bool) {
         guard let stelle = lage.neu(a) else { return }

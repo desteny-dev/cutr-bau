@@ -73,6 +73,8 @@ struct RohschnittRechner {
         var overlay: [Kennung: Korrektur] = [:]
         /// B-Roll, Sound, Effekt, Kritzelei: alle, in der Reihenfolge, in der sie angelegt wurden.
         var sammeln: [Korrektur] = []
+        /// Auftrag SN: was die Stücke des Teils ändert, in der Reihenfolge, in der es angelegt wurde (`TeilStuecke`).
+        var stuecke: [Korrektur] = []
 
         /// Alle, die gelten (ohne die von neueren überholten).
         var wirksam: [Korrektur] {
@@ -129,7 +131,10 @@ struct RohschnittRechner {
             case .kamera: t.kamera = k
             case .take: t.take = k
             case .schnitt: t.schnitt = k
-            case .uebergang: t.uebergang = k
+            case .uebergang:
+                if k.stueckId == nil { t.uebergang = k }
+                t.stuecke.append(k)
+            case .trennen, .entfernen, .rand, .ton: t.stuecke.append(k)
             case .overlayText: t.overlay[k.dazuId ?? k.id] = k
             case .bRoll, .sound, .effekt, .kritzelei: t.sammeln.append(k)
             case .auslassen: break
@@ -265,111 +270,120 @@ struct RohschnittRechner {
                     }
                 }
 
-                // Bild je Kamera, die das ganze Stück hat
-                var bild: [StelleImClip] = []
-                var bildStelle: StelleImClip?
-                for b in KameraBuchstabe.allCases {
-                    for g in geraete[b] ?? [] {
-                        let gewaehlt = g.id == bildTreffer?.geraet.id
-                        let stelle = Self.stelle(gewaehlt ? bildTreffer : nil, geraet: g, zeit: zeit, vonMs: von, bisMs: bis)
-                        var stueck: ClipStueck?
-                        if case .ganz(let s) = stelle { stueck = s } else if gewaehlt { stueck = stelle.stueck }
-                        guard let s = stueck else { continue }
-                        let eintrag = Self.stelleImClip(s, g)
-                        bild.append(eintrag)
-                        if gewaehlt { bildStelle = eintrag }
-                        break
+                // Auftrag SN: die Stücke des Teils (ohne Trennung eins). Gründe, Zugaben und Effekte stehen am ersten im Film.
+                let teilStuecke = TeilStuecke(vonMs: von, bisMs: bis, huelle: DrehSpanne(vonMs: huelleVon, bisMs: huelleBis),
+                                              drehId: take.drehId, nummer: take.nummer, korrekturen: kor.stuecke).imFilm
+                let teilZugaben = teilStuecke.isEmpty ? nil : zugabenRechnen(teil, kor, ueberspringen: ueberspringen)
+                if let k = kor.uebergang, k.name == nil { ueberspringen(k, .verwaist) }
+                for (stelleImTeil, einStueck) in teilStuecke.enumerated() {
+                    let erstes = stelleImTeil == 0
+                    (von, bis) = (einStueck.vonMs, einStueck.bisMs)
+
+                    // Bild je Kamera, die das ganze Stück hat
+                    var bild: [StelleImClip] = []
+                    var bildStelle: StelleImClip?
+                    for b in KameraBuchstabe.allCases {
+                        for g in geraete[b] ?? [] {
+                            let gewaehlt = g.id == bildTreffer?.geraet.id
+                            let stelle = Self.stelle(gewaehlt ? bildTreffer : nil, geraet: g, zeit: zeit, vonMs: von, bisMs: bis)
+                            var stueck: ClipStueck?
+                            if case .ganz(let s) = stelle { stueck = s } else if gewaehlt { stueck = stelle.stueck }
+                            guard let s = stueck else { continue }
+                            let eintrag = Self.stelleImClip(s, g)
+                            bild.append(eintrag)
+                            if gewaehlt { bildStelle = eintrag }
+                            break
+                        }
                     }
-                }
 
-                // Ton
-                var ton: StelleImClip?
-                if let t = tonTreffer {
-                    let stelle = Self.stelle(t, geraet: t.geraet, zeit: zeit, vonMs: von, bisMs: bis)
-                    ton = Self.stelleImClip(stelle.stueck ?? t.stueck, t.geraet)
-                } else if kamerawahl.tonErsatz, let b = bildStelle {
-                    ton = b
-                    gruende.append(RohschnittGrund(
-                        art: .tonFehlt, satz: "Ton von \(e.tonGeraet.rawValue) fehlt – Ton von \(b.kamera.rawValue) genommen."))
-                }
-
-                // Uhr: nur, wenn Bild und Ton von verschiedenen Geräten kommen
-                if let b = bildStelle, let t = ton, b.geraetId != t.geraetId {
-                    for s in [b, t] {
-                        if let satz = Self.uhrSatz(s) { gruende.append(RohschnittGrund(art: .uhr, satz: satz)) }
+                    // Ton
+                    var ton: StelleImClip?
+                    if let t = tonTreffer {
+                        let stelle = Self.stelle(t, geraet: t.geraet, zeit: zeit, vonMs: von, bisMs: bis)
+                        ton = Self.stelleImClip(stelle.stueck ?? t.stueck, t.geraet)
+                    } else if kamerawahl.tonErsatz, let b = bildStelle {
+                        ton = b
+                        if erstes {
+                            gruende.append(RohschnittGrund(
+                                art: .tonFehlt, satz: "Ton von \(e.tonGeraet.rawValue) fehlt – Ton von \(b.kamera.rawValue) genommen."))
+                        }
                     }
-                }
 
-                // Kamera-Spur (SC1): Wechsel im Stück aus `take_kamera` mit Zeitraum; je Strecke nur eine Kamera, die sie ganz hat.
-                let kameraSpur = KameraSpur.rechnen(
-                    vonMs: von, bisMs: bis,
-                    basis: RohschnittKameraStrecke(vonMs: von, bisMs: bis, buchstabe: buchstabe, geraetId: bildTreffer?.geraet.id,
-                                                   bild: bildStelle),
-                    wuensche: wuensche,
-                    strecke: { geraetId, v, b in
-                        guard let g = e.geraete.first(where: { $0.id == geraetId }),
-                              case .ganz(let s) = zeit.stelle(geraetId: geraetId, vonMs: v, bisMs: b) else { return nil }
-                        return RohschnittKameraStrecke(vonMs: v, bisMs: b, buchstabe: g.buchstabe, geraetId: geraetId,
-                                                       bild: Self.stelleImClip(s, g))
-                    })
+                    // Uhr: nur, wenn Bild und Ton von verschiedenen Geräten kommen
+                    if erstes, let b = bildStelle, let t = ton, b.geraetId != t.geraetId {
+                        for s in [b, t] {
+                            if let satz = Self.uhrSatz(s) { gruende.append(RohschnittGrund(art: .uhr, satz: satz)) }
+                        }
+                    }
 
-                // Zoom
-                let zahl = lauf?.buchstabe == buchstabe ? (lauf?.zahl ?? 0) + 1 : 1
-                lauf = (buchstabe, zahl)
+                    // Kamera-Spur (SC1): Wechsel im Stück aus `take_kamera` mit Zeitraum; je Strecke nur eine Kamera, die sie ganz hat.
+                    let kameraSpur = KameraSpur.rechnen(
+                        vonMs: von, bisMs: bis,
+                        basis: RohschnittKameraStrecke(vonMs: von, bisMs: bis, buchstabe: buchstabe, geraetId: bildTreffer?.geraet.id,
+                                                       bild: bildStelle),
+                        wuensche: wuensche,
+                        strecke: { geraetId, v, b in
+                            guard let g = e.geraete.first(where: { $0.id == geraetId }),
+                                  case .ganz(let s) = zeit.stelle(geraetId: geraetId, vonMs: v, bisMs: b) else { return nil }
+                            return RohschnittKameraStrecke(vonMs: v, bisMs: b, buchstabe: g.buchstabe, geraetId: geraetId,
+                                                           bild: Self.stelleImClip(s, g))
+                        })
 
-                // Auslassungen (DA20): erst jetzt, Take, Kamera und Schnitt stehen fest.
-                let auslassungen = auslassungenRechnen(take, zeit, vonMs: von, bisMs: bis)
-                let ausgelassen = auslassungen.reduce(0) { $0 + $1.dauerMs }
-                let filmVon = film
-                let dauer = bis - von - ausgelassen
-                film += dauer
+                    // Zoom
+                    let zahl = lauf?.buchstabe == buchstabe ? (lauf?.zahl ?? 0) + 1 : 1
+                    lauf = (buchstabe, zahl)
 
-                // Zugaben aus dem Plan (Overlay-Text von Hand) und aus Korrekturen
-                let zugaben = zugabenRechnen(teil, kor, ueberspringen: ueberspringen)
+                    // Auslassungen (DA20): erst jetzt, Take, Kamera und Schnitt stehen fest.
+                    let auslassungen = auslassungenRechnen(take, zeit, vonMs: von, bisMs: bis)
+                    let ausgelassen = auslassungen.reduce(0) { $0 + $1.dauerMs }
+                    let filmVon = film
+                    let dauer = bis - von - ausgelassen
+                    film += dauer
 
-                let geraet = bildTreffer?.geraet ?? geraete[buchstabe]?.first
-                let stueck = RohschnittStueck(
-                    teilId: teil.id, abschnittId: abschnitt.id,
-                    take: RohschnittTake(drehId: take.drehId, nummer: take.nummer, vonMs: take.vonMs, bisMs: take.bisMs),
-                    filmVonMs: filmVon, filmBisMs: film, drehVonMs: von, drehBisMs: bis,
-                    kamera: RohschnittKamera(
-                        buchstabe: buchstabe,
-                        platz: geraet.map(GeraeteListe.platz) ?? GeraeteListe.vorgabePlatz(buchstabe),
-                        grund: grund, geraetId: bildTreffer?.geraet.id),
-                    zoomPromille: zahl % 2 == 0 ? Rohschnitt.zoomPromille : Rohschnitt.ohneZoomPromille,
-                    bild: bild, ton: ton,
-                    dazu: zugaben.dazu, zusatz: zugaben.zusatz, auslassungen: auslassungen, kameraSpur: kameraSpur)
-                stuecke.append(stueck)
-                if !gruende.isEmpty {
-                    unsicher.append(UnsichereStelle(teilId: teil.id, filmMs: filmVon, gruende: gruende))
-                }
+                    // Zugaben aus dem Plan (Overlay-Text von Hand) und aus Korrekturen
+                    let zugaben = erstes ? teilZugaben : nil
 
-                // Marker (an derselben Stelle: Übergang, KAMERA A, Merken, Effekt)
-                var hier: [RohschnittMarker] = []
-                if let k = kor.uebergang {
-                    if let name = k.name {
+                    let geraet = bildTreffer?.geraet ?? geraete[buchstabe]?.first
+                    let stueck = RohschnittStueck(
+                        teilId: teil.id, abschnittId: abschnitt.id,
+                        take: RohschnittTake(drehId: take.drehId, nummer: take.nummer, vonMs: take.vonMs, bisMs: take.bisMs),
+                        filmVonMs: filmVon, filmBisMs: film, drehVonMs: von, drehBisMs: bis,
+                        kamera: RohschnittKamera(
+                            buchstabe: buchstabe,
+                            platz: geraet.map(GeraeteListe.platz) ?? GeraeteListe.vorgabePlatz(buchstabe),
+                            grund: grund, geraetId: bildTreffer?.geraet.id),
+                        zoomPromille: zahl % 2 == 0 ? Rohschnitt.zoomPromille : Rohschnitt.ohneZoomPromille,
+                        bild: bild, ton: ton,
+                        dazu: zugaben?.dazu ?? [], zusatz: zugaben?.zusatz ?? [], auslassungen: auslassungen, kameraSpur: kameraSpur,
+                        eigenes: einStueck.eigenes)
+                    stuecke.append(stueck)
+                    if erstes, !gruende.isEmpty {
+                        unsicher.append(UnsichereStelle(teilId: teil.id, filmMs: filmVon, gruende: gruende))
+                    }
+
+                    // Marker (an derselben Stelle: Übergang, KAMERA A, Merken, Effekt)
+                    var hier: [RohschnittMarker] = []
+                    if let name = einStueck.eigenes.uebergang {
                         hier.append(RohschnittMarker(art: .uebergang, text: name, filmMs: filmVon, teilId: teil.id))
-                    } else {
-                        ueberspringen(k, .verwaist)
                     }
-                }
-                if wunsch == .a && grund != .korrektur {
-                    hier.append(RohschnittMarker(art: .kameraA, text: "KAMERA A", filmMs: filmVon, teilId: teil.id))
-                }
-                for merk in merkStellen(take) {
-                    hier.append(RohschnittMarker(art: .merken, text: "Merken", filmMs: stueck.filmMs(drehMs: merk), teilId: teil.id))
-                }
-                for k in kor.sammeln where k.art == .effekt {
-                    if let name = k.name, let stelle = k.stelleMs {
-                        hier.append(RohschnittMarker(art: .effekt, text: name, filmMs: filmVon + min(max(stelle, 0), dauer),
-                                                     teilId: teil.id))
-                    } else {
-                        ueberspringen(k, .verwaist)
+                    if erstes, wunsch == .a && grund != .korrektur {
+                        hier.append(RohschnittMarker(art: .kameraA, text: "KAMERA A", filmMs: filmVon, teilId: teil.id))
                     }
+                    for merk in merkStellen(take) where !einStueck.eigenes.getrennt || (merk >= von && merk < bis) {
+                        hier.append(RohschnittMarker(art: .merken, text: "Merken", filmMs: stueck.filmMs(drehMs: merk), teilId: teil.id))
+                    }
+                    for k in kor.sammeln where erstes && k.art == .effekt {
+                        if let name = k.name, let stelle = k.stelleMs {
+                            hier.append(RohschnittMarker(art: .effekt, text: name, filmMs: filmVon + min(max(stelle, 0), dauer),
+                                                         teilId: teil.id))
+                        } else {
+                            ueberspringen(k, .verwaist)
+                        }
+                    }
+                    marker += hier.enumerated()
+                        .sorted { ($0.element.filmMs, $0.offset) < ($1.element.filmMs, $1.offset) }
+                        .map(\.element)
                 }
-                marker += hier.enumerated()
-                    .sorted { ($0.element.filmMs, $0.offset) < ($1.element.filmMs, $1.offset) }
-                    .map(\.element)
             }
             abschnitte.append(RohschnittAbschnitt(abschnittId: abschnitt.id, filmVonMs: abschnittVon, filmBisMs: film))
         }
@@ -450,7 +464,7 @@ struct RohschnittRechner {
                     continue
                 }
                 zusatz.append(RohschnittZusatz(art: .kritzelei, korrekturId: k.id, vonMs: stelle, dauerMs: dauer, striche: striche))
-            case .effekt, .kamera, .take, .schnitt, .overlayText, .uebergang, .auslassen:
+            case .effekt, .kamera, .take, .schnitt, .overlayText, .uebergang, .auslassen, .trennen, .entfernen, .rand, .ton:
                 continue
             }
         }

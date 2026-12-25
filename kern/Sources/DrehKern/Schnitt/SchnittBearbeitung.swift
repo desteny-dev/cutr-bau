@@ -56,7 +56,30 @@ public enum SchnittTexte {
     public static let stilleBleibt = "Stille bleibt im Film"
     public static func uebergang(_ art: UebergangArt) -> String { "Übergang: " + art.wort }
     public static let kanteGezogen = "Kante gezogen"
+    public static func getrennt(filmMs: Int) -> String { "Getrennt bei " + DauerText.uhr(ms: filmMs) }
+    public static let entfernt = "Stück entfernt"
+    public static func ton(_ lautstaerke: Int, stumm: Bool) -> String {
+        stumm ? "Ton stumm" : "Lautstärke " + String(lautstaerke) + " %"
+    }
     public static let rueckgaengigVorsatz = "Rückgängig: "
+    /// „6 Stücke · 0:58“: was über dem ganzen Film steht.
+    public static func filmZeile(stuecke: Int, dauerMs: Int) -> String {
+        (stuecke == 1 ? "1 Stück" : String(stuecke) + " Stücke") + " · " + DauerText.uhr(ms: dauerMs)
+    }
+    /// „4 Pausen“ über dem ganzen Film.
+    public static func pausen(_ anzahl: Int) -> String { anzahl == 1 ? "1 Pause" : String(anzahl) + " Pausen" }
+    /// „1,8 s raus“: der rote Knopf von „Stelle raus“.
+    public static func rausKnopf(_ ms: Int) -> String { sekunden(ms) + " raus" }
+    /// „4K“, „1080p“: wie groß das Bild einer Datei ist; nil, wenn man es nicht weiß.
+    public static func aufloesung(breite: Int, hoehe: Int) -> String? {
+        let kurz = min(breite, hoehe)
+        guard kurz > 0 else { return nil }
+        return kurz >= 2160 || max(breite, hoehe) >= 3840 ? "4K" : String(kurz) + "p"
+    }
+    /// „4K · 0:58“ unter „In Fotos gesichert“.
+    public static func gesichertZeile(aufloesung: String?, dauerMs: Int) -> String {
+        [aufloesung, DauerText.uhr(ms: dauerMs)].compactMap { $0 }.joined(separator: " · ")
+    }
 
     /// „2,0 s“: auf Zehntel gerundet, mit Komma.
     public static func sekunden(_ ms: Int) -> String {
@@ -85,8 +108,10 @@ extension SchnittAnsicht {
     /// Korrektur `take`. nil, wenn es den Take nicht gibt oder er schon gilt.
     /// Auftrag SN: Waren die Kanten des alten Takes gezogen (gegen das Erkannte) und die des neuen nicht, zieht der neue Take um
     /// dasselbe Stück mit (Ende 1,2 s kürzer, dann Take 2: Take 2 ist 1,2 s kürzer).
-    public func tausche(teil: Kennung, drehId: Kennung, nummer: Int, jetzt: Zeitpunkt) -> SchnittWirkung? {
-        guard let s = stueck(teil: teil), !(s.drehId == drehId && s.takeNummer == nummer),
+    /// Ist der Teil getrennt, kommt der andere Take ganz (die Trennungen gelten nur für ihren Take).
+    public func tausche(teil stueck: Kennung, drehId: Kennung, nummer: Int, jetzt: Zeitpunkt) -> SchnittWirkung? {
+        let teil = teilId(stueck)
+        guard let s = self.stueck(teil: stueck), !(s.drehId == drehId && s.takeNummer == nummer),
               let ziel = teilErgebnisse[teil]?.takes.first(where: { $0.drehId == drehId && $0.nummer == nummer }) else { return nil }
         let text = SchnittTexte.takeGewaehlt(nummer)
         if korrektur(.take, teil: teil) == nil, let id = ziel.takeId,
@@ -102,7 +127,7 @@ extension SchnittAnsicht {
     /// Die gezogenen Kanten des Stücks `s` (gegen die erkannten Grenzen seines Takes) auf den Take `neu` übertragen.
     /// nil, wenn nichts gezogen ist oder der neue Take schon eigene Grenzen hat.
     func kantenMitnehmen(von s: SchnittAnsichtStueck, auf neu: Kennung, jetzt: Zeitpunkt) -> Ereignis? {
-        guard s.dynamisch, let altId = s.takeId, altId != neu,
+        guard s.dynamisch, !s.roh.eigenes.getrennt, let altId = s.takeId, altId != neu,
               let alt = lage.take(altId), let altErkannt = lage.erkanntJe[altId],
               let ziel = lage.take(neu), let zielErkannt = lage.erkanntJe[neu],
               ziel.vonMs == zielErkannt.vonMs, ziel.bisMs == zielErkannt.bisMs else { return nil }
@@ -122,12 +147,13 @@ extension SchnittAnsicht {
 
     /// Kamera wechseln an einer Stelle. Ist das Stück geteilt: nur die Strecke an dieser Stelle (`take_kamera` mit Zeitraum).
     /// Sonst das ganze Stück: Korrektur `kamera` (gehört zum Teil, bleibt also beim Tausch des Takes; die Wahl für einen Take
-    /// auf der Takes-Seite ist `take_kamera` ohne Zeitraum). nil, wenn die Kamera kein Bild hat oder schon zu sehen ist.
+    /// auf der Takes-Seite ist `take_kamera` ohne Zeitraum). Ein getrenntes Stück aus einem dynamischen Dreh: nur dieses Stück.
+    /// nil, wenn die Kamera kein Bild hat oder schon zu sehen ist.
     public func kamera(teil: Kennung, buchstabe: KameraBuchstabe, filmMs: Int? = nil, jetzt: Zeitpunkt) -> SchnittWirkung? {
         guard let s = stueck(teil: teil) else { return nil }
         let text = SchnittTexte.kameraGewaehlt(buchstabe)
         let strecken = s.roh.kameraStrecken
-        if strecken.count > 1, s.dynamisch, let takeId = s.takeId {
+        if strecken.count > 1 || s.roh.eigenes.getrennt, s.dynamisch, let takeId = s.takeId {
             let t = drehMs(filmMs: filmMs ?? s.filmVonMs, in: s)
             guard let strecke = strecken.first(where: { t >= $0.vonMs && t < $0.bisMs }) ?? strecken.last,
                   strecke.buchstabe != buchstabe,
@@ -139,7 +165,7 @@ extension SchnittAnsicht {
         }
         guard s.roh.kamera.buchstabe != buchstabe,
               kameras(teil: teil).contains(where: { $0.buchstabe == buchstabe && $0.hatBild }) else { return nil }
-        return SchnittWirkung(neueKorrekturen: [Korrektur.neueKamera(buchstabe, teil: teil, am: angelegt(jetzt))], text: text)
+        return SchnittWirkung(neueKorrekturen: [Korrektur.neueKamera(buchstabe, teil: s.teilId, am: angelegt(jetzt))], text: text)
     }
 
     /// „Hier teilen“: ab dieser Stelle bis zum Ende der Strecke die nächste Kamera mit Bild (`take_kamera` mit Zeitraum).
@@ -156,7 +182,7 @@ extension SchnittAnsicht {
     /// `Belegung` klemmt sie an die Nachbarn); sonst Korrektur `schnitt` (Schritte 0,5 s, höchstens ±2 s). Ein Teil bleibt
     /// mindestens `kuerzesterTeilMs` lang. nil, wenn sich nichts ändert.
     public func kante(teil: Kennung, seite: RandSeite, umMs: Int, jetzt: Zeitpunkt) -> SchnittWirkung? {
-        guard let z = kantenZiel(teil: teil, seite: seite, umMs: umMs), z.umMs != 0 else { return nil }
+        guard let s = stueck(teil: teil), let z = kantenZiel(teil: teil, seite: seite, umMs: umMs), z.umMs != 0 else { return nil }
         let text = SchnittTexte.kanteGezogen
         switch z.art {
         case .take(let takeId, let von, let bis):
@@ -164,15 +190,30 @@ extension SchnittAnsicht {
             return SchnittWirkung(ereignisse: [e], text: text)
         case .korrektur(let anfang, let ende):
             return SchnittWirkung(
-                neueKorrekturen: [Korrektur.neuerSchnitt(anfangMs: anfang, endeMs: ende, teil: teil, am: angelegt(jetzt))], text: text)
+                neueKorrekturen: [Korrektur.neuerSchnitt(anfangMs: anfang, endeMs: ende, teil: s.teilId, am: angelegt(jetzt))], text: text)
+        case .stueck(let von, let bis):
+            let e = s.roh.eigenes
+            return SchnittWirkung(neueKorrekturen: [Korrektur.neuerRand(
+                vonMs: von, bisMs: bis, dreh: s.drehId, nummer: s.takeNummer, teil: s.teilId, stueck: e.stueckId,
+                bisStueck: e.bisStueckId, am: angelegt(jetzt))], text: text)
         }
     }
 
     /// Wohin eine Kante wirklich geht, wenn man sie um `umMs` zieht (positiv = länger): die Regel von `kante` (dynamisch neue
     /// Grenzen des Takes, mindestens `kuerzesterTeilMs`; sonst Korrektur `schnitt` in Schritten von 0,5 s, höchstens ±2 s) und die
-    /// Verschiebung, die davon wirkt. nil ohne Stück.
+    /// Verschiebung, die davon wirkt. Ein getrenntes Stück geht frei bis an seine Nachbarn und bis ans Ende des Takes. nil ohne
+    /// Stück.
     public func kantenZiel(teil: Kennung, seite: RandSeite, umMs: Int) -> KantenZiel? {
         guard let s = stueck(teil: teil) else { return nil }
+        if let g = s.roh.eigenes.grenzen {
+            var von = s.roh.drehVonMs
+            var bis = s.roh.drehBisMs
+            switch seite {
+            case .anfang: von = min(max(von - umMs, g.vonMs), bis - TeilStuecke.kuerzestesMs)
+            case .ende: bis = max(min(bis + umMs, g.bisMs), von + TeilStuecke.kuerzestesMs)
+            }
+            return KantenZiel(umMs: seite == .anfang ? s.roh.drehVonMs - von : bis - s.roh.drehBisMs, art: .stueck(vonMs: von, bisMs: bis))
+        }
         if s.dynamisch, let takeId = s.takeId, let t = lage.take(takeId) {
             var von = t.vonMs
             var bis = t.bisMs
@@ -186,7 +227,7 @@ extension SchnittAnsicht {
         let schritt = SchnittDokument.schrittMs
         let grenze = SchnittDokument.verschiebungMaxMs
         let gerundet = (umMs >= 0 ? (umMs + schritt / 2) / schritt : -((-umMs + schritt / 2) / schritt)) * schritt
-        let alt = korrektur(.schnitt, teil: teil)
+        let alt = korrektur(.schnitt, teil: s.teilId)
         let altAnfang = alt?.anfangMs ?? 0
         let altEnde = alt?.endeMs ?? 0
         var anfang = altAnfang
@@ -206,11 +247,67 @@ extension SchnittAnsicht {
         return abs(ziel.umMs - umMs) <= SchnittDokument.schrittMs / 2
     }
 
-    /// Übergang am Anfang eines Stücks. nil, wenn er schon gilt.
-    public func uebergang(teil: Kennung, _ art: UebergangArt, jetzt: Zeitpunkt) -> SchnittWirkung? {
-        guard let s = stueck(teil: teil), s.uebergangText != art.wort else { return nil }
-        return SchnittWirkung(neueKorrekturen: [Korrektur.neuerUebergang(art.wort, teil: teil, am: angelegt(jetzt))],
-                              text: SchnittTexte.uebergang(art))
+    /// Übergang am Anfang eines Stücks und seine Dauer (nil = Vorgabe). nil, wenn er schon so gilt.
+    public func uebergang(teil: Kennung, _ art: UebergangArt, dauerMs: Int? = nil, jetzt: Zeitpunkt) -> SchnittWirkung? {
+        guard let s = stueck(teil: teil) else { return nil }
+        let dauer = art == .schnitt ? nil : dauerMs.map { min(max($0, 1), SchnittDokument.uebergangMaxMs) }
+        guard s.uebergangText != art.wort || (dauer ?? art.vorgabeMs) != (s.uebergangMs ?? s.uebergang.vorgabeMs) else { return nil }
+        return SchnittWirkung(
+            neueKorrekturen: [Korrektur.neuerUebergang(art.wort, dauerMs: dauer, teil: s.teilId, stueck: s.roh.eigenes.stueckId,
+                                                       am: angelegt(jetzt))],
+            text: SchnittTexte.uebergang(art))
+    }
+
+    /// Ob „Trennen“ an dieser Stelle geht: Beide Hälften bleiben im Film mindestens `kuerzesteStelleMs` lang.
+    public func kannTrennen(filmMs: Int) -> Bool { trennung(filmMs: filmMs) != nil }
+
+    /// So weit reicht der Regler für die Dauer eines Übergangs: höchstens 2 s und nie mehr, als die zwei Stücke daneben hergeben.
+    public func uebergangSpanneMs(teil: Kennung) -> ClosedRange<Int> {
+        let kurz = Self.uebergangSchrittMs * 2
+        guard let i = stuecke.firstIndex(where: { $0.id == teil }), i > 0 else { return kurz...SchnittDokument.uebergangMaxMs }
+        let platz = min(SchnittDokument.uebergangMaxMs, stuecke[i - 1].dauerMs, stuecke[i].dauerMs)
+        return kurz...max(kurz, platz / Self.uebergangSchrittMs * Self.uebergangSchrittMs)
+    }
+
+    /// So lang ist der Übergang vor diesem Stück im Film.
+    public func uebergangDauerMs(teil: Kennung) -> Int {
+        guard let s = stueck(teil: teil) else { return 0 }
+        let spanne = uebergangSpanneMs(teil: teil)
+        return min(max(s.uebergangMs ?? s.uebergang.vorgabeMs, spanne.lowerBound), spanne.upperBound)
+    }
+
+    /// Der Regler geht in Zehntelsekunden.
+    public static let uebergangSchrittMs = 100
+
+    private func trennung(filmMs: Int) -> (stueck: SchnittAnsichtStueck, drehMs: Int)? {
+        guard let s = stueck(beiMs: filmMs), filmMs - s.filmVonMs >= Self.kuerzesteStelleMs,
+              s.filmBisMs - filmMs >= Self.kuerzesteStelleMs else { return nil }
+        return (s, drehMs(filmMs: filmMs, in: s))
+    }
+
+    /// „Trennen“ am Zeiger: aus einem Stück werden zwei, am Film ändert sich noch nichts. nil, wo `kannTrennen` nein sagt.
+    public func trennen(filmMs: Int, jetzt: Zeitpunkt) -> SchnittWirkung? {
+        guard let t = trennung(filmMs: filmMs) else { return nil }
+        let k = Korrektur.neueTrennung(drehMs: t.drehMs, dreh: t.stueck.drehId, nummer: t.stueck.takeNummer, teil: t.stueck.teilId,
+                                       stueck: t.stueck.roh.eigenes.stueckId, am: angelegt(jetzt))
+        return SchnittWirkung(neueKorrekturen: [k], text: SchnittTexte.getrennt(filmMs: filmMs))
+    }
+
+    /// Ein Stück aus dem Film nehmen (die Aufnahme bleibt). Das letzte Stück bleibt immer: nil.
+    public func entfernen(teil: Kennung, jetzt: Zeitpunkt) -> SchnittWirkung? {
+        guard stuecke.count > 1, let s = stueck(teil: teil) else { return nil }
+        let e = s.roh.eigenes
+        let k = Korrektur.neuesEntfernen(dreh: s.drehId, nummer: s.takeNummer, teil: s.teilId, stueck: e.stueckId,
+                                         bisStueck: e.bisStueckId, am: angelegt(jetzt))
+        return SchnittWirkung(neueKorrekturen: [k], text: SchnittTexte.entfernt)
+    }
+
+    /// Lautstärke (0…100) und stumm für ein Stück. Stumm merkt sich die Lautstärke. nil, wenn es schon so ist.
+    public func ton(teil: Kennung, lautstaerke: Int, stumm: Bool, jetzt: Zeitpunkt) -> SchnittWirkung? {
+        let laut = min(max(lautstaerke, 0), 100)
+        guard let s = stueck(teil: teil), s.lautstaerke != laut || s.stumm != stumm else { return nil }
+        let k = Korrektur.neuerTon(lautstaerke: laut, stumm: stumm, teil: s.teilId, stueck: s.roh.eigenes.stueckId, am: angelegt(jetzt))
+        return SchnittWirkung(neueKorrekturen: [k], text: SchnittTexte.ton(laut, stumm: stumm))
     }
 
     /// „Stelle raus“ von Hand über `vonMs`…`bisMs` im Film, auch über die Grenze eines Stücks: je berührtes Stück eine Korrektur
@@ -293,6 +390,7 @@ extension SchnittAnsicht {
             var kopie = k
             kopie.id = Kennung()
             kopie.dazuId = k.dazuId.map(aktuell)
+            kopie.stueckId = k.stueckId.map(aktuell)
             ersetzt[k.id] = kopie.id
             wieder.append(kopie)
         }
@@ -320,6 +418,7 @@ extension SchnittAnsicht {
             var kopie = k
             kopie.id = Kennung()
             kopie.dazuId = k.dazuId.map(aktuell)
+            kopie.stueckId = k.stueckId.map(aktuell)
             ersetzt[k.id] = kopie.id
             return kopie
         }

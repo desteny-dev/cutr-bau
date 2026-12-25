@@ -4,7 +4,7 @@ import DrehKern
 /// Katalog-Einträge der Video-Seite (Auftrag D6, Punkt 7; Fassung 1 ist gelöscht): geplant (quer und hoch), im Schnitt und online.
 /// Die Beispiel-Daten bringen erfundene Zahlen mit (`mitBeispielZahlen`); „online_leer“ zeigt dasselbe Video ohne Zahlen: dort steht
 /// überall „–“. Der erste Eintrag zeigt die Seite so, wie man sie normal sieht. D10: die Seiten dahinter (Plan, Plan erstellen in
-/// drei Ständen; die Schnitt-Seite steht seit D11 in `KatalogD11`) und die Video-Seite ohne Plan (Eingang „Plan erstellen“).
+/// drei Ständen; der Schnitt steht in `KatalogSN`) und die Video-Seite ohne Plan (Eingang „Plan erstellen“).
 enum KatalogVideoSeite {
     @MainActor
     static var eintraege: [KatalogEintrag] {
