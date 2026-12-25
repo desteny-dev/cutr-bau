@@ -149,9 +149,14 @@ public enum DrehSeite {
 
     // MARK: Takes
 
-    /// Die Drehs mit dem laufenden Dreh an seiner Stelle (seine Ereignisse sind neuer als die gespeicherten).
+    /// Die Drehs mit dem laufenden Dreh an seiner Stelle. Beide Seiten zählen: Die Steuerung kennt die neuesten Aufnahmen, die
+    /// gespeicherten Daten kennen, was der Schnitt inzwischen geändert hat (Kanten, Bewertung). Ereignisse werden nur angehängt,
+    /// darum ist die Vereinigung nach Kennung immer richtig; die der Steuerung stehen vorn, die übrigen dahinter.
     public static func mitLaufendem(_ drehs: [DrehMitEreignissen], laufend: DrehMitEreignissen?) -> [DrehMitEreignissen] {
-        guard let laufend else { return drehs }
+        guard var laufend else { return drehs }
+        let bekannt = Set(laufend.ereignisse.map(\.id))
+        let gespeichert = drehs.first { $0.dreh.id == laufend.dreh.id }?.ereignisse ?? []
+        laufend.ereignisse += gespeichert.filter { !bekannt.contains($0.id) }
         return drehs.filter { $0.dreh.id != laufend.dreh.id } + [laufend]
     }
 

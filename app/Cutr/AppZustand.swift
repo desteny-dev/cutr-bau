@@ -345,6 +345,14 @@ final class AppZustand {
         uebernehmen(neu)
     }
 
+    /// Der laufende Dreh mit seinen neuesten Ereignissen. Sie stehen schon in der Ereignis-Datei; der nächste Abgleich liest
+    /// dieselben von dort.
+    func uebernehmen(laufend: DrehMitEreignissen) {
+        var neu = daten
+        neu.drehs = DrehSeite.mitLaufendem(daten.drehs, laufend: laufend)
+        uebernehmen(neu)
+    }
+
     /// Übernimmt die Dokumente aus dem Abgleich (Auftrag 11); das Konto bleibt.
     func uebernehmen(dokumente: [Dokument]) {
         uebernehmen(AppDaten.aus(dokumente: dokumente, nutzer: daten.nutzer))

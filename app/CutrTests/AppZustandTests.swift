@@ -84,8 +84,7 @@ final class AppZustandTests: XCTestCase {
             "dreh_verzug", "dreh_info", "baukasten_hell", "baukasten_dunkel", "baukasten_plattformen_dunkel",
             "kanal_gesamt", "kanal_videos", "kanal_anlegen", "verlauf_follower",
             "video_seite_geplant", "video_seite_geplant_hoch", "video_seite_online", "video_seite_gedreht",
-            "aufnahme_vor", "aufnahme_klein", "aufnahme_timeline_gross", "aufnahme_takes_offen", "aufnahme_wiedergabe",
-            "aufnahme_text_gross", "aufnahme_kamera_menue",
+            "film_vor", "film_aufnahme", "film_danach", "film_ohne_plan", "film_schnitt", "schnitt", "plan_seite",
         ]
         XCTAssertEqual(Set(namen).count, namen.count, "Jeder Name im Katalog kommt nur einmal vor")
         for name in erwartet {

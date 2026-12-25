@@ -377,4 +377,18 @@ struct FilmFertigTests {
         #expect(aufnahme.aufnahmeZeit == DauerText.uhr(ms: 12_000))
         #expect(aufnahme.schalterFrei == false)
     }
+
+    @Test("Laufender Dreh: neue Aufnahmen und Änderungen aus dem Schnitt gelten zusammen, nichts doppelt")
+    func laufenderDrehVereint() {
+        let dreh = Dreh(videoId: Kennung(), nummer: 1, art: .dynamisch, teilIds: [], start: Zeitpunkt(millisekunden: 0))
+        func e(_ zeit: Int) -> Ereignis { Ereignis(drehId: dreh.id, geraetId: Kennung(), zeitMs: zeit, art: .aufnahmeStart) }
+        let alt = e(0), neu = e(10), schnitt = e(5)
+        let vereint = DrehSeite.mitLaufendem(
+            [DrehMitEreignissen(dreh: dreh, ereignisse: [alt, schnitt])],
+            laufend: DrehMitEreignissen(dreh: dreh, ereignisse: [alt, neu]))
+        #expect(vereint.count == 1)
+        #expect(vereint.first?.ereignisse == [alt, neu, schnitt])
+        // Noch nicht in den Daten: Der Dreh kommt dazu.
+        #expect(DrehSeite.mitLaufendem([], laufend: vereint.first).count == 1)
+    }
 }

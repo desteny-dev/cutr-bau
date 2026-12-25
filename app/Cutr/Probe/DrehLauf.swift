@@ -26,6 +26,8 @@ struct DrehUmgebung {
     var ausfuehren: @MainActor (Schritt) async -> SchrittAusgang
     /// Jetzt (der Kern liest nie die Uhr).
     var jetzt: @MainActor () -> Zeitpunkt
+    /// Gibt den laufenden Dreh mit seinen neuesten Ereignissen an die Daten der App: Schnitt, Takes und Video-Seite lesen nur dort.
+    var merken: @MainActor (DrehMitEreignissen) -> Void = { _ in }
 }
 
 @MainActor
@@ -156,7 +158,8 @@ final class DrehLauf {
             drehs: { zustand.daten.drehs },
             video: { zustand.daten.videos.first { $0.id == videoId } },
             ausfuehren: { schritt in await anmeldung.ausfuehren(schritt) },
-            jetzt: { zustand.jetzt })
+            jetzt: { zustand.jetzt },
+            merken: { zustand.uebernehmen(laufend: $0) })
         return DrehLauf(
             videoId: videoId, plan: plan, tempo: kanal?.tempoWoerterProMinute, format: format, abgleich: abgleich,
             einstellungen: DrehSeite.einstellungen(
@@ -930,6 +933,9 @@ final class DrehLauf {
 
     // MARK: Takt
 
+    /// Was die Daten der App von diesem Dreh schon haben (`umgebung.merken`).
+    @ObservationIgnored private var gemerkteEreignisse: [Ereignis] = []
+
     /// Holt den Stand der Steuerung; läuft ein Countdown, ein Take oder der Nachlauf, tickt der Takt alle 250 ms.
     private func auffrischen() async {
         guard let steuerung else {
@@ -966,6 +972,12 @@ final class DrehLauf {
         await offenesStueckPruefen(neu.phase)
         if vorher != neu.phase {
             geraetZustand = Self.messen(nimmtAuf: neu.phase == .aufnahme || neu.phase == .nachlauf)
+        }
+        // Nach jeder Aufnahme stehen ihre Ereignisse sofort in den Daten der App (25.12., Rundgang: Der Schnitt blieb leer, weil sie
+        // erst mit dem nächsten Abgleich ankamen).
+        if !FilmLeiste.laeuft(neu.phase), let dreh, ereignisse != gemerkteEreignisse {
+            gemerkteEreignisse = ereignisse
+            umgebung.merken(DrehMitEreignissen(dreh: dreh, ereignisse: ereignisse))
         }
         // Erst das Ende speichern, dann den Takt anhalten: Der Takt-Task, in dem das hier oft läuft, wird dabei abgebrochen.
         if neu.phase == .fertig { await endeSpeichern() }
