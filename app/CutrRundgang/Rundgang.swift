@@ -15,7 +15,8 @@ import XCTest
 /// 6 · Plan mit Claude (nachgebauter Server): Vorschlag ansehen, annehmen, danach von Hand ändern.
 ///
 /// Zeiten misst die App selbst (Nachtrag 2): Sie schreibt „[zeit] Knopf start wirkt nach N ms“ und „[haupt-faden] stand N ms“ in
-/// ihr Protokoll; `app/ci.sh rundgang` gibt den Pfad als `RUNDGANG_PROTOKOLL`. Grenzen: Start 2 s, Stopp 3 s, Tipp 0,5 s.
+/// ihr Protokoll; der Test gibt ihr beim Start einen festen Pfad mit (`RUNDGANG_PROTOKOLL`, sonst `protokoll.txt` im Ergebnis-Ordner).
+/// Grenzen: Start 2 s, Stopp 3 s, Tipp 0,5 s.
 ///
 /// Ergebnis im Ordner `RUNDGANG_ORDNER` (`app/ci.sh rundgang` setzt `_lauf/rundgang/`): nummerierte Fotos `NNN_wegX_schritt.png`,
 /// bei Fehlern `…_baum.txt` und `rundgang.md` (Wege, Schritte, Zeiten). Ein Weg, der nicht weitergeht, bricht nur sich selbst ab.
@@ -140,10 +141,8 @@ final class Rundgang: XCTestCase {
         try schritt("Aufnahme über den ganzen Plan") { try aufnahme(sekunden: 9) }
         try schritt("Alles gedreht", weich: true) { try allesGedreht() }
         try schritt("Zweiter Take vom ersten Stück") {
-            guard let erstes = stueckZeilen(filmStuecke()).last?.first else { throw fehlt(RundgangZiele.filmStueck) }
-            tippeOrt(erstes.frame)
-            let gewaehlt = (stueckZeilen(filmStuecke()).last ?? []).filter { $0.gewaehlt }.count
-            vermerk = "\(gewaehlt) Stück(e) in der Spanne."
+            try waehleErstesStueck()
+            vermerk = "Stücke laut App: " + stueckStandText() + "."
             try aufnahme(sekunden: 4)
         }
         try schritt("Schnitt: ein Stück kürzen") { try stueckKuerzen() }
@@ -295,12 +294,12 @@ final class Rundgang: XCTestCase {
         }
         try schritt("Aufnahme 3") { try aufnahme(sekunden: 3) }
         try schritt("Drei Stücke") {
-            _ = warte(15) { self.anzahl(RundgangZiele.filmStueck) >= 3 }
+            // RG3: gezählt über den Wert der Seite; die Timeline zeichnet nur, was im Ausschnitt liegt (Mac-Lauf: 2 statt 3).
+            _ = warte(15) { (self.stueckStand()?.anzahl ?? 0) >= 3 }
             Thread.sleep(forTimeInterval: 1)
-            let zahl = anzahl(RundgangZiele.filmStueck)
-            vermerk = "\(zahl) Stücke."
-            if zahl != 3 {
-                throw RundgangFehler(gesucht: "genau 3 × " + RundgangZiele.filmStueck.beschreibung, stattdessen: "\(zahl); " + sichtbar())
+            vermerk = "Stücke laut App: " + stueckStandText() + "."
+            guard stueckStand()?.anzahl == 3 else {
+                throw RundgangFehler(gesucht: "genau 3 Stücke laut " + RundgangZiele.filmReiheStand.beschreibung, stattdessen: stueckStandText())
             }
         }
         try schritt("Schnitt mit drei Stücken") {
@@ -343,7 +342,9 @@ final class Rundgang: XCTestCase {
         }
         try schritt("Kamera vorn/hinten", weich: true) {
             guard warte(3, { self.da(RundgangZiele.filmWenden) }) else {
-                vermerk = "Knopf fehlt (Simulator ohne zweite Kamera); am iPhone prüfen."
+                // RG3: Früher hieß der Knopf wegen der Kennung am Bild „film_bild“ und fehlte darum scheinbar. Fehlt er jetzt, zeigt
+                // die App ihn wirklich nicht (keine zweite Kamera); der Vermerk nennt, was zu sehen war.
+                vermerk = "Knopf fehlt (die App bietet vorn/hinten nicht an); am iPhone prüfen. Zu sehen: " + String(sichtbar().prefix(200))
                 return
             }
             try tippe(RundgangZiele.filmWenden)
@@ -353,7 +354,7 @@ final class Rundgang: XCTestCase {
         }
         try schritt("Kamera-Blatt öffnen und schließen", weich: true) {
             guard warte(3, { self.da(RundgangZiele.kameraZeichen) }) else {
-                vermerk = "Kamera-Zeichen fehlt (nur mit Kamera-Ansicht); am iPhone prüfen."
+                vermerk = "Kamera-Zeichen fehlt (die App zeigt es nur mit Kamera-Bild); am iPhone prüfen. Zu sehen: " + String(sichtbar().prefix(200))
                 return
             }
             try tippe(RundgangZiele.kameraZeichen)
@@ -402,7 +403,7 @@ final class Rundgang: XCTestCase {
                 try warteWeg(RundgangZiele.schrift(2), frist: 5)
             }
             griffeVorher = try griffLagen()
-            gedrehtVorher = filmStuecke().filter { $0.gedreht }.count
+            gedrehtVorher = stueckStand()?.gedreht ?? 0
             try tippeGemessen(RundgangZiele.filmAufnahme, knopf: "start", grenzeMs: Self.grenzeStart)
             try warteAufnahmeLaeuft()
             Thread.sleep(forTimeInterval: 3)
@@ -425,8 +426,9 @@ final class Rundgang: XCTestCase {
                 try tippe(RundgangZiele.videoDrehen, frist: 15)
             }
             try warteAufnahmeBereit()
-            _ = warte(10) { self.filmStuecke().filter { $0.gedreht }.count >= gedrehtVorher }
-            let gedreht = filmStuecke().filter { $0.gedreht }.count
+            // RG3: über den Wert der Seite, auch Stücke außerhalb des Ausschnitts.
+            _ = warte(10) { (self.stueckStand()?.gedreht ?? 0) >= gedrehtVorher }
+            let gedreht = stueckStand()?.gedreht ?? 0
             let griffe = try griffLagen()
             var fehler: [String] = []
             if gedreht < gedrehtVorher { fehler.append("gedreht vorher \(gedrehtVorher), jetzt \(gedreht)") }
@@ -502,27 +504,44 @@ final class Rundgang: XCTestCase {
         throw RundgangFehler(gesucht: RundgangZiele.irgendeinVideo.beschreibung + " in einer aufgeklappten Rhythmus-Reihe", stattdessen: sichtbar())
     }
 
-    /// Tippt jedes Ziel einer Seite an (höchstens 12 und höchstens `budget` Sekunden): Es muss den Bildschirm ändern, und von dort
-    /// muss ein Weg zurück führen. Ändert ein Tipp nur die Seite selbst (Umschalter, Filter), gibt es nichts zurückzugehen.
+    /// Tippt jedes Ziel einer Seite an (höchstens `budget` Sekunden): Es muss den Bildschirm ändern, und von dort muss ein Weg zurück
+    /// führen. Ändert ein Tipp nur die Seite selbst (Umschalter, Filter), gibt es nichts zurückzugehen. Ein schon gewähltes Ziel
+    /// (z. B. „Heute“) noch einmal anzutippen, ändert nichts und ist kein Fehler.
+    /// RG3: Vor jedem Ziel wird die Seite frisch geöffnet und das Ziel neu gesucht. Vorher blieb nach dem ersten Tipp oft ein anderer
+    /// Bildschirm stehen (z. B. Konto zu), alle weiteren Ziele fehlten und wurden still übersprungen (Mac-Lauf: 1 von 18, 1 von 3).
     private func alleZiele(auf seite: RundgangSeite, budget: TimeInterval) throws {
         let ende = Date().addingTimeInterval(budget)
         var ohneWirkung: [String] = []
         var ohneZurueck: [String] = []
+        var schonGewaehlt: [String] = []
+        var nichtErreicht: [String] = []
         var angetippt = 0
         var nichtGeschafft = 0
         try schritt("Seite \(seite.name) öffnen", weich: true) {
             try seite.oeffnen()
             Thread.sleep(forTimeInterval: 0.8)
         }
-        var basis = signatur()
         let ziele = zieleAufDemBildschirm()
-        for kennung in ziele.prefix(12) {
+        for (index, kennung) in ziele.enumerated() {
             if Date() > ende {
-                nichtGeschafft += 1
+                nichtGeschafft = ziele.count - index
+                break
+            }
+            if index > 0 {
+                // Zurück zur Grundansicht der Seite: Blätter schließen, dann die Seite neu öffnen.
+                try? zurueckBis(RundgangZiele.tabDashboard)
+                do { try seite.oeffnen() } catch {
+                    nichtErreicht.append(kennung + " (Seite ließ sich nicht wieder öffnen)")
+                    continue
+                }
+                Thread.sleep(forTimeInterval: 0.6)
+            }
+            guard let element = erreichbaresZiel(kennung) else {
+                nichtErreicht.append(kennung)
                 continue
             }
-            let element = app.descendants(matching: .any).matching(identifier: kennung).firstMatch
-            guard element.exists, element.isHittable else { continue }
+            let basis = signatur()
+            let warGewaehlt = element.isSelected
             element.tap()
             angetippt += 1
             Thread.sleep(forTimeInterval: 0.8)
@@ -533,31 +552,29 @@ final class Rundgang: XCTestCase {
                 Thread.sleep(forTimeInterval: 1)
                 continue
             }
-            let nach = signatur()
-            if nach == basis {
-                ohneWirkung.append(kennung)
+            if signatur() == basis {
+                if warGewaehlt { schonGewaehlt.append(kennung) } else { ohneWirkung.append(kennung) }
                 continue
             }
-            switch zurueckZu(basis) {
-            case .zurueck:
-                break
-            case .anOrt:
-                basis = signatur()
-            case .feststeckend:
+            if zurueckZu(basis) == .feststeckend {
                 ohneZurueck.append(kennung)
-                if !tabsErreichbar() { starte([Self.schalter]) }
-                _ = warte(120) { self.da(RundgangZiele.tabDashboard) }
-                try? seite.oeffnen()
-                Thread.sleep(forTimeInterval: 0.8)
-                basis = signatur()
+                if !tabsErreichbar() {
+                    starte([Self.schalter])
+                    _ = warte(120) { self.da(RundgangZiele.tabDashboard) }
+                }
             }
         }
         try schritt("Seite \(seite.name): jedes Ziel tut etwas", weich: true) {
-            vermerk = "\(angetippt) von \(ziele.count) Zielen angetippt" + (nichtGeschafft > 0 ? ", \(nichtGeschafft) aus Zeitgründen nicht." : ".")
-            if !ohneWirkung.isEmpty {
-                throw RundgangFehler(
-                    gesucht: "eine Wirkung nach dem Tipp auf " + ohneWirkung.joined(separator: ", "),
-                    stattdessen: "der Bildschirm blieb gleich")
+            var teile = ["\(angetippt) von \(ziele.count) Zielen angetippt"]
+            if !schonGewaehlt.isEmpty { teile.append("schon gewählt (kein Fehler): " + schonGewaehlt.joined(separator: ", ")) }
+            if nichtGeschafft > 0 { teile.append("\(nichtGeschafft) aus Zeitgründen nicht") }
+            vermerk = teile.joined(separator: "; ") + "."
+            var fehler: [String] = []
+            if !ohneWirkung.isEmpty { fehler.append("keine Wirkung nach " + ohneWirkung.joined(separator: ", ")) }
+            if !nichtErreicht.isEmpty { fehler.append("nicht erreichbar: " + nichtErreicht.joined(separator: ", ")) }
+            if nichtGeschafft > 0 { fehler.append("\(nichtGeschafft) Ziele aus Zeitgründen nicht angetippt") }
+            if !fehler.isEmpty {
+                throw RundgangFehler(gesucht: "eine Wirkung nach dem Tipp auf jedes Ziel", stattdessen: fehler.joined(separator: "; "))
             }
         }
         try schritt("Seite \(seite.name): von jeder Unterseite zurück", weich: true) {
@@ -567,6 +584,21 @@ final class Rundgang: XCTestCase {
                     stattdessen: "keiner führte zur Seite \(seite.name) zurück")
             }
         }
+    }
+
+    /// Das Element mit dieser Kennung, das man antippen kann. Dieselbe Kennung kann mehrmals im Baum stehen (ein Video im Rhythmus und
+    /// im Tab Dreh; die Tabs bleiben im Baum); `firstMatch` fand oft das verdeckte. Liegt es unter dem Bildschirmrand: einmal wischen.
+    private func erreichbaresZiel(_ kennung: String) -> XCUIElement? {
+        let treffer = app.descendants(matching: .any).matching(identifier: kennung)
+        for runde in 0..<2 {
+            if let element = treffer.allElementsBoundByIndex.first(where: { $0.exists && $0.isHittable }) { return element }
+            guard runde == 0 else { break }
+            let hoehe = app.windows.firstMatch.frame.height
+            guard treffer.allElementsBoundByIndex.contains(where: { $0.exists && $0.frame.minY > hoehe - 120 }) else { break }
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return nil
     }
 
     private enum RundgangRueckweg { case zurueck, anOrt, feststeckend }
@@ -648,6 +680,8 @@ final class Rundgang: XCTestCase {
     private func starte(_ argumente: [String]) {
         app.terminate()
         app.launchArguments = argumente
+        // RG3: Die App schreibt ihr Protokoll an diesen festen Ort (nur im Debug-Bau); so ist es ab dem ersten Start lesbar.
+        app.launchEnvironment["RUNDGANG_PROTOKOLL"] = protokollPfad
         app.launch()
     }
 
@@ -854,7 +888,38 @@ final class Rundgang: XCTestCase {
         var offen: Bool { label.hasSuffix(", offen") }
     }
 
-    /// Die Stücke der Timeline (auch Kapitel) aus einem Bild nur der Timeline, nach Zeile und Lage geordnet.
+    /// RG3: die Stücke laut App (`film_reihe_stand`, Kern `FilmReihe.stueckWort`), auch die außerhalb des Ausschnitts.
+    struct StueckStand: Equatable {
+        let anzahl: Int
+        /// Die gewählten Stellen ab 1.
+        let gewaehlt: [Int]
+        let gedreht: Int
+        var alleGewaehlt: Bool { anzahl > 0 && gewaehlt == Array(1...anzahl) }
+        var allesGedreht: Bool { anzahl > 0 && gedreht == anzahl }
+
+        /// „Stücke 3 · gewählt 1,2,3 · gedreht 3“ (gewählt auch „keins“); nil, wenn der Wert anders aussieht.
+        static func lesen(_ wert: String) -> StueckStand? {
+            let teile = wert.components(separatedBy: " · ")
+            guard teile.count == 3, teile[0].hasPrefix("Stücke "), teile[1].hasPrefix("gewählt "), teile[2].hasPrefix("gedreht "),
+                  let anzahl = Int(teile[0].dropFirst("Stücke ".count)), let gedreht = Int(teile[2].dropFirst("gedreht ".count))
+            else { return nil }
+            let wahl = String(teile[1].dropFirst("gewählt ".count))
+            let gewaehlt = wahl == "keins" ? [] : wahl.split(separator: ",").compactMap { Int($0) }
+            return StueckStand(anzahl: anzahl, gewaehlt: gewaehlt, gedreht: gedreht)
+        }
+    }
+
+    private func stueckStand() -> StueckStand? {
+        StueckStand.lesen(wert(RundgangZiele.filmReiheStand))
+    }
+
+    private func stueckStandText() -> String {
+        let wert = wert(RundgangZiele.filmReiheStand)
+        return wert.isEmpty ? "kein Wert " + RundgangZiele.filmReiheStand.beschreibung : "„" + wert + "“"
+    }
+
+    /// Die Stücke der Timeline (auch Kapitel) aus einem Bild nur der Timeline, nach Zeile und Lage geordnet. Nur was im Ausschnitt
+    /// liegt (die Timeline zeichnet nur das); gezählt wird darum über `stueckStand()`.
     private func filmStuecke() -> [FilmStueckLage] {
         let timeline = finde(RundgangZiele.filmTimeline)
         guard timeline.exists, let wurzel = try? timeline.snapshot() else { return [] }
@@ -887,44 +952,74 @@ final class Rundgang: XCTestCase {
         return reihen
     }
 
+    /// Mit Plan: die Zeile der Szenen (unter der Kapitel-Zeile; darunter stehen höchstens Abschnitte der gewählten Szene).
+    private func szenenZeile() -> [FilmStueckLage] {
+        let reihen = stueckZeilen(filmStuecke())
+        return reihen.count >= 2 ? reihen[1] : reihen.first ?? []
+    }
+
+    /// RG3: Tippt den Teil eines Stücks, der wirklich zu sehen ist. Die Timeline ist breiter als der Bildschirm (der Zeiger steht fest
+    /// in der Mitte); die Mitte eines langen Stücks liegt oft außerhalb, ein Tipp dort ging ins Leere (Mac-Lauf: „1 von 2“).
+    private func tippeSichtbar(_ stueck: FilmStueckLage) throws {
+        let timeline = finde(RundgangZiele.filmTimeline)
+        // Die Ränder laufen weich aus (`DrehTimeline.weich`, 28 pt): dort nicht tippen.
+        let fenster = (timeline.exists ? timeline.frame : app.frame).insetBy(dx: 30, dy: 0)
+        let teil = stueck.frame.intersection(fenster).intersection(app.frame)
+        guard !teil.isNull, teil.width >= 4 else {
+            throw RundgangFehler(gesucht: "ein sichtbarer Teil von „\(stueck.label)“", stattdessen: "Rahmen \(stueck.frame)")
+        }
+        tippeOrt(teil)
+    }
+
     private func tippeOrt(_ rahmen: CGRect) {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: rahmen.midX, dy: rahmen.midY)).tap()
         Thread.sleep(forTimeInterval: 0.5)
     }
 
-    /// Die Spanne über alle Stücke: das Kapitel, wenn es nur eines gibt; sonst das erste Stück, dann das letzte.
+    /// Die Spanne über alle Stücke: das Kapitel, wenn es nur eines gibt; sonst das erste Kapitel, dann das letzte (die Spanne wächst).
+    /// Geprüft über den Wert der Seite, nicht über das Sichtbare.
     private func spanneUeberAlles() throws {
         let reihen = stueckZeilen(filmStuecke())
-        guard let teile = reihen.last, let erstes = teile.first, let letztes = teile.last else {
-            throw fehlt(RundgangZiele.filmStueck)
+        guard let oben = reihen.first, let erstes = oben.first, let letztes = oben.last else { throw fehlt(RundgangZiele.filmStueck) }
+        try tippeSichtbar(erstes)
+        if oben.count > 1 {
+            // Das letzte Kapitel kann erst nach dem ersten Tipp ins Bild rücken (der Zeiger springt an den Anfang der Spanne).
+            let neu = stueckZeilen(filmStuecke()).first?.last ?? letztes
+            try tippeSichtbar(neu)
         }
-        if reihen.count > 1, let oben = reihen.first, oben.count == 1 {
-            tippeOrt(oben[0].frame)
-        } else {
-            tippeOrt(erstes.frame)
-            if teile.count > 1 { tippeOrt(letztes.frame) }
-        }
-        let danach = stueckZeilen(filmStuecke()).last ?? []
-        let gewaehlt = danach.filter { $0.gewaehlt }.count
-        vermerk = "\(gewaehlt) von \(danach.count) Stücken in der Spanne."
-        if gewaehlt != danach.count {
-            throw RundgangFehler(gesucht: "alle Stücke in der Spanne", stattdessen: vermerk)
+        _ = warte(3) { self.stueckStand()?.alleGewaehlt == true }
+        let stand = stueckStand()
+        vermerk = "Stücke laut App: " + stueckStandText() + "."
+        guard let stand, stand.alleGewaehlt else {
+            throw RundgangFehler(gesucht: "alle Stücke in der Spanne", stattdessen: stueckStandText())
         }
     }
 
-    /// Wartet, bis die Erkennung alles als gedreht zeigt; sonst bis zu dreimal ein offenes Stück antippen und nachdrehen.
+    /// Wählt genau das erste Stück: das linke sichtbare Stück antippen, bis die App „gewählt 1“ meldet. Ein Tipp setzt den Zeiger an
+    /// den Anfang der Spanne; liegt das Stück außerhalb, wächst die Spanne, ein zweiter Tipp macht sie so klein wie das Stück.
+    private func waehleErstesStueck() throws {
+        for _ in 0..<6 {
+            if stueckStand()?.gewaehlt == [1] { return }
+            guard let links = szenenZeile().first else { throw fehlt(RundgangZiele.filmStueck) }
+            try tippeSichtbar(links)
+        }
+        guard stueckStand()?.gewaehlt == [1] else {
+            throw RundgangFehler(gesucht: "nur das erste Stück gewählt („gewählt 1“)", stattdessen: stueckStandText())
+        }
+    }
+
+    /// Wartet, bis die App alles als gedreht meldet; sonst bis zu dreimal ein offenes sichtbares Stück antippen und nachdrehen.
     private func allesGedreht() throws {
         for runde in 0...3 {
-            if warte(15, { !self.filmStuecke().contains { $0.offen } }) {
-                vermerk = runde == 0 ? "Alles mit einer Aufnahme gedreht." : "Alles gedreht nach \(runde) Nachdreh(s)."
+            if warte(15, { self.stueckStand()?.allesGedreht == true }) {
+                vermerk = (runde == 0 ? "Alles mit einer Aufnahme gedreht" : "Alles gedreht nach \(runde) Nachdreh(s)") + ": " + stueckStandText()
                 return
             }
-            guard runde < 3, let offen = stueckZeilen(filmStuecke()).last?.first(where: { $0.offen }) else { break }
-            tippeOrt(offen.frame)
+            guard runde < 3, let offen = szenenZeile().first(where: { $0.offen }) else { break }
+            try tippeSichtbar(offen)
             try aufnahme(sekunden: 9)
         }
-        let offen = filmStuecke().filter { $0.offen }.map { $0.label }
-        throw RundgangFehler(gesucht: "alle Stücke gedreht", stattdessen: "offen: " + offen.joined(separator: "; "))
+        throw RundgangFehler(gesucht: "alle Stücke gedreht", stattdessen: stueckStandText())
     }
 
     /// Schließt die Film-Seite: ✕, bei laufender Aufnahme „Behalten und schließen“.
@@ -1110,19 +1205,24 @@ final class Rundgang: XCTestCase {
 
     // MARK: - Zeiten aus dem Protokoll der App (Nachtrag 2)
 
-    private var protokollPfad: String? {
+    /// RG3: `RUNDGANG_PROTOKOLL` aus `app/ci.sh rundgang`, sonst `protokoll.txt` im Ergebnis-Ordner. Der Test gibt den Pfad der App
+    /// bei jedem Start mit (`starte`); den Daten-Ordner der App muss niemand kennen.
+    private var protokollPfad: String {
         let pfad = ProcessInfo.processInfo.environment["RUNDGANG_PROTOKOLL"] ?? ""
-        return pfad.isEmpty ? nil : pfad
+        return pfad.isEmpty ? ordner.appendingPathComponent("protokoll.txt").path : pfad
     }
 
-    private var protokollDa: Bool {
-        guard let pfad = protokollPfad else { return false }
-        return FileManager.default.isReadableFile(atPath: pfad)
+    /// Zum Lesen: der feste Ort; schreibt die App dort nicht (Ordner nicht beschreibbar), ihr Daten-Ordner, wenn `app/ci.sh` ihn kennt.
+    private var protokollLesePfad: String? {
+        let rueckfall = ProcessInfo.processInfo.environment["RUNDGANG_PROTOKOLL_APP"] ?? ""
+        return [protokollPfad, rueckfall].first { !$0.isEmpty && FileManager.default.isReadableFile(atPath: $0) }
     }
+
+    private var protokollDa: Bool { protokollLesePfad != nil }
 
     /// Die Zeilen eines Bereichs („zeit“, „haupt-faden“). Die Datei wird ab 400 KB gekürzt: neue Zeilen nur über die Menge erkennen.
     private func protokollZeilen(_ bereich: String) -> [String] {
-        guard let pfad = protokollPfad, let text = try? String(contentsOfFile: pfad, encoding: .utf8) else { return [] }
+        guard let pfad = protokollLesePfad, let text = try? String(contentsOfFile: pfad, encoding: .utf8) else { return [] }
         let marke = "[" + bereich + "] "
         return text.split(separator: "\n").map { String($0) }.filter { $0.contains(marke) }
     }
@@ -1170,9 +1270,9 @@ final class Rundgang: XCTestCase {
 
     /// Stand der Haupt-Faden während eines Wegs länger als 0,5 s, wartete jeder Tipp in dieser Zeit so lange.
     private func pruefeHauptFaden(seit vorher: Set<String>) throws {
+        // RG3: Ohne Protokoll ist nichts gemessen; das ist nicht „gut“.
         guard protokollDa else {
-            vermerk = "Protokoll nicht lesbar: ohne Messung."
-            return
+            throw RundgangFehler(gesucht: "Protokoll der App unter " + protokollPfad, stattdessen: "nicht lesbar: ohne Messung")
         }
         let neu = protokollZeilen("haupt-faden").filter { !vorher.contains($0) }
         let lange = neu.compactMap { Self.hauptFadenMs($0) }.filter { $0 > Self.grenzeTipp }

@@ -63,8 +63,15 @@ final class AbgleichTakt {
         await woerterVormerken()
         // Auftrag OP: alte Drehs ohne Plan umformen (jede Aufnahme ein Stück) und Stücke aus dem Gehörten benennen; ein Fehler hält nichts auf.
         _ = try? await dienst.losfilmPlaenePflegen()
+        let vorher = await dienst.nichtUebernommen.count
         let ende = await dienst.abgleichen()
-        NSLog("%@", "CUTR_ABGLEICH \(anlass) \(ende)")
+        // RG3: ins Protokoll, nicht nur in die Konsole: wie der Abgleich endete und jeder Schritt, den die App nicht übernahm.
+        let abgelehnt = await dienst.nichtUebernommen
+        let dokumente = await dienst.dokumente.count
+        Protokoll.schreib("abgleich", "\(anlass) → \(ende) · \(dokumente) Dokumente · \(abgelehnt.count) nicht übernommen")
+        for eintrag in abgelehnt.dropFirst(min(vorher, abgelehnt.count)) {
+            Protokoll.schreib("abgleich", "nicht übernommen: " + eintrag.protokollZeile)
+        }
         await nachAbgleich?(ende)
     }
 

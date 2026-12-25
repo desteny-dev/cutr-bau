@@ -154,6 +154,44 @@ struct RGRundgangNetzTests {
         #expect(stand.auftraege.first?.auftrag.vorschlag != nil)
     }
 
+    @Test("RG3: Das vorbereitete Video steht heute im Tab Dreh und hinter seiner Reihe im Rhythmus, mit Plan")
+    func vorbereitetesVideoSichtbar() async throws {
+        let netz = RundgangNetz(sitzung: TokenImSpeicher(), vorbereiten: true, uhr: H.uhr)
+        try await netz.anmelden(email: RundgangNetz.email, code: RundgangNetz.code)
+        let dienst = try AbgleichDienst(speicher: SpeicherImArbeitsspeicher(), netz: netz, uhr: H.uhr)
+        _ = try await dienst.holen()
+
+        // Wie die App: nur der gewählte Kanal (`AppZustand.videos`), „heute“ in der Zeitzone der App (`AppZustand.heute`).
+        let dokumente = await dienst.dokumente
+        let kanal = try #require(dokumente.compactMap { $0.kanal }.first { $0.id == RundgangNetz.anfangKanalId })
+        let videos = dokumente.compactMap { $0.video }.filter { $0.kanalId == kanal.id && $0.geloeschtAm == nil }
+        let formate = dokumente.compactMap { $0.format }.filter { $0.kanalId == kanal.id }
+        let plaene = dokumente.compactMap { $0.plan }
+        var staende: [Kennung: Stand] = [:]
+        for video in videos {
+            staende[video.id] = Stand.von(video: video, plan: plaene.first { $0.videoId == video.id })
+        }
+        let heute = Kalendertag(zeitpunkt: H.uhr(), zeitzone: Takt.standardZeitzone)
+        let eintraege = DrehUebersicht.eintraege(videos: videos, staende: staende, formate: formate, heute: heute)
+
+        // Tab Dreh: am heutigen Tag, geplant (es hat einen Plan), nicht im Verzug.
+        let amTag = DrehUebersicht.eintraege(am: heute, in: eintraege)
+        let eintrag = try #require(amTag.first { $0.video.id == RundgangNetz.anfangVideoId })
+        #expect(eintrag.video.titel == RundgangNetz.anfangVideoTitel)
+        #expect(eintrag.stand == .geplant)
+        #expect(eintrag.verzugTage == 0)
+
+        // Rhythmus: die Reihe des Formats zeigt es beim Aufklappen (`RhythmusAbschnitt` → `TaktZeile.videos`).
+        let zeilen = Takt.zeilen(kanal: kanal, formate: formate, videos: videos, jetzt: H.uhr())
+        let reihe = try #require(zeilen.first { $0.formatId == RundgangNetz.anfangFormatId })
+        let hinterReihe = reihe.videos(in: eintraege).map { $0.video.id }
+        #expect(hinterReihe.contains(RundgangNetz.anfangVideoId))
+        // … und es steht im Zeitraum der Kalender-Ansicht, die der Kern für diese Ziele wählt.
+        let ansicht = RhythmusAnsicht.passend(zeilen: zeilen)
+        let imZeitraum = RhythmusAnsicht.eintraege(ansicht: ansicht, bezug: heute, liste: eintraege).map { $0.video.id }
+        #expect(imZeitraum.contains(RundgangNetz.anfangVideoId))
+    }
+
     @Test("RG2: Der Rundgang wählt den vorbereiteten Kanal über dieselbe Kennung, die der Server schickt")
     func anfangKennungImRundgang() throws {
         let datei = URL(fileURLWithPath: #filePath)

@@ -176,6 +176,9 @@ enum RundgangZiele {
     static let filmStueckOffen = RundgangStelle(
         absicht: "Ein offenes Stück (Film-Seite)", kennung: Bedienkennung.film("stueck"), beschriftung: ", offen")
     static let filmTimeline = RundgangStelle(absicht: "Timeline (Film-Seite)", kennung: Bedienkennung.film("timeline"))
+    /// RG3, unsichtbar: alle Stücke, auch die außerhalb des Ausschnitts („Stücke 3 · gewählt 1,2,3 · gedreht 3“, Kern
+    /// `FilmReihe.stueckWort`). Die Timeline zeichnet nur, was zu sehen ist; zählen nur über diesen Wert.
+    static let filmReiheStand = RundgangStelle(absicht: "Stücke der Film-Seite (Wert)", kennung: Bedienkennung.film("reihe_stand"))
     /// Losfilmen: „Neu“ am Ende der Stück-Reihe (nächstes Stück anfangen).
     static let filmNeu = RundgangStelle(absicht: "„Neu“ (Stück-Reihe beim Losfilmen)", kennung: Bedienkennung.film("neu"))
     static let filmReihe = RundgangStelle(absicht: "Stück-Reihe beim Losfilmen", kennung: Bedienkennung.film("reihe"))

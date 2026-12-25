@@ -28,6 +28,19 @@ public struct NichtUebernommen: Codable, Hashable, Sendable {
         self.grund = grund
         self.am = am
     }
+
+    /// RG3: eine Zeile fürs Technik-Protokoll der App (lehnt die App still etwas ab, muss es dort stehen): Adresse und Art des Grunds,
+    /// nie Namen oder Texte des Nutzers. „video:<kennung> · abgelehnt 400“.
+    public var protokollZeile: String {
+        let art: String
+        switch grund {
+        case .gehtNichtMehr(let warum): art = "geht nicht mehr (\(warum))"
+        case .abgelehnt(let status, _): art = "abgelehnt \(status)"
+        case .serverFehler(let status, _): art = "Server-Fehler \(status)"
+        case .inzwischenGeaendert: art = "inzwischen geändert"
+        }
+        return "\(schritt.adresse) · " + art
+    }
 }
 
 /// Alles, was neben den Dokumenten gespeichert wird: wartende Schritte, erledigte Kennungen, die Liste

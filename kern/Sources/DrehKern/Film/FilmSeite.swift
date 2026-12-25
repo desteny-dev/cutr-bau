@@ -272,6 +272,17 @@ public struct FilmReihe: Hashable, Sendable {
     public var zeigerMs: Int
 
     public var istLeer: Bool { zeilen.allSatisfy { $0.isEmpty } }
+
+    /// RG3: die Stücke lesbar für den Rundgang-Test, auch die außerhalb des sichtbaren Ausschnitts (die Timeline zeichnet nur, was
+    /// zu sehen ist): „Stücke 3 · gewählt 1,2,3 · gedreht 3“. Stücke sind die Szenen, ohne Plan die Aufnahmen; Kapitel und Abschnitte
+    /// zählen nicht. „gewählt“ nennt die Stellen ab 1 (mit Plan: ganz in der Spanne; ohne Plan: das angesehene Stück), sonst „keins“.
+    public var stueckWort: String {
+        let stuecke = zeilen.first { $0.first?.ebene == .szene } ?? []
+        let gewaehlt = stuecke.indices.filter { stuecke[$0].gewaehlt }.map { String($0 + 1) }
+        let gedreht = stuecke.filter { $0.gedreht }.count
+        let wahl = gewaehlt.isEmpty ? "keins" : gewaehlt.joined(separator: ",")
+        return "Stücke \(stuecke.count) · gewählt " + wahl + " · gedreht \(gedreht)"
+    }
 }
 
 /// Ein Stück ohne Plan: eine Aufnahme, die eine eigene Stelle wird (OP baut daraus den Plan).

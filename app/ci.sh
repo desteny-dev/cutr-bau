@@ -373,14 +373,12 @@ case "${1:-}" in
     for recht in microphone photos photos-add; do
       xcrun simctl privacy "$UDID" grant "$recht" "$BUNDLE_ID" || echo "WARNUNG: Recht $recht nicht erteilt"
     done
-    # RG2 (Nachtrag 2): Zeiten misst die App selbst (Protokoll, Zeilen „[zeit]“ und „[haupt-faden]“); der Test liest die Datei
-    # im Daten-Ordner der App (er ändert sich erst bei einer neuen Installation).
+    # RG2 (Nachtrag 2): Zeiten misst die App selbst (Protokoll, Zeilen „[zeit]“ und „[haupt-faden]“).
+    # RG3: Der Test gibt der App beim Start einen festen Ort neben den Fotos mit (nur Debug-Bau); der Daten-Ordner der App war beim
+    # Teststart nicht sicher bekannt. Er bleibt nur Rückfall zum Lesen, falls die App den festen Ort nicht beschreiben kann.
+    export TEST_RUNNER_RUNDGANG_PROTOKOLL="$RUNDGANG/protokoll.txt"
     DATEN=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data 2>/dev/null || true)
-    if [ -n "$DATEN" ]; then
-      export TEST_RUNNER_RUNDGANG_PROTOKOLL="$DATEN/Documents/Cutr-Fehlerbericht.txt"
-    else
-      echo "WARNUNG: Daten-Ordner der App unbekannt, der Rundgang misst ohne Protokoll"
-    fi
+    if [ -n "$DATEN" ]; then export TEST_RUNNER_RUNDGANG_PROTOKOLL_APP="$DATEN/Documents/Cutr-Fehlerbericht.txt"; fi
     zeit "simulator bereit"
     # Der Test teilt seine Zeit nach dieser Frist ein (Rest der Grenze minus 90 s für Start und Ende von xcodebuild).
     FRIST=$(( GRENZE - (SECONDS - SCHRITT_START) - 90 ))
@@ -430,7 +428,7 @@ case "${1:-}" in
     # Auftrag RG: Beweis, dass der Release-Bau den Start-Schalter nicht enthält. Ohne Argument baut dieser Schritt die App
     # in Release für den Simulator (ohne Signierung); mit Argument prüft er die angegebene .ipa (Codemagic, nach build-ipa).
     # Gegenprobe: Im Debug-Bau (falls vorhanden) müssen dieselben Zeichenketten stehen, sonst sucht die Prüfung falsch.
-    MERKMALE=("rundgang.beispiel.test" "app.cutr.sitzung.rundgang" "CUTR_RUNDGANG" "-rundgang-frisch" "RundgangNetz")
+    MERKMALE=("rundgang.beispiel.test" "app.cutr.sitzung.rundgang" "CUTR_RUNDGANG" "-rundgang-frisch" "RundgangNetz" "RUNDGANG_PROTOKOLL")
     if [ -n "${2:-}" ]; then
       PRUEF="$LAUF/ohne_rundgang"
       rm -rf "$PRUEF"; mkdir -p "$PRUEF"

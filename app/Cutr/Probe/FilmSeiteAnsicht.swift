@@ -225,6 +225,7 @@ struct FilmSeitenAnsicht: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Farbe.hintergrund.wert.ignoresSafeArea())
         .overlay(alignment: .topTrailing) { standKennung }
+        .overlay(alignment: .topLeading) { stueckKennung }
     }
 
     /// Nachtrag 3: der Stand lesbar für den Rundgang (bereit, läuft, gestoppt, Stück n, Take n); unsichtbar.
@@ -235,6 +236,17 @@ struct FilmSeitenAnsicht: View {
             .accessibilityLabel("Stand")
             .accessibilityValue(stand.standWort)
             .accessibilityIdentifier(Bedienkennung.film("stand"))
+    }
+
+    /// RG3: alle Stücke lesbar für den Rundgang („Stücke 3 · gewählt 1,2,3 · gedreht 3“, Kern `FilmReihe.stueckWort`), auch die, die
+    /// außerhalb des Ausschnitts liegen und darum nicht gezeichnet werden; unsichtbar.
+    private var stueckKennung: some View {
+        Color.clear
+            .frame(width: 1, height: 1)
+            .accessibilityElement()
+            .accessibilityLabel("Stücke")
+            .accessibilityValue(stand.reihe.stueckWort)
+            .accessibilityIdentifier(Bedienkennung.film("reihe_stand"))
     }
 
     // MARK: Kopf
@@ -488,6 +500,18 @@ struct FilmSeitenAnsicht: View {
     /// Das Bild: die Kamera, beim Ansehen der Film an derselben Stelle, ohne Aufnahme die gezeichnete Titelkarte.
     private var bildFlaeche: some View {
         ZStack {
+            bildInhalt
+                // RG3: Die Kennung nur am Bild, nicht an den Knöpfen darauf. An einem Behälter überschreibt sie die Kennungen aller
+                // Kinder (Mac-Lauf: vorn/hinten, Kamera-Zeichen und Stichworte hießen „film_bild“, der Rundgang fand sie nicht).
+                .accessibilityIdentifier(Bedienkennung.film("bild"))
+            bildEcken
+        }
+        .clipShape(Rundung.rund(Radius.kachelBild))
+    }
+
+    /// Was im Bild liegt, ohne die Knöpfe darauf (`bildEcken`).
+    private var bildInhalt: some View {
+        ZStack {
             switch stand.bild {
             case .kamera:
                 kamera
@@ -511,10 +535,7 @@ struct FilmSeitenAnsicht: View {
                         .padding(Abstand.rand)
                 }
             }
-            bildEcken
         }
-        .clipShape(Rundung.rund(Radius.kachelBild))
-        .accessibilityIdentifier(Bedienkennung.film("bild"))
     }
 
     /// Was auf dem Bild liegt: oben links die Kamera-Wahl (nur bei mehreren) oder die laufende Zeit, oben rechts vorn/hinten, unten

@@ -22,7 +22,16 @@ final class Protokoll: @unchecked Sendable {
     private init() {
         let ordner = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        datei = ordner.appendingPathComponent("Cutr-Fehlerbericht.txt")
+        var datei = ordner.appendingPathComponent("Cutr-Fehlerbericht.txt")
+        #if DEBUG
+        // RG3: Der Rundgang-Test nennt beim Start einen festen Ort (neben seinen Fotos, auf dem Mac); den Daten-Ordner der App kennt
+        // er beim Teststart nicht sicher. Nur, wenn sich der Ordner dort beschreiben lässt; sonst bleibt es beim Ordner der App.
+        if let pfad = ProcessInfo.processInfo.environment["RUNDGANG_PROTOKOLL"], !pfad.isEmpty {
+            let fest = URL(fileURLWithPath: pfad)
+            if FileManager.default.isWritableFile(atPath: fest.deletingLastPathComponent().path) { datei = fest }
+        }
+        #endif
+        self.datei = datei
     }
 
     /// Eine Zeile; darf von überall gerufen werden und wartet auf nichts.

@@ -168,7 +168,10 @@ public actor RundgangNetz: Netz {
         let format = Format(
             id: anfangFormatId, kanalId: anfangKanalId, name: "Vorbereitet", farbe: .blau, kuerzel: "VB",
             taktZiel: TaktZiel(anzahl: 1, zeitraum: .woche), vorlage: Vorlage(bildformat: .quer, zielLaengeMs: 360_000))
-        let video = Video(id: anfangVideoId, kanalId: anfangKanalId, formatId: anfangFormatId, titel: anfangVideoTitel, angelegtAm: jetzt)
+        var video = Video(id: anfangVideoId, kanalId: anfangKanalId, formatId: anfangFormatId, titel: anfangVideoTitel, angelegtAm: jetzt)
+        // RG3: Ohne Termin (und ohne Post) steht ein Video an keinem Tag und fehlt im Tab Dreh und im Rhythmus (`DrehUebersicht.eintrag`);
+        // wie ein Video aus dem Tab Dreh steht es darum heute, in der Zeitzone, in der die App „heute“ rechnet.
+        video.termin = Kalendertag(zeitpunkt: jetzt, zeitzone: Takt.standardZeitzone)
         let teile = anfangSaetze.enumerated().map { stelle, satz in
             Teil(titel: "Zeile \(stelle + 1)", art: .sprechen, text: [satz])
         }
