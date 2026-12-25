@@ -156,9 +156,9 @@ enum RundgangZiele {
 
     /// Unsichtbar: „läuft|gestoppt|bereit · Stück n · Take n“ im Wert.
     static let filmStand = RundgangStelle(absicht: "Stand der Film-Seite", kennung: Bedienkennung.film("stand"))
-    static let filmSchliessen = RundgangStelle(absicht: "✕ (Film-Seite)", kennung: Bedienkennung.film("schliessen"))
+    static let filmSchliessen = RundgangStelle(absicht: "Zurück (Film-Seite)", kennung: Bedienkennung.film("schliessen"))
     static let filmSchliessenFrage = RundgangStelle(
-        absicht: "Frage nach ✕ während der Aufnahme", kennung: Bedienkennung.film("schliessen_frage"))
+        absicht: "Frage nach langem Druck auf die rote Zeit", kennung: Bedienkennung.film("schliessen_frage"))
     static let filmSchliessenNein = RundgangStelle(absicht: "„Weiter drehen“ (Frage)", kennung: Bedienkennung.film("schliessen_nein"))
     static let filmSchliessenJa = RundgangStelle(
         absicht: "„Behalten und schließen“ (Frage)", kennung: Bedienkennung.film("schliessen_ja"))
@@ -182,19 +182,26 @@ enum RundgangZiele {
     /// Losfilmen: „Neu“ am Ende der Stück-Reihe (nächstes Stück anfangen).
     static let filmNeu = RundgangStelle(absicht: "„Neu“ (Stück-Reihe beim Losfilmen)", kennung: Bedienkennung.film("neu"))
     static let filmReihe = RundgangStelle(absicht: "Stück-Reihe beim Losfilmen", kennung: Bedienkennung.film("reihe"))
-    /// Die Grenzen zwischen Bild, Text und Timeline (Kern: `FilmZonen.Griff`, 0 = unter dem Bild, 1 = über der Timeline).
-    static let griffBildText = RundgangStelle(absicht: "Griff unter dem Bild", kennung: Bedienkennung.film("griff_0"))
-    static let griffTextTimeline = RundgangStelle(absicht: "Griff über der Timeline", kennung: Bedienkennung.film("griff_1"))
+    /// Die beiden Griffe (Kern: `DrehGriff`, 0 = unter dem Bild, 1 = zwischen Timeline und Info-Zone).
+    static let griffBild = RundgangStelle(absicht: "Griff unter dem Bild", kennung: Bedienkennung.film("griff_0"))
+    static let griffTimeline = RundgangStelle(absicht: "Griff unter der Timeline", kennung: Bedienkennung.film("griff_1"))
+    /// Die rote Zeit im Bild: antippen merkt die Stelle, lange drücken fragt nach dem Beenden.
+    static let filmFahne = RundgangStelle(absicht: "Rote Zeit im Bild", kennung: Bedienkennung.film("fahne"))
+    /// Das Take-Feld in der Info-Zone und was es statt des Textes zeigt.
+    static let filmTakes = RundgangStelle(absicht: "Take-Feld", kennung: Bedienkennung.film("takes"))
+    static let filmTakeListe = RundgangStelle(absicht: "Liste der Takes", kennung: Bedienkennung.film("take_liste"))
+    static let filmTakesLeer = RundgangStelle(absicht: "„Noch kein Take“", kennung: Bedienkennung.film("takes_leer"))
+    /// Der Text zum Ablesen; zwei Finger machen ihn größer, der Wert sagt wie groß („120 Prozent“).
+    static let filmText = RundgangStelle(absicht: "Text (Film-Seite)", kennung: Bedienkennung.film("text"))
+    static let filmTextGroesse = RundgangStelle(absicht: "Textgröße (Wert)", kennung: Bedienkennung.film("text_groesse"))
+    /// Ohne Plan: das Feld eines Stichworts, ab 1.
+    static func filmStichwort(_ nummer: Int) -> RundgangStelle {
+        RundgangStelle(absicht: "Stichwort \(nummer)", kennung: Bedienkennung.film("stichwort_" + String(nummer)))
+    }
     static let filmWenden = RundgangStelle(absicht: "Kamera vorn/hinten (Bild)", kennung: Bedienkennung.film("wenden"))
     static let kameraZeichen = RundgangStelle(absicht: "Kamera-Zeichen (Bild)", kennung: Bedienkennung.aufnahme("kamera_zeichen"))
     static let kameraBlatt = RundgangStelle(absicht: "Kamera-Blatt", kennung: Bedienkennung.aufnahme("kamera_blatt"))
     static let kameraBlattZu = RundgangStelle(absicht: "✕ im Kamera-Blatt", kennung: Bedienkennung.aufnahme("kamera_blatt_zu"))
-    static let filmAa = RundgangStelle(absicht: "„Aa“ (Text einstellen)", kennung: Bedienkennung.film("aa"))
-    static let textAblesen = RundgangStelle(absicht: "Text: Ablesen („Aa“)", kennung: Bedienkennung.film("text_ablesen"))
-    static let textFrei = RundgangStelle(absicht: "Text: Frei („Aa“)", kennung: Bedienkennung.film("text_frei"))
-    static func schrift(_ stufe: Int) -> RundgangStelle {
-        RundgangStelle(absicht: "Schriftgröße \(stufe) („Aa“)", kennung: Bedienkennung.film("schrift_" + String(stufe)))
-    }
 
     // MARK: Schnitt und Film sichern
 
@@ -225,8 +232,6 @@ enum RundgangZiele {
         RundgangStelle(absicht: "Schalter " + name, kennung: anfang, anfang: true)
     }
     static let schalterFilmModus = schalter("Dreh | Schnitt (Film-Seite)", Bedienkennung.film("modus_"))
-    static let schalterText = schalter("Frei | Ablesen („Aa“)", Bedienkennung.film("text_"))
-    static let schalterSchrift = schalter("Schriftgröße („Aa“)", Bedienkennung.film("schrift_"))
     static let schalterKameraGruppe = schalter("Gruppe (Kamera-Blatt)", Bedienkennung.aufnahme("kamera_gruppe_"))
     static let schalterSchnittTakes = schalter("Liste | Raster (Takes im Schnitt)", Bedienkennung.schneiden("takes_"))
     static let schalterRhythmusAnsicht = schalter("Heute | Kalender (Dashboard)", Bedienkennung.rhythmus("ansicht_"))
@@ -243,13 +248,12 @@ enum RundgangZiele {
         schalterVerlaufWert,
     ]
     /// Alle Schalter, die der Rundgang erreichen soll (der Bericht nennt, welche er nicht erreicht hat).
-    static let alleSchalter = [schalterFilmModus, schalterText, schalterSchrift, schalterKameraGruppe, schalterSchnittTakes]
+    static let alleSchalter = [schalterFilmModus, schalterKameraGruppe, schalterSchnittTakes]
         + schalterTabs
-    /// Schalter, zu denen der Rundgang keinen Weg geht (Blätter zum Ändern, Plan-Editor, Plan-Seiten, Zeilen im Kamera-Blatt,
-    /// Takes auf der Film-Seite); sie stehen im Bericht als offen.
+    /// Schalter, zu denen der Rundgang keinen Weg geht (Blätter zum Ändern, Plan-Editor, Plan-Seiten, Zeilen im Kamera-Blatt);
+    /// sie stehen im Bericht als offen.
     static let schalterOhneWeg = [
         "Ändern-Blätter (4)", "Plan-Editor (2)", "Plan-Seiten", "Kamera-Blatt: vorn/hinten und Zeilen mit bis zu drei Werten",
-        "Takes Liste | Raster (Film-Seite)",
     ]
 
     // MARK: Dashboard: Rhythmus
@@ -268,7 +272,9 @@ enum RundgangZiele {
         RundgangStelle(absicht: "Fläche neben der Kanal-Pille", kennung: Bedienkennung.kanalZu),
         RundgangStelle(absicht: "✕ im Kamera-Blatt", kennung: Bedienkennung.aufnahme("kamera_blatt_zu")),
         RundgangStelle(absicht: "„Behalten und schließen“ (Frage)", kennung: Bedienkennung.film("schliessen_ja")),
-        RundgangStelle(absicht: "✕ (Film-Seite)", kennung: Bedienkennung.film("schliessen")),
+        // Während der Aufnahme gibt es oben kein Zurück: erst Stopp.
+        filmStopp,
+        RundgangStelle(absicht: "Zurück (Film-Seite)", kennung: Bedienkennung.film("schliessen")),
     ]
     static let blattZu = RundgangStelle(absicht: "✕ im Blatt", kennung: Bedienkennung.blattSchliessen)
 

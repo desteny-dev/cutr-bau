@@ -82,8 +82,8 @@ struct FPTests {
         seite = FilmSeite.bauen(Self.eingabe(a, sitzung, stand: stand, phase: .pause))
         #expect(Self.szenenZeile(seite).map(\.gedreht) == [true, true, true, false, false, false, false, false])
         #expect(Self.szenenZeile(seite).map(\.gewaehlt) == [false, false, false, true, false, false, false, false])
-        // Nach Stopp: Abspielen · Aufnahme · Nochmal.
-        #expect(seite.leiste == FilmLeiste(links: .abspielen, mitte: [.aufnahme], rechts: .nochmal))
+        // Nach Stopp: Abspielen · Aufnahme.
+        #expect(seite.leiste == FilmLeiste(links: .abspielen, mitte: [.aufnahme]))
         #expect(seite.bild == .kamera)
 
         // 3. Das 2. Stück antippen: die nächste Aufnahme dreht es, der Zeiger steht an seinem Anfang.
@@ -97,7 +97,7 @@ struct FPTests {
         sitzung.abspielen(filmAmZeiger: true)
         seite = FilmSeite.bauen(Self.eingabe(a, sitzung, stand: stand, phase: .pause))
         #expect(seite.bild == .film)
-        #expect(seite.info?.take.imBild == true)
+        #expect(seite.info.take.imBild == true)
         // Neu aufnehmen: ein Nachdreh; nach Stopp bleibt alles beim 2. Stück (Take 2).
         let nochmalWert = sitzung.aufnahmeBeginnt(stand: stand)
         let nochmal = try #require(nochmalWert)
@@ -116,7 +116,7 @@ struct FPTests {
         #expect(seite.modus == .schnitt)
         #expect(seite.bild == .film)
         #expect(seite.text == nil)
-        #expect(seite.info?.form == .zeile)
+        #expect(seite.info.form == .zeile)
         // Im Rohschnitt liegen die Stücke 1–3 hintereinander; der Zeiger zeigt im Film auf den Anfang des 2.
         let film = Self.film(a, gedreht: [1, 2, 3])
         let imFilm = try #require(FilmBruecke.filmMs(planMs: zeiger, plan: a.plan, tempo: nil, film: film))
@@ -223,15 +223,6 @@ struct FPTests {
         #expect(sitzung == vorher)
     }
 
-    @Test func infoKlapptAufUndZu() throws {
-        let a = try FPTests.acht()
-        var sitzung = FilmSitzung(plan: a.plan, tempo: nil, stand: FilmTakeStand())
-        #expect(sitzung.infoOffen == false)
-        sitzung.infoUmschalten()
-        #expect(sitzung.infoOffen)
-        #expect(FilmSeite.bauen(Self.eingabe(a, sitzung, stand: FilmTakeStand())).infoOffen)
-    }
-
     // MARK: Was die Seite zeigt
 
     @Test func derGrosseKnopfIstNieTot() {
@@ -315,9 +306,11 @@ struct FPTests {
         let seite = FilmSeite.bauen(Self.eingabe(a, sitzung, stand: FilmTakeStand(), phase: .aufnahme, live: live))
         #expect(seite.text?.aktiv == 1)
         #expect(seite.aufnahmeLaeuft)
-        // Zugeklappt steht neben dem Namen die laufende Zeit.
-        #expect(seite.infoKurz == seite.info?.dauer)
-        #expect(seite.infoKurz?.hasPrefix(DauerText.uhr(ms: 2_500)) == true)
+        #expect(seite.info.dauer?.hasPrefix(DauerText.uhr(ms: 2_500)) == true)
+        // Die geplante Dauer steht für sich: Die laufende Zeit daneben zählt die Seite selbst.
+        let geplant = try #require(seite.info.geplant)
+        #expect(seite.info.dauer?.hasSuffix(geplant) == true)
+        #expect(seite.info.take.aufnahme)
     }
 
     @Test func textImFreienModusSindStichworte() throws {
@@ -332,14 +325,16 @@ struct FPTests {
         #expect(text.linieNach == nil)
     }
 
-    @Test func infoKurzOhneAufnahmeIstDerTake() throws {
+    @Test func infoVorDemErstenTake() throws {
         let a = try FPTests.acht()
         let sitzung = FilmSitzung(plan: a.plan, tempo: nil, stand: FilmTakeStand())
         let seite = FilmSeite.bauen(Self.eingabe(a, sitzung, stand: FilmTakeStand()))
-        let dauer = try #require(seite.info?.dauer)
         // Nachtrag FP2: Noch kein Take – dasselbe Wort wie auf der Titelkarte.
-        #expect(seite.infoKurz == dauer + " · " + Titelkarte.nochNichtGedreht)
-        #expect(seite.info?.name == "Eins")
+        #expect(seite.info.take.stand == Titelkarte.nochNichtGedreht)
+        #expect(seite.info.take.text == "Take 1")
+        #expect(seite.info.name == "Eins")
+        #expect(seite.info.artSymbol != nil)
+        #expect(seite.info.geplant == seite.info.dauer)
     }
 
     @Test func reiheHatKapitelUndSzenen() throws {
@@ -357,9 +352,8 @@ struct FPTests {
 
     @Test func reiheMitAbschnitten() throws {
         let b = try FS1Tests.beispiel()
-        var sitzung = FilmSitzung(plan: b.plan, tempo: nil, stand: FilmTakeStand())
-        // Nachtrag FP2: Abschnitte stehen nur bei der gewählten Szene.
-        sitzung.antippen(b.szene21.id)
+        // Auftrag DR: Abschnitte stehen bei jeder Szene, auch ohne sie anzutippen.
+        let sitzung = FilmSitzung(plan: b.plan, tempo: nil, stand: FilmTakeStand())
         let e = FilmSeitenEingabe(plan: b.plan, video: b.video, tempo: nil, stand: FilmTakeStand(), sitzung: sitzung)
         let seite = FilmSeite.bauen(e)
         try #require(seite.reihe.zeilen.count == 3)
@@ -378,16 +372,33 @@ struct FPTests {
         #expect(sitzung.bereichAmZeiger == nil)
         let leer = FilmSeitenEingabe(plan: nil, video: a.video, tempo: nil, stand: FilmTakeStand(), sitzung: sitzung)
         var seite = FilmSeite.bauen(leer)
-        #expect(seite.info == nil)
+        // Auftrag DR: Statt einer Info-Zone zum Plan der Name des Videos und das nächste Stück.
+        #expect(seite.info.ebene == .video)
+        #expect(seite.info.name == InfoZone.eineZeile(a.video.titel))
+        #expect(seite.info.ueber == InfoZone.nochNichtsGedreht)
+        #expect(seite.info.take.text == "Stück 1")
+        #expect(seite.neu.isEmpty)
         #expect(seite.text == nil)
         #expect(seite.reihe.istLeer)
         #expect(seite.leiste == FilmLeiste(mitte: [.aufnahme]))
-        // Ein Stück gibt es: Abspielen · Aufnahme · Nochmal; die Reihe zeigt es mit Namen.
+        // Stücke gibt es: Abspielen · Aufnahme; die Reihe zeigt sie mit Namen, oben steht, wie viel schon da ist.
         var e = leer
         e.freiStuecke = [FilmFreiStueck(id: Kennung(), dauerMs: 3_000), FilmFreiStueck(id: Kennung(), dauerMs: 2_000)]
         seite = FilmSeite.bauen(e)
-        #expect(seite.leiste == FilmLeiste(links: .abspielen, mitte: [.aufnahme], rechts: .nochmal))
+        #expect(seite.leiste == FilmLeiste(links: .abspielen, mitte: [.aufnahme]))
+        #expect(seite.info.ueber == "2 Stücke · 0:05")
+        #expect(seite.info.take.text == "Stück 3")
         #expect(seite.reihe.zeilen.first?.map(\.name) == ["Stück 1", "Stück 2"])
+        // Das eine Stück; das zweite entsteht gerade (es liegt schon im Plan, hat aber noch keine Länge).
+        var laeuft = leer
+        let neues = Kennung()
+        laeuft.freiStuecke = [FilmFreiStueck(id: Kennung(), dauerMs: 3_000), FilmFreiStueck(id: neues, dauerMs: 0)]
+        laeuft.phase = .aufnahme
+        laeuft.live = FilmLive(bereichId: neues, satz: nil, gelaufenMs: 1_000)
+        let imLauf = FilmSeite.bauen(laeuft)
+        #expect(imLauf.info.ueber == "1 Stück · 0:03")
+        #expect(imLauf.info.take.text == "Stück 2")
+        #expect(imLauf.info.take.aufnahme)
         #expect(seite.reihe.zeilen.first?.last?.bisMs == seite.reihe.gesamtMs)
         // Stichworte mit dem Stift: dann erscheint die Text-Zone.
         e.freiStichworte = ["Begrüßung", " "]
@@ -414,21 +425,21 @@ struct FPTests {
     // MARK: Leiste nach Stopp
 
     @Test func leisteNachStopp() {
-        #expect(FilmLeiste.fuer(modus: .dreh, phase: .pause, filmAmZeiger: true, spielt: false, nochmal: true)
-            == FilmLeiste(links: .abspielen, mitte: [.aufnahme], rechts: .nochmal))
-        // Während der Aufnahme ist Nochmal links (die laufende Aufnahme neu beginnen), nie doppelt.
-        #expect(FilmLeiste.fuer(modus: .dreh, phase: .aufnahme, filmAmZeiger: true, spielt: false, nochmal: true)
+        #expect(FilmLeiste.fuer(modus: .dreh, phase: .pause, filmAmZeiger: true, spielt: false)
+            == FilmLeiste(links: .abspielen, mitte: [.aufnahme]))
+        // Auftrag DR: Nochmal steht nur während der Aufnahme da (die laufende Aufnahme neu beginnen).
+        #expect(FilmLeiste.fuer(modus: .dreh, phase: .aufnahme, filmAmZeiger: true, spielt: false)
             == FilmLeiste(links: .nochmal, mitte: [.stopp], rechts: .weiter))
         #expect(FilmLeiste.befehl(.nochmal, phase: .pause) == .nochmalLetzte)
         #expect(FilmLeiste.befehl(.nochmal, phase: nil) == .nochmalLetzte)
         #expect(FilmLeiste.befehl(.nochmal, phase: .aufnahme) == .steuerung(.nochmal))
     }
 
-    @Test func jederKnopfWirktAuchMitNochmal() {
+    @Test func jederKnopfWirkt() {
         for modus in FilmModus.allCases {
             for phase in FS1Tests.allePhasen {
                 for film in [false, true] {
-                    let leiste = FilmLeiste.fuer(modus: modus, phase: phase, filmAmZeiger: film, spielt: false, nochmal: true)
+                    let leiste = FilmLeiste.fuer(modus: modus, phase: phase, filmAmZeiger: film, spielt: false)
                     for knopf in leiste.knoepfe {
                         let befehl = FilmLeiste.befehl(knopf, phase: phase)
                         #expect(befehl != .keiner && befehl != .steuerung(.keiner), "\(modus) \(String(describing: phase)) \(knopf)")
@@ -493,41 +504,6 @@ struct FPTests {
 
 @Suite("FP Zonen der Film-Seite")
 struct FPZonenTests {
-    @Test func griffSchiebtDenNaechstenUndZurueckIstWieVorher() {
-        let start = FilmZonen(bild: 400, text: 150, timeline: 150)
-        // Der obere Griff nach unten: zuerst wird der Text kleiner …
-        let wenig = start.gezogen(.bildText, um: 50, mitText: true)
-        #expect(wenig == FilmZonen(bild: 450, text: 100, timeline: 150))
-        // … am kleinsten schiebt er den unteren Griff vor sich her und nimmt der Timeline den Platz.
-        let weit = start.gezogen(.bildText, um: 120, mitText: true)
-        #expect(weit.text == FilmZonen.mindestText)
-        #expect(weit.bild == 520)
-        #expect(weit.gesamt == start.gesamt)
-        // Ganz nach unten: alles am kleinsten.
-        let ganz = start.gezogen(.bildText, um: 10_000, mitText: true)
-        #expect(ganz.text == FilmZonen.mindestText)
-        #expect(ganz.timeline == FilmZonen.mindestTimeline)
-        // Zurück: wie vorher (gerechnet ab dem Beginn des Zugs).
-        #expect(start.gezogen(.bildText, um: 0, mitText: true) == start)
-    }
-
-    @Test func untererGriffNachObenSchiebtDenOberen() {
-        let start = FilmZonen(bild: 400, text: 150, timeline: 150)
-        let hoch = start.gezogen(.textTimeline, um: -200, mitText: true)
-        #expect(hoch.text == FilmZonen.mindestText)
-        #expect(hoch.timeline == 350)
-        #expect(hoch.gesamt == start.gesamt)
-    }
-
-    @Test func ohneTextNurBildUndTimeline() {
-        let start = FilmZonen.start(gesamt: 600, mitText: false)
-        #expect(start.text == 0)
-        #expect(start.bild > start.timeline)
-        let gezogen = start.gezogen(.bildText, um: 10_000, mitText: false)
-        #expect(gezogen.timeline == FilmZonen.mindestTimeline)
-        #expect(gezogen.gesamt == start.gesamt)
-    }
-
     @Test func ohnePlanJedesStueckMitSeinemLetztenTake() throws {
         let video = try FS1Tests.beispiel().video
         let plan = Plan(videoId: video.id, abschnitte: [
@@ -581,47 +557,30 @@ struct FPZonenTests {
         #expect(FilmSeite.spielTake(sitzung, takes: []) == nil)
     }
 
-    @Test func gezogeneHoehenBleibenAufNeuemPlatz() {
-        let gezogen = FilmZonen(bild: 400, text: 150, timeline: 150)
-        // Mehr Platz (die Info-Zone klappt zu): Text und Timeline behalten ihren Anteil.
-        let gross = gezogen.angepasst(gesamt: 1400, mitText: true)
-        #expect(gross.gesamt == 1400)
-        #expect(gross.text / gross.gesamt == gezogen.text / gezogen.gesamt)
-        #expect(gross.timeline / gross.gesamt == gezogen.timeline / gezogen.gesamt)
-        // Gleicher Platz: nichts ändert sich (ein Tipp wirft nichts um).
-        #expect(gezogen.angepasst(gesamt: gezogen.gesamt, mitText: true) == gezogen)
-        // Der Text fällt weg: sein Platz geht ans Bild, die Timeline bleibt.
-        let ohne = gezogen.angepasst(gesamt: gezogen.gesamt, mitText: false)
-        #expect(ohne.text == 0)
-        #expect(ohne.timeline == gezogen.timeline)
-        #expect(ohne.bild == gezogen.bild + gezogen.text)
-        // Er kommt wieder: Platz für den Text, nie unter seiner Mindesthöhe.
-        let wieder = ohne.angepasst(gesamt: ohne.gesamt, mitText: true)
-        #expect(wieder.text >= FilmZonen.mindestText)
-        #expect(wieder.timeline == gezogen.timeline)
-        // Zu wenig Platz: nie unter die Mindesthöhen der Timeline.
-        let klein = gezogen.angepasst(gesamt: 350, mitText: true)
-        #expect(klein.gesamt == 350)
-        #expect(klein.timeline >= FilmZonen.mindestTimeline)
-    }
-
     @Test func merkerUeberlebtNeustart() throws {
-        let merker = FilmMerker(schriftStufe: 2, kameraSeite: .hinten, zonen: FilmZonen(bild: 400, text: 150, timeline: 150),
+        let merker = FilmMerker(textFaktor: 1.4, kameraSeite: .hinten, griffe: DrehGriffe(bild: 0.5, timeline: 120),
                                 bildHilfen: [.gitter])
         let wieder = FilmMerker.lesen(merker.daten)
         #expect(wieder == merker)
         // Nichts gespeichert oder kaputt: Standard.
         #expect(FilmMerker.lesen(nil) == FilmMerker())
         #expect(FilmMerker.lesen(Data("kaputt".utf8)) == FilmMerker())
-        // Eine unbekannte Bildhilfe (neuere App) fällt weg, der Rest bleibt.
-        let fremd = Data(#"{"schriftStufe":0,"kameraSeite":"hinten","bildHilfen":["gitter","neu"]}"#.utf8)
-        let gelesen = FilmMerker.lesen(fremd)
-        #expect(gelesen.schriftStufe == 0)
+        // Gespeichert vor Auftrag DR (drei Stufen, drei Zonen) und eine unbekannte Bildhilfe: Was passt, bleibt.
+        let alt = Data(#"{"schriftStufe":0,"kameraSeite":"hinten","bildHilfen":["gitter","neu"],"zonen":{"bild":400,"text":1,"timeline":9}}"#.utf8)
+        let gelesen = FilmMerker.lesen(alt)
+        #expect(gelesen.textFaktor < 1)
         #expect(gelesen.kameraSeite == .hinten)
         #expect(gelesen.bildHilfen == [.gitter])
-        #expect(gelesen.zonen == nil)
-        // Eine Stufe außerhalb wird geklemmt.
-        #expect(FilmMerker(schriftStufe: 7).schriftStufe == 2)
+        #expect(gelesen.griffe == DrehGriffe())
+    }
+
+    @Test("Zwei Finger am Text: größer und kleiner, aber nur in den Grenzen")
+    func textGroesseHatGrenzen() {
+        #expect(FilmMerker.textGezogen(1, um: 1.5) == 1.5)
+        #expect(FilmMerker.textGezogen(2, um: 10) == FilmMerker.textGroesst)
+        #expect(FilmMerker.textGezogen(1, um: 0.01) == FilmMerker.textKleinst)
+        #expect(FilmMerker.textGezogen(1, um: .nan) == 1)
+        #expect(FilmMerker(textFaktor: 99).textFaktor == FilmMerker.textGroesst)
     }
 
     @Test func standIstLesbar() {

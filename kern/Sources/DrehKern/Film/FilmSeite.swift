@@ -1,11 +1,12 @@
 import Foundation
 
 // Auftrag FP: der gemeinsame Film-Bildschirm. Oben der Schalter Dreh | Schnitt; beim Umschalten bleiben Bild und Zeiger an derselben
-// Stelle. Die Dreh-Seite von oben nach unten: Info-Zone, Bild, Text, Timeline, unten der große Aufnahme-Knopf. Hier stehen alle Regeln
-// dazu (die Seite rechnet nichts): was gewählt ist (`FilmSitzung`), was die Seite daraus zeigt (`FilmSeite.bauen`), was bei einem Fehler
-// zu tun ist (`FilmProblem`) und wie eine Stelle im Plan zu einer Stelle im Film wird (`FilmBruecke`).
-// Ohne Plan (Nachtrag 24.12., Punkt 3) benutzt die Seite dieselben Bausteine: keine leere Info- oder Text-Zone, unten die Reihe der
-// Stücke, die beim Drehen wächst.
+// Stelle. Die Dreh-Seite von oben nach unten (Auftrag DR, `plan/soll_dreh`): Bild, Timeline, Info-Zone, Text, Leiste; wo genau, sagt
+// `DrehAufteilung`. Hier stehen alle Regeln dazu (die Seite rechnet nichts): was gewählt ist (`FilmSitzung`), was die Seite daraus
+// zeigt (`FilmSeite.bauen`), was bei einem Fehler zu tun ist (`FilmProblem`) und wie eine Stelle im Plan zu einer Stelle im Film wird
+// (`FilmBruecke`).
+// Ohne Plan (Nachtrag 24.12., Punkt 3) benutzt die Seite dieselben Bausteine: der Name des Videos, seine Stichworte und die
+// Reihe der Stücke, die beim Drehen wächst.
 
 // MARK: - Sitzung
 
@@ -23,8 +24,6 @@ public struct FilmSitzung: Hashable, Sendable {
     public private(set) var letzte: AufnahmeSpanne?
     /// Die laufende Aufnahme dreht nur Bereiche nach, die schon gedreht waren: Nach dem Stopp bleibt die Spanne dort.
     public private(set) var nachdreh: Bool
-    /// Die Info-Zone ist aufgeklappt (sonst nur der Name und das eine Wichtigste).
-    public private(set) var infoOffen: Bool
     /// Aufnahme wurde getippt, während die Kamera noch startet: Sie beginnt, sobald die Kamera bereit ist.
     public private(set) var vorgemerkt: Bool
     /// Ohne Plan: das Stück der Reihe, das angesehen wird; nil = keins.
@@ -39,7 +38,6 @@ public struct FilmSitzung: Hashable, Sendable {
         siehtFilm = false
         letzte = nil
         nachdreh = false
-        infoOffen = false
         vorgemerkt = false
         stueck = nil
     }
@@ -160,8 +158,15 @@ public struct FilmSitzung: Hashable, Sendable {
     /// Dreh oder Schnitt: Zeiger und Spanne bleiben, wo sie sind.
     public mutating func modusWechseln(_ neu: FilmModus) { modus = neu }
 
-    /// Antippen der Info-Zone klappt sie auf oder zu.
-    public mutating func infoUmschalten() { infoOffen.toggle() }
+    /// Auftrag DR: Ein Take aus der Liste wird angesehen. Steht der Zeiger nicht schon in seinem Bereich, springt er an dessen Anfang.
+    public mutating func takeAnsehen(bereich: Kennung) {
+        if let raster = spanne?.raster, let stellen = raster.stellen(von: bereich) {
+            let von = raster.einheiten[stellen.lowerBound].vonMs
+            let bis = raster.einheiten[stellen.upperBound].bisMs
+            if zeigerMs < von || zeigerMs >= bis { zeigerMs = von }
+        }
+        siehtFilm = true
+    }
 
     /// Ohne Plan: Ein Stück der Reihe antippen wählt es und heißt ansehen; der Zeiger steht an seinem Anfang.
     public mutating func stueckAntippen(_ id: Kennung, stuecke: [FilmFreiStueck]) {
@@ -277,6 +282,12 @@ public struct FilmReihe: Hashable, Sendable {
 
     public var istLeer: Bool { zeilen.allSatisfy { $0.isEmpty } }
 
+    /// Auftrag DR: der Ton des Kapitels am Zeiger (die Kreise der Info-Zone und der Titelkarte tragen ihn); ohne Plan 1.
+    public var tonAmZeiger: Int {
+        let kapitel = zeilen.first ?? []
+        return (kapitel.last { $0.vonMs <= zeigerMs } ?? kapitel.first)?.farbe ?? 1
+    }
+
     /// RG3: die Stücke lesbar für den Rundgang-Test, auch die außerhalb des sichtbaren Ausschnitts (die Timeline zeichnet nur, was
     /// zu sehen ist): „Stücke 3 · gewählt 1,2,3 · gedreht 3“. Stücke sind die Szenen, ohne Plan die Aufnahmen; Kapitel und Abschnitte
     /// zählen nicht. „gewählt“ nennt die Stellen ab 1 (mit Plan: ganz in der Spanne; ohne Plan: das angesehene Stück), sonst „keins“.
@@ -343,28 +354,6 @@ public struct FilmLosReihe: Hashable, Sendable {
     }
 }
 
-/// Was ein gewähltes Stück ohne Plan an Knöpfen zeigt (wie am iPhone: antippen wählt, die Knöpfe stehen darunter).
-/// Auftrag SL: Jede Möglichkeit gibt es genau einmal. Antippen setzt den Zeiger an den Anfang des Stücks und wählt es; „Abspielen“
-/// und „Nochmal“ der Leiste (`FilmLeiste`) spielen ab dem Zeiger bzw. filmen das gewählte Stück neu. Darum stehen am Stück nur die
-/// Knöpfe, die es sonst nirgends gibt.
-public enum FilmStueckKnopf: String, Hashable, Sendable, CaseIterable {
-    case umbenennen
-    case loeschen
-
-    public var wort: String {
-        switch self {
-        case .umbenennen: return "Umbenennen"
-        case .loeschen: return "Löschen"
-        }
-    }
-
-    /// Die Knöpfe des gewählten Stücks; keine mit Plan, ohne Wahl oder während der Aufnahme (dann ändert sich nichts).
-    public static func fuer(plan: Plan?, gewaehlt: Kennung?, stuecke: [FilmFreiStueck], phase: SteuerungsPhase?) -> [FilmStueckKnopf] {
-        guard plan == nil, let gewaehlt, stuecke.contains(where: { $0.id == gewaehlt }), !FilmLeiste.laeuft(phase) else { return [] }
-        return allCases
-    }
-}
-
 /// Wo „Abspielen“ beginnt: in diesem Take ab dieser Stelle (ms ab seinem Anfang).
 public struct FilmSpielStelle: Hashable, Sendable {
     public var take: Take
@@ -419,12 +408,14 @@ public struct FilmSeitenEingabe: Sendable {
     public var freiStuecke: [FilmFreiStueck]
     /// Ohne Plan: Stichworte, die der Nutzer mit dem Stift notiert hat (dann erscheint die Text-Zone).
     public var freiStichworte: [String]
+    /// Auftrag DR: der Take, der gerade im Bild liegt (seine Nummer); nil = der, den die Seite von selbst zeigt.
+    public var takeImBild: Int?
 
     public init(plan: Plan?, video: Video, tempo: Int?, stand: FilmTakeStand, sitzung: FilmSitzung, phase: SteuerungsPhase? = nil,
                 live: FilmLive? = nil, kamera: FilmKameraLage = .bereit, problem: FilmProblem? = nil, geraete: [AufnahmeGeraet] = [],
                 bildKamera: KameraBuchstabe? = nil, filmDa: Set<KameraBuchstabe> = [], spielt: Bool = false,
                 textModus: DrehTextModus? = nil, orte: [Ort] = [], freiStuecke: [FilmFreiStueck] = [],
-                freiStichworte: [String] = []) {
+                freiStichworte: [String] = [], takeImBild: Int? = nil) {
         self.plan = plan
         self.video = video
         self.tempo = tempo
@@ -442,17 +433,15 @@ public struct FilmSeitenEingabe: Sendable {
         self.orte = orte
         self.freiStuecke = freiStuecke
         self.freiStichworte = freiStichworte
+        self.takeImBild = takeImBild
     }
 }
 
 /// Was die Seite zeigt. Die Seite zeichnet nur das.
 public struct FilmSeitenStand: Hashable, Sendable {
     public var modus: FilmModus
-    /// Die Info-Zone; nil ohne Plan (dann gibt es keine leere Zone).
-    public var info: InfoZone?
-    public var infoOffen: Bool
-    /// Zugeklappt: das eine Wichtigste neben dem Namen.
-    public var infoKurz: String?
+    /// Die Info-Zone; ohne Plan der Name des Videos und das Stück (`InfoZone.ohnePlan`).
+    public var info: InfoZone
     public var bild: FilmBild
     /// Die gezeichnete Titelkarte, wenn am Zeiger noch keine Aufnahme liegt.
     public var titelkarte: Titelkarte?
@@ -472,13 +461,8 @@ public struct FilmSeitenStand: Hashable, Sendable {
     public var schalterFrei: Bool
     /// Der Zustand zum Vorlesen und für den Rundgang-Test (Nachtrag 3 zu FP): „bereit · Stück 4 · Take 1“.
     public var standWort: String
-    /// Ohne Plan: die Knöpfe unter dem gewählten Stück (`FilmStueckKnopf.fuer`); leer = keine.
-    public var stueckKnoepfe: [FilmStueckKnopf] = []
-    /// Während der Aufnahme die gelaufene Zeit („0:12“), groß im Bild, aus zwei Metern lesbar (Nachtrag FP2); sonst nil.
-    public var aufnahmeZeit: String? = nil
-    /// Hätte der Dreh an dieser Stelle eine Text-Zone? Auch im Schnitt gesetzt: Dort steht das Bild an derselben Stelle und in
-    /// derselben Größe wie im Dreh (Nachtrag FP2), und die Aufteilung des Dreh hängt davon ab.
-    public var drehMitText: Bool = false
+    /// Was hier neu ist, steht in einer eigenen Zeile: nur, wenn es etwas gibt, und nicht während der Aufnahme.
+    public var neu: [InfoNeu] { aufnahmeLaeuft ? [] : info.neu }
 }
 
 public enum FilmSeite {
@@ -505,42 +489,44 @@ public enum FilmSeite {
                                       kamera: e.geraete.count > 1 ? bildKamera : nil, filmDa: e.filmDa)
         let folgt = InfoZone.folgt(aufnahmeBereich: laeuft ? (e.live?.bereichId ?? s.spanne?.bereiche.first) : nil, bild: bild,
                                    spanne: s.spanne, zeiger: zeigerBereich, stand: e.stand)
-        var info: InfoZone?
-        if e.plan != nil {
+        let form: InfoZonenForm = s.modus == .schnitt ? .zeile : .voll
+        let stueck = stueckNummer(e, zeigerBereich: zeigerBereich)
+        let info: InfoZone
+        if e.plan == nil {
+            info = InfoZone.ohnePlan(video: e.video, stuecke: e.freiStuecke, stueck: stueck ?? 1, laeuft: laeuft, imBild: bild == .film,
+                                     form: form)
+        } else {
             let lage: InfoZonenLage
             if laeuft {
                 lage = .aufnahme(gelaufenMs: e.live?.gelaufenMs ?? 0)
-            } else if bild == .film, let bereich = folgt, let take = e.stand.hoechsterTake[bereich] {
+            } else if bild == .film, let bereich = folgt, let take = e.takeImBild ?? e.stand.hoechsterTake[bereich] {
                 lage = .wiedergabe(take: take)
             } else {
                 lage = .bereit
             }
             info = InfoZone.bauen(plan: e.plan, video: e.video, tempo: e.tempo, stand: e.stand, bereichId: folgt, lage: lage,
-                                  form: s.modus == .schnitt ? .zeile : .voll, orte: e.orte)
+                                  form: form, orte: e.orte)
         }
         var titelkarte: Titelkarte?
         if bild == .titelkarte, let plan = e.plan, let bereich = zeigerBereich {
             titelkarte = Titelkarte.bauen(plan: plan, tempo: e.tempo, bereichId: bereich)
         }
-        let drehText = text(e, folgt: folgt, laeuft: laeuft)
-        // Nach dem Stopp: Abspielen · Aufnahme · Nochmal. Ohne Plan, sobald es ein Stück gibt (Nachtrag 2).
-        let nochmal = e.plan == nil ? !e.freiStuecke.isEmpty : s.letzte != nil
-        let leiste = FilmLeiste.fuer(modus: s.modus, phase: e.phase, filmAmZeiger: takeAmZeiger || nochmal, spielt: e.spielt,
-                                     nochmal: nochmal)
+        // Abspielen steht da, sobald es etwas anzusehen gibt: am Zeiger Gedrehtes oder gerade der Film, sonst das eben Gedrehte (ohne
+        // Plan jedes Stück). Wartet der Zeiger auf einer offenen Stelle mit angefangenen Takes auf die Aufnahme, steht nur sie da
+        // (`soll_1`, `soll_5`); die Takes sieht man über das Take-Feld an.
+        let gedrehtAmZeiger = zeigerBereich.map { e.stand.gedreht.contains($0) } ?? false
+        let gedrehtes = e.plan == nil ? !e.freiStuecke.isEmpty : (gedrehtAmZeiger || s.letzte != nil)
         return FilmSeitenStand(
-            modus: s.modus, info: info, infoOffen: s.infoOffen, infoKurz: info.flatMap { kurz($0) },
-            bild: bild, titelkarte: titelkarte,
-            text: s.modus == .dreh ? drehText : nil,
+            modus: s.modus, info: info, bild: bild, titelkarte: titelkarte,
+            text: s.modus == .dreh ? text(e, folgt: folgt, laeuft: laeuft) : nil,
             reihe: reihe(e, zeiger: zeiger),
-            leiste: leiste, mitte: mitte(phase: e.phase, kamera: e.kamera, vorgemerkt: s.vorgemerkt),
+            leiste: FilmLeiste.fuer(modus: s.modus, phase: e.phase, filmAmZeiger: gedrehtes || (siehtFilm && takeAmZeiger), spielt: e.spielt),
+            mitte: mitte(phase: e.phase, kamera: e.kamera, vorgemerkt: s.vorgemerkt),
             kameraWahl: kameraWahl(e.geraete, bild: bildKamera),
             warnungen: e.geraete.flatMap { AufnahmeWarnung.pruefen(zustand: $0.zustand, stand: $0.stand) },
             problem: e.problem, aufnahmeLaeuft: laeuft, schalterFrei: !laeuft,
-            standWort: standWort(phase: e.phase, gestoppt: s.letzte != nil, stueck: stueckNummer(e, zeigerBereich: zeigerBereich),
-                                 take: info?.take.nummer),
-            stueckKnoepfe: FilmStueckKnopf.fuer(plan: e.plan, gewaehlt: s.stueck, stuecke: e.freiStuecke, phase: e.phase),
-            aufnahmeZeit: laeuft ? DauerText.uhr(ms: max(0, e.live?.gelaufenMs ?? 0)) : nil,
-            drehMitText: drehText != nil)
+            standWort: standWort(phase: e.phase, gestoppt: s.letzte != nil, stueck: stueck,
+                                 take: e.plan == nil ? nil : info.take.nummer))
     }
 
     /// „bereit“, „läuft“ oder „gestoppt“ (nach einem Stopp), dazu „Stück n“ und „Take n“, wenn bekannt.
@@ -562,19 +548,13 @@ public enum FilmSeite {
     /// Das Stück am Zeiger, ab 1: mit Plan der Bereich im Raster, ohne Plan das gewählte Stück (oder das neue am Ende).
     static func stueckNummer(_ e: FilmSeitenEingabe, zeigerBereich: Kennung?) -> Int? {
         if e.plan == nil {
-            if let id = e.sitzung.stueck, let stelle = e.freiStuecke.firstIndex(where: { $0.id == id }) { return stelle + 1 }
+            // Während der Aufnahme das Stück, das gerade entsteht (es liegt schon im Plan, auch bei „Nochmal“).
+            let gemeint = FilmLeiste.laeuft(e.phase) ? e.live?.bereichId ?? e.sitzung.stueck : e.sitzung.stueck
+            if let id = gemeint, let stelle = e.freiStuecke.firstIndex(where: { $0.id == id }) { return stelle + 1 }
             return e.freiStuecke.count + 1
         }
         guard let bereich = zeigerBereich, let stelle = e.sitzung.spanne?.raster.bereiche.firstIndex(of: bereich) else { return nil }
         return stelle + 1
-    }
-
-    /// Das Wichtigste klein unter dem Namen, wenn die Info-Zone zu ist (Skizze, Nachtrag 2: „0:12 · Take 3“): Während der Aufnahme die
-    /// Zeit, beim Ansehen der Take im Bild, sonst was hier anders ist als im Kapitel, die Dauer und der Take der nächsten Aufnahme.
-    public static func kurz(_ zone: InfoZone) -> String? {
-        if zone.take.aufnahme, let dauer = zone.dauer { return dauer }
-        if zone.take.imBild { return zone.take.stand }
-        return [zone.neu.first?.text, zone.dauer, zone.take.stand].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// Der große Knopf: Stopp, solange die Aufnahme läuft; sonst Aufnahme, während die Kamera startet mit Kreisel oder vorgemerkt.
@@ -635,8 +615,8 @@ public enum FilmSeite {
         return FilmText(szeneId: szene.id, zeilen: zeilen, stichworte: stichworte, aktiv: aktiv, linieNach: linie)
     }
 
-    /// Die Timeline. Mit Plan: Kapitel, Szenen, Abschnitte mit den Zeiten des Rasters (nur, was man drehen kann; Abschnitte nur bei der
-    /// gewählten Szene). Ohne Plan: die Stücke.
+    /// Die Timeline. Mit Plan: Kapitel, Szenen, Abschnitte mit den Zeiten des Rasters (nur, was man drehen kann; Abschnitte bei
+    /// jeder Szene, die mehrere hat: Auftrag DR, `soll_1`). Ohne Plan: die Stücke.
     static func reihe(_ e: FilmSeitenEingabe, zeiger: Int) -> FilmReihe {
         guard let plan = e.plan, let spanne = e.sitzung.spanne else {
             let lage = FilmLosReihe(e.freiStuecke)
@@ -681,10 +661,8 @@ public enum FilmSeite {
                                    kurz: PlanNamen.kurzname(kapitel: kapStelle, szene: szStelle), farbe: farbe) {
                     szenenZeile.append(sz)
                 }
-                // Nachtrag FP2: Abschnitte nur bei der Szene, die die Spanne berührt (das gewählte Stück); sonst bleibt die Reihe ruhig.
                 let abschnitte = PlanGliederung.gueltigeAbschnitte(von: szene)
-                guard abschnitte.count > 1, let szenenStellen = raster.stellen(von: szene.id),
-                      szenenStellen.lowerBound <= spanne.bis, szenenStellen.upperBound >= spanne.von else { continue }
+                guard abschnitte.count > 1 else { continue }
                 for (stelle, abschnitt) in abschnitte.enumerated() {
                     if let a = stueck(abschnitt.id, .abschnitt, name: PlanNamen.abschnitt(abschnitt, nummer: stelle + 1),
                                       kurz: PlanNamen.buchstabe(stelle), farbe: farbe) {
@@ -877,15 +855,22 @@ extension FilmSeite {
     /// Ohne Plan (Losfilmen, Auftrag OP): Jede Aufnahme ist ein Stück im wachsenden Plan. Die Reihe zeigt die Stücke in der
     /// Reihenfolge des Plans, je so lang wie ihr Take, der gilt (`stueckTake`); ein Stück ohne Take (es wird gerade aufgenommen) hat
     /// die Länge 0. Die Kennung ist die des Stücks im Plan (dieselbe wie `DrehLauf.gewaehltesStueck`).
-    public static func losStuecke(plan: Plan, takes: [Take]) -> [FilmFreiStueck] {
+    public static func losStuecke(plan: Plan, takes: [Take], imFilm: Set<Kennung> = []) -> [FilmFreiStueck] {
         plan.alleTeile.map { teil in
-            FilmFreiStueck(id: teil.id, dauerMs: stueckTake(teil.id, takes: takes)?.dauerMs ?? 0, titel: teil.titel)
+            FilmFreiStueck(id: teil.id, dauerMs: stueckTake(teil.id, takes: takes, imFilm: imFilm)?.dauerMs ?? 0, titel: teil.titel)
         }
     }
 
-    /// Der Take eines Stücks, der gilt: beim Losfilmen der letzte (Nochmal filmt dasselbe Stück noch einmal); nil ohne Take.
-    public static func stueckTake(_ teil: Kennung, takes: [Take]) -> Take? {
-        takes.last { $0.teilId == teil }
+    /// Der Take eines Stücks, der gilt: der im Film (`DrehTakes.imFilm`), sonst beim Losfilmen der letzte (Nochmal filmt dasselbe Stück
+    /// noch einmal); nil ohne Take.
+    public static func stueckTake(_ teil: Kennung, takes: [Take], imFilm: Set<Kennung> = []) -> Take? {
+        let eigene = takes.filter { $0.teilId == teil }
+        return im(film: imFilm, eigene) ?? eigene.last
+    }
+
+    /// Der letzte dieser Takes, der im Film ist; nil, wenn es keiner ist.
+    private static func im(film: Set<Kennung>, _ takes: [Take]) -> Take? {
+        takes.last { take in take.takeId.map { film.contains($0) } ?? false }
     }
 
     /// Die Takes für das Blatt „Takes“: die des Bereichs am Zeiger und die der Szene, in der er liegt (ein Take kann eine ganze
@@ -900,19 +885,20 @@ extension FilmSeite {
         return takes.filter { $0.teilId == bereich || $0.teilId == szene }
     }
 
-    /// Der Take, den „Abspielen“ am Zeiger zeigt: der letzte gute, sonst der letzte dort; nil, wenn dort keiner liegt.
-    public static func spielTake(_ sitzung: FilmSitzung, takes: [Take]) -> Take? {
+    /// Der Take, den „Abspielen“ am Zeiger zeigt: der im Film, sonst der letzte gute, sonst der letzte dort; nil, wenn dort keiner liegt.
+    public static func spielTake(_ sitzung: FilmSitzung, takes: [Take], imFilm: Set<Kennung> = []) -> Take? {
         let amZeiger = takesAmZeiger(sitzung, takes: takes)
-        return amZeiger.last { $0.urteil == .gut } ?? amZeiger.last
+        return im(film: imFilm, amZeiger) ?? amZeiger.last { $0.urteil == .gut } ?? amZeiger.last
     }
 
     /// Auftrag FP2: Wo „Abspielen“ beginnt – am Zeiger, nicht am Anfang des Takes. Ohne Plan: der Take des Stücks unter dem Zeiger ab
     /// der Stelle darin (steht der Zeiger hinter dem letzten Stück: das gewählte, sonst das letzte, von vorn). Mit Plan: der Take am
     /// Zeiger (`spielTake`); die Stelle im Plan wird gleichmäßig auf den Take umgerechnet (wie `FilmBruecke`). nil ohne Take.
-    public static func spielStelle(_ sitzung: FilmSitzung, takes: [Take], stuecke: [FilmFreiStueck]) -> FilmSpielStelle? {
+    public static func spielStelle(_ sitzung: FilmSitzung, takes: [Take], stuecke: [FilmFreiStueck],
+                                   imFilm: Set<Kennung> = []) -> FilmSpielStelle? {
         let ziel: (take: Take, abMs: Int)
         if let spanne = sitzung.spanne {
-            guard let take = spielTake(sitzung, takes: takes) else { return nil }
+            guard let take = spielTake(sitzung, takes: takes, imFilm: imFilm) else { return nil }
             var ab = 0
             if let stellen = spanne.raster.stellen(von: take.teilId) {
                 let von = spanne.raster.einheiten[stellen.lowerBound].vonMs
@@ -926,7 +912,7 @@ extension FilmSeite {
             let lage = FilmLosReihe(stuecke)
             let amZeiger = lage.stueck(beiMs: sitzung.zeigerMs)
             guard let id = amZeiger?.id ?? sitzung.stueck ?? stuecke.last?.id,
-                  let take = stueckTake(id, takes: takes) else { return nil }
+                  let take = stueckTake(id, takes: takes, imFilm: imFilm) else { return nil }
             ziel = (take, amZeiger?.id == id ? amZeiger?.imStueckMs ?? 0 : 0)
         }
         // Am Ende des Takes gäbe es nichts mehr zu sehen: dann von vorn.
@@ -934,12 +920,14 @@ extension FilmSeite {
         return FilmSpielStelle(take: ziel.take, abMs: ab)
     }
 
-    /// Der Take, dessen Bild ein Stück der Timeline zeigt, je Bereich: ohne Plan der des Stücks (`stueckTake`), mit Plan der letzte
-    /// gute, sonst der letzte (wie `spielTake`).
-    public static func bildTakes(_ takes: [Take], ohnePlan: Bool) -> [Kennung: Take] {
+    /// Der Take, dessen Bild ein Stück der Timeline zeigt, je Bereich: der im Film; sonst ohne Plan der letzte, mit Plan der letzte
+    /// gute, sonst der letzte (wie `stueckTake` und `spielTake`).
+    public static func bildTakes(_ takes: [Take], ohnePlan: Bool, imFilm: Set<Kennung> = []) -> [Kennung: Take] {
         var je: [Kennung: [Take]] = [:]
         for t in takes { je[t.teilId, default: []].append(t) }
-        return je.compactMapValues { liste in ohnePlan ? liste.last : (liste.last { $0.urteil == .gut } ?? liste.last) }
+        return je.compactMapValues { liste in
+            im(film: imFilm, liste) ?? (ohnePlan ? liste.last : (liste.last { $0.urteil == .gut } ?? liste.last))
+        }
     }
 
     /// Die Bilder der Dreh-Timeline als Film in der Zeit der Timeline (dieselben Bausteine wie im Schnitt: `Film.bildStellen`):

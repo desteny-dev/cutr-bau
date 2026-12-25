@@ -52,6 +52,7 @@ enum SeitenKatalog {
         alle.append(contentsOf: KatalogE09.eintraege)
         alle.append(contentsOf: KatalogOP.eintraege)
         alle.append(contentsOf: KatalogFP.eintraege)
+        alle.append(contentsOf: KatalogDR.eintraege)
         return alle
     }
 

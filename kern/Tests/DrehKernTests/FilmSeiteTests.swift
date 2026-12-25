@@ -68,9 +68,9 @@ struct FilmSeiteTests {
         let viertes = try #require(raster.stellen(von: alle[3]))
         #expect(s.zeigerMs == raster.einheiten[viertes.lowerBound].vonMs)
         #expect(s.letzte?.bereiche == [alle[0]])
-        // Die Seite danach: Abspielen · Aufnahme · Nochmal, das Bild ist die Kamera.
+        // Die Seite danach: Abspielen · Aufnahme, das Bild ist die Kamera.
         let seite = FilmSeite.bauen(Self.eingabe(b, s, stand: stand, phase: .pause))
-        #expect(seite.leiste == FilmLeiste(links: .abspielen, mitte: [.aufnahme], rechts: .nochmal))
+        #expect(seite.leiste == FilmLeiste(links: .abspielen, mitte: [.aufnahme]))
         #expect(seite.bild == .kamera)
         #expect(seite.mitte == .aufnahme)
     }
@@ -259,8 +259,7 @@ struct FilmSeiteTests {
         let s = FilmSitzung(plan: b.plan, tempo: nil, stand: FilmTakeStand())
         let seite = FilmSeite.bauen(Self.eingabe(b, s, stand: FilmTakeStand()))
         #expect(seite.modus == .dreh)
-        #expect(seite.info != nil)
-        #expect(seite.infoOffen == false)
+        #expect(seite.info.ebene != .video)
         #expect(seite.bild == .kamera)
         #expect(seite.leiste == FilmLeiste(mitte: [.aufnahme]))
         #expect(seite.mitte == .aufnahme)
@@ -314,7 +313,7 @@ struct FilmSeiteTests {
         // Die rote Linie steht hinter dem letzten Satz der Spanne (Satz 8), ohne Wort.
         #expect(text.linieNach == s.spanne?.bisHier?.nachSatz)
         #expect(text.linieNach == 8)
-        #expect(seite.info?.take.aufnahme == true)
+        #expect(seite.info.take.aufnahme == true)
     }
 
     @Test func countdownZeigtNurStopp() throws {
@@ -408,11 +407,11 @@ struct FilmSeiteTests {
     @Test func ohnePlanKeineLeerenZonen() throws {
         let b = try Self.beispiel()
         let seite = FilmSeite.bauen(Self.ohnePlan(b, stuecke: []))
-        #expect(seite.info == nil)
+        #expect(seite.info.ebene == .video)
         #expect(seite.text == nil)
         #expect(seite.reihe.istLeer)
         #expect(seite.bild == .kamera)
-        // Abspielen und Nochmal erst, wenn es ein Stück gibt.
+        // Abspielen erst, wenn es ein Stück gibt.
         #expect(seite.leiste == FilmLeiste(mitte: [.aufnahme]))
     }
 
@@ -426,8 +425,8 @@ struct FilmSeiteTests {
         #expect(zeile.map { $0.kurz } == ["1", "2"])
         #expect(zeile[1].vonMs == zeile[0].bisMs)
         #expect(seite.reihe.gesamtMs == zeile[1].bisMs)
-        #expect(seite.leiste == FilmLeiste(links: .abspielen, mitte: [.aufnahme], rechts: .nochmal))
-        #expect(seite.info == nil)
+        #expect(seite.leiste == FilmLeiste(links: .abspielen, mitte: [.aufnahme]))
+        #expect(seite.info.ebene == .video)
         #expect(seite.text == nil)
     }
 
@@ -442,7 +441,7 @@ struct FilmSeiteTests {
         let seite = FilmSeite.bauen(Self.ohnePlan(b, stuecke: [eins], sitzung: s))
         #expect(seite.bild == .film)
         #expect(seite.reihe.zeilen.first?.first?.gewaehlt == true)
-        #expect(seite.info == nil)
+        #expect(seite.info.ebene == .video)
     }
 
     @Test func ohnePlanStichworteLassenDenTextErscheinen() throws {
@@ -467,16 +466,6 @@ struct FilmSeiteTests {
         #expect(s.spanne == vorher.spanne)
         s.modusWechseln(.dreh)
         #expect(s == vorher)
-    }
-
-    @Test func infoZoneKlapptAuf() throws {
-        let b = try Self.beispiel()
-        var s = FilmSitzung(plan: b.plan, tempo: nil, stand: FilmTakeStand())
-        let zu = FilmSeite.bauen(Self.eingabe(b, s, stand: FilmTakeStand()))
-        #expect(zu.infoOffen == false)
-        #expect(zu.infoKurz != nil)
-        s.infoUmschalten()
-        #expect(FilmSeite.bauen(Self.eingabe(b, s, stand: FilmTakeStand())).infoOffen)
     }
 
     @Test func antippenWaehltUndErweitert() throws {

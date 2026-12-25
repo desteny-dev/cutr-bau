@@ -11,7 +11,8 @@ import XCTest
 /// 2 · Losfilmen: drei Aufnahmen, eine davon mit „Nochmal“ → drei Stücke → Schnitt → sichern.
 /// 3 · Neustart nach dem Schnitt (3a) und mitten in der Aufnahme (3b): alles ist noch da.
 /// 4 · Dashboard, Dreh, Archiv, Kanal, Konto: jedes Ziel antippen; Rhythmus-Reihe aufklappen und ein Video darin öffnen.
-/// 5 · Dreh-Seite: Griffe in beide Richtungen und bis zum Anschlag, Kamera vorn/hinten, Kamera-Blatt, „Aa“, ✕ in der Aufnahme.
+/// 5 · Dreh-Seite: Griffe in beide Richtungen und bis zum Anschlag, Kamera vorn/hinten, Kamera-Blatt, Takes statt Text, Textgröße
+///     mit zwei Fingern, die Frage beim Beenden in der Aufnahme.
 /// 6 · Plan mit Claude (nachgebauter Server): Vorschlag ansehen, annehmen, danach von Hand ändern.
 /// 7 · Auftrag AS: Video A drehen, dann Video B, dann in A noch ein Stück; Neustart: beide zeigen alle Bilder, „Film sichern“.
 ///
@@ -78,7 +79,7 @@ final class Rundgang: XCTestCase {
         weg("3a", "Neustart nach dem Schnitt: alles noch da", mindestens: 90) { try wegNeustartNachSchnitt() }
         weg("6", "Plan mit Claude: Vorschlag, annehmen, von Hand ändern", mindestens: 120) { try wegPlanMitClaude() }
         weg("2", "Losfilmen: drei Aufnahmen, eine mit Nochmal, sichern", mindestens: 180) { try wegLosfilmen() }
-        weg("5", "Dreh-Seite: Griffe, Kamera, Aa, ✕ in der Aufnahme", mindestens: 150) { try wegDrehSeite() }
+        weg("5", "Dreh-Seite: Griffe, Kamera, Takes, Textgröße, Beenden in der Aufnahme", mindestens: 150) { try wegDrehSeite() }
         weg("3b", "Neustart mitten in der Aufnahme: alles noch da", mindestens: 90) { try wegNeustartImDreh() }
         weg("4", "Jedes Ziel tut etwas, jede Seite hat einen Weg zurück", mindestens: 120) { try wegAlleZiele() }
 
@@ -401,6 +402,13 @@ final class Rundgang: XCTestCase {
                 throw RundgangFehler(gesucht: "genau 3 Stücke laut " + RundgangZiele.filmReiheStand.beschreibung, stattdessen: stueckStandText())
             }
         }
+        try schritt("Stichworte antippen und schreiben, Return macht das nächste", weich: true) {
+            try schreibe("Begrüßung\nWerkstatt zeigen\n\n", in: RundgangZiele.filmStichwort(1), mitReturn: false)
+            guard warte(5, { self.wert(RundgangZiele.filmStichwort(2)) == "Werkstatt zeigen" }) else {
+                throw RundgangFehler(gesucht: "„Werkstatt zeigen“ als zweites Stichwort",
+                                     stattdessen: "„" + wert(RundgangZiele.filmStichwort(2)) + "“; " + sichtbar())
+            }
+        }
         try schritt("Schnitt mit drei Stücken") {
             try filmSchliessen()
             if !warte(10, { self.da(RundgangZiele.videoSchneiden) }) { try oeffneVideo(RundgangZiele.videoLosgefilmt) }
@@ -441,18 +449,18 @@ final class Rundgang: XCTestCase {
             try warteAufnahmeBereit(frist: 30)
         }
         try schritt("Griff unter dem Bild: beide Richtungen", weich: true) {
-            try zieheBeideRichtungen(RundgangZiele.griffBildText, strecken: [80, -80])
+            try zieheBeideRichtungen(RundgangZiele.griffBild, strecken: [-80, 80])
         }
-        try schritt("Griff über der Timeline: beide Richtungen", weich: true) {
-            try zieheBeideRichtungen(RundgangZiele.griffTextTimeline, strecken: [-80, 80])
+        try schritt("Griff unter der Timeline: beide Richtungen", weich: true) {
+            try zieheBeideRichtungen(RundgangZiele.griffTimeline, strecken: [-80, 80])
         }
         try schritt("Griffe bis zum Anschlag", weich: true) {
-            try zieheBisAnschlag(RundgangZiele.griffBildText, nachUnten: false)
-            try zieheBisAnschlag(RundgangZiele.griffTextTimeline, nachUnten: true)
-            try zieheBisAnschlag(RundgangZiele.griffTextTimeline, nachUnten: false)
-            try zieheBisAnschlag(RundgangZiele.griffBildText, nachUnten: true)
+            try zieheBisAnschlag(RundgangZiele.griffBild, nachUnten: false)
+            try zieheBisAnschlag(RundgangZiele.griffTimeline, nachUnten: true)
+            try zieheBisAnschlag(RundgangZiele.griffTimeline, nachUnten: false)
+            try zieheBisAnschlag(RundgangZiele.griffBild, nachUnten: true)
             // Eine Lage, die nicht die vom Anfang ist (Weg 3b prüft sie nach dem Neustart).
-            let griff = try warteAuf(RundgangZiele.griffBildText, frist: 3)
+            let griff = try warteAuf(RundgangZiele.griffBild, frist: 3)
             ziehe(griff, um: -150)
         }
         try schritt("Kamera vorn/hinten", weich: true) {
@@ -480,25 +488,20 @@ final class Rundgang: XCTestCase {
             try warteWeg(RundgangZiele.kameraBlatt, frist: 5)
             try geschaltet.get()
         }
-        try schritt("„Aa“: Frei, Ablesen, große Schrift", weich: true) {
-            try tippe(RundgangZiele.filmAa)
-            _ = warte(5) { self.da(RundgangZiele.textFrei) }
-            let umgeschaltet = Result { try schalterSchnell([RundgangZiele.schalterText, RundgangZiele.schalterSchrift]) }
-            let geschaltet = vermerk
-            try waehle(RundgangZiele.textFrei)
-            try waehle(RundgangZiele.textAblesen)
-            try waehle(RundgangZiele.schrift(0))
-            try waehle(RundgangZiele.schrift(2))
-            try tippe(RundgangZiele.blattZu)
-            try warteWeg(RundgangZiele.textAblesen, frist: 5)
-            vermerk = geschaltet
-            try umgeschaltet.get()
+        try schritt("Take-Feld: Takes statt Text und zurück", weich: true) {
+            try tippe(RundgangZiele.filmTakes)
+            guard warte(5, { self.da(RundgangZiele.filmTakeListe) || self.da(RundgangZiele.filmTakesLeer) }) else {
+                throw fehlt(RundgangZiele.filmTakeListe)
+            }
+            try tippe(RundgangZiele.filmTakes)
+            try warteAuf(RundgangZiele.filmText, frist: 5)
         }
-        try schritt("✕ während der Aufnahme: Frage, weiter drehen, stoppen") {
+        try schritt("Text mit zwei Fingern größer", weich: true) { try textGroesser() }
+        try schritt("Rote Zeit lange drücken: Frage, weiter drehen, stoppen") {
             try warteAufnahmeBereit()
             try tippeGemessen(RundgangZiele.filmAufnahme, knopf: "start", grenzeMs: Self.grenzeStart)
             try warteAufnahmeLaeuft()
-            try tippe(RundgangZiele.filmSchliessen)
+            try warteAuf(RundgangZiele.filmFahne, frist: 5).press(forDuration: 1.2)
             try tippe(RundgangZiele.filmSchliessenNein, frist: 5)
             guard warte(3, { self.da(RundgangZiele.filmStopp) }) else {
                 throw RundgangFehler(gesucht: "Aufnahme läuft nach „Weiter drehen“ weiter", stattdessen: "Stand „\(filmStand())“; " + sichtbar())
@@ -512,25 +515,22 @@ final class Rundgang: XCTestCase {
     private func wegNeustartImDreh() throws {
         var griffeVorher: (CGFloat, CGFloat) = (0, 0)
         var gedrehtVorher = 0
+        var textVorher = ""
         try schritt("Dreh-Seite bereit, Lage merken, Aufnahme starten") {
             if !da(RundgangZiele.filmSchliessen) {
                 try oeffneVorbereitet()
                 try tippe(RundgangZiele.videoDrehen, frist: 15)
             }
             try warteAufnahmeBereit()
-            if !gewaehlt(RundgangZiele.schrift(2)) {
-                // Ohne Weg 5: die große Schrift hier wählen (sie muss den Neustart überstehen).
-                try tippe(RundgangZiele.filmAa)
-                try waehle(RundgangZiele.schrift(2))
-                try tippe(RundgangZiele.blattZu)
-                try warteWeg(RundgangZiele.schrift(2), frist: 5)
-            }
+            // Ohne Weg 5 ist der Text noch wie am Anfang: hier größer machen (das muss den Neustart überstehen).
+            if textGroesse() == Self.textAmAnfang { try textGroesser() }
+            textVorher = textGroesse()
             griffeVorher = try griffLagen()
             gedrehtVorher = stueckStand()?.gedreht ?? 0
             try tippeGemessen(RundgangZiele.filmAufnahme, knopf: "start", grenzeMs: Self.grenzeStart)
             try warteAufnahmeLaeuft()
             Thread.sleep(forTimeInterval: 3)
-            vermerk = "Vorher \(gedrehtVorher) gedreht, Griffe bei \(Int(griffeVorher.0)) und \(Int(griffeVorher.1)) pt."
+            vermerk = "Vorher \(gedrehtVorher) gedreht, Griffe bei \(Int(griffeVorher.0)) und \(Int(griffeVorher.1)) pt, Text \(textVorher)."
         }
         try schritt("App mitten in der Aufnahme beenden und neu öffnen") {
             starte([Self.schalter])
@@ -543,7 +543,7 @@ final class Rundgang: XCTestCase {
                 throw RundgangFehler(gesucht: RundgangZiele.tabDashboard.beschreibung + " ohne neue Anmeldung", stattdessen: sichtbar())
             }
         }
-        try schritt("Gedrehtes, Höhen und Schrift noch da") {
+        try schritt("Gedrehtes, Höhen und Textgröße noch da") {
             if !da(RundgangZiele.filmSchliessen) {
                 try oeffneVorbereitet()
                 try tippe(RundgangZiele.videoDrehen, frist: 15)
@@ -558,10 +558,8 @@ final class Rundgang: XCTestCase {
             if abs(griffe.0 - griffeVorher.0) > 20 || abs(griffe.1 - griffeVorher.1) > 20 {
                 fehler.append("Griffe vorher \(Int(griffeVorher.0))/\(Int(griffeVorher.1)) pt, jetzt \(Int(griffe.0))/\(Int(griffe.1)) pt")
             }
-            try tippe(RundgangZiele.filmAa)
-            try warteAuf(RundgangZiele.schrift(2), frist: 5)
-            if !gewaehlt(RundgangZiele.schrift(2)) { fehler.append("große Schrift nicht mehr gewählt") }
-            try tippe(RundgangZiele.blattZu)
+            let text = textGroesse()
+            if text != textVorher { fehler.append("Textgröße vorher „\(textVorher)“, jetzt „\(text)“") }
             vermerk = "Jetzt \(gedreht) gedreht, Griffe bei \(Int(griffe.0)) und \(Int(griffe.1)) pt."
             if !fehler.isEmpty {
                 throw RundgangFehler(gesucht: "alles wie vor dem Neustart", stattdessen: fehler.joined(separator: "; "))
@@ -899,7 +897,9 @@ final class Rundgang: XCTestCase {
 
     /// Für Wege nach einem Abbruch: Die App läuft, ist angemeldet und zeigt die Tabs; sonst neu starten (und anmelden).
     private func startBereit() throws {
-        if app.state == .runningForeground, da(RundgangZiele.filmSchliessen) { try? filmSchliessen() }
+        if app.state == .runningForeground, da(RundgangZiele.filmSchliessen) || da(RundgangZiele.filmStopp) {
+            try? filmSchliessen()
+        }
         if app.state == .runningForeground, tabsErreichbar() { return }
         starte([Self.schalter])
         try warteTabsOderAnmelden()
@@ -1226,9 +1226,26 @@ final class Rundgang: XCTestCase {
         throw RundgangFehler(gesucht: "alle Stücke gedreht", stattdessen: stueckStandText())
     }
 
-    /// Schließt die Film-Seite: ✕, bei laufender Aufnahme „Behalten und schließen“.
+    /// Die eingestellte Textgröße („120 Prozent“).
+    private func textGroesse() -> String { wert(RundgangZiele.filmTextGroesse) }
+    private static let textAmAnfang = "100 Prozent"
+
+    /// Zieht den Text mit zwei Fingern größer; ist er schon am größten, erst kleiner.
+    private func textGroesser() throws {
+        let vorher = textGroesse()
+        let feld = try warteAuf(RundgangZiele.filmText, frist: 5)
+        feld.pinch(withScale: 1.4, velocity: 1)
+        if !warte(3, { self.textGroesse() != vorher }) { feld.pinch(withScale: 0.7, velocity: -1) }
+        guard warte(3, { self.textGroesse() != vorher }) else {
+            throw RundgangFehler(gesucht: "eine andere Textgröße nach zwei Fingern", stattdessen: "immer noch „\(vorher)“")
+        }
+        vermerk = "Textgröße „\(vorher)“ → „\(textGroesse())“."
+    }
+
+    /// Schließt die Film-Seite: eine laufende Aufnahme erst stoppen (dabei gibt es kein Zurück), dann Zurück.
     private func filmSchliessen() throws {
         for _ in 0..<2 where da(RundgangZiele.blattZu) { try tippe(RundgangZiele.blattZu, frist: 2) }
+        if da(RundgangZiele.filmStopp) { try stoppen() }
         try tippe(RundgangZiele.filmSchliessen, frist: 10)
         if warte(3, { self.da(RundgangZiele.filmSchliessenJa) }) { try tippe(RundgangZiele.filmSchliessenJa) }
         try warteWeg(RundgangZiele.filmSchliessen, frist: 20)
@@ -1268,7 +1285,7 @@ final class Rundgang: XCTestCase {
         if !(oben < unten) || danach < 0 || danach > hoehe {
             throw RundgangFehler(
                 gesucht: "Griffe in ihrer Ordnung im Fenster nach dem Zug nach \(richtung)",
-                stattdessen: "Griff unter dem Bild bei \(Int(oben)) pt, über der Timeline bei \(Int(unten)) pt")
+                stattdessen: "Griff unter dem Bild bei \(Int(oben)) pt, unter der Timeline bei \(Int(unten)) pt")
         }
     }
 
@@ -1284,19 +1301,11 @@ final class Rundgang: XCTestCase {
         Thread.sleep(forTimeInterval: 0.6)
     }
 
-    /// Die Lage (Mitte, pt) der beiden Griffe: unter dem Bild, über der Timeline.
+    /// Die Lage (Mitte, pt) der beiden Griffe: unter dem Bild, unter der Timeline.
     private func griffLagen() throws -> (CGFloat, CGFloat) {
-        let oben = try warteAuf(RundgangZiele.griffBildText, frist: 5).frame.midY
-        let unten = try warteAuf(RundgangZiele.griffTextTimeline, frist: 5).frame.midY
+        let oben = try warteAuf(RundgangZiele.griffBild, frist: 5).frame.midY
+        let unten = try warteAuf(RundgangZiele.griffTimeline, frist: 5).frame.midY
         return (oben, unten)
-    }
-
-    /// Tippt einen Platz eines Schalters und prüft, dass er danach gewählt ist.
-    private func waehle(_ platz: RundgangStelle) throws {
-        try tippe(platz, frist: 5)
-        guard warte(4, { self.gewaehlt(platz) }) else {
-            throw RundgangFehler(gesucht: platz.beschreibung + " gewählt", stattdessen: "nach dem Tipp nicht gewählt; " + sichtbar())
-        }
     }
 
     // MARK: Schnitt

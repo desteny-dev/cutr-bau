@@ -339,6 +339,16 @@ enum Schrift: CaseIterable, Sendable {
     }
 }
 
+// MARK: - Schrift der Dreh-Seite
+
+extension Schrift {
+    /// Auftrag DR: Auf der Dreh-Seite rechnet der Kern jede Größe (Soll-Bild mal Schrift-Einstellung des iPhones, `DrehAufteilung`),
+    /// damit Zeilen und Schrift zusammen wachsen und nichts überlappt. Darum hier die nackte Größe, ohne Dynamic Type obendrauf.
+    static func dreh(_ groesse: Double, _ gewicht: Font.Weight = .regular) -> Font {
+        .system(size: CGFloat(groesse), weight: gewicht)
+    }
+}
+
 // MARK: - Abstände, Radien, Maße
 
 enum Abstand {

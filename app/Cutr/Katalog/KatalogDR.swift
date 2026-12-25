@@ -1,0 +1,112 @@
+import SwiftUI
+import DrehKern
+
+/// Katalog-Einträge zu Auftrag DR: die Dreh-Seite mit genau den Inhalten der Soll-Bilder (`plan/soll_dreh/soll_1` bis `soll_5`), damit
+/// man Bild und Soll nebeneinander legen kann (Größe `18promax`, wie die Soll-Bilder). Die Inhalte stehen im Kern (`DrehSollBeispiel`)
+/// und sind dort geprüft; es gibt im Katalog keine Kamera, das Bild ist der Platzhalter.
+enum KatalogDR {
+    @MainActor
+    static var eintraege: [KatalogEintrag] {
+        var alle: [KatalogEintrag] = sollBilder
+        alle.append(contentsOf: weitere)
+        return alle
+    }
+
+    /// Das iPhone mit 6,1 Zoll, oben links in das größere Bild gezeichnet.
+    private static let klein = DrehBildschirm(breite: 393, hoehe: 852, obenFrei: 59, untenFrei: 34)
+
+    @MainActor
+    private static var sollBilder: [KatalogEintrag] {
+        [
+            eintrag("soll_1", zustand: "Soll-Bild 1, bereit mit Plan: Bild-Box mit Zurück, Dreh | Schnitt und 4K · 25; Timeline bei 0:37 mit der Spanne; 2.1 Wo stehen wir, Abschnitt b, Sprechen 0:09, Take 3, Neu Werkbank; der Text; unten nur Aufnahme") {
+                bereit()
+            },
+            eintrag("soll_2", zustand: "Soll-Bild 2, die Aufnahme läuft seit vier Sekunden: rote Zeit im Bild, 0:04 / 0:09, der Text groß, unten Nochmal, Stopp, Weiter; der große Knopf an derselben Stelle wie in soll_1") {
+                aufnahme()
+            },
+            eintrag("soll_3", zustand: "Soll-Bild 3, ohne Plan: Werkstatt-Runde, 3 Stücke · 0:17, als Nächstes Stück 4, die Stichworte zum Tippen, unten Abspielen und Aufnahme") {
+                ohnePlan()
+            },
+            eintrag("soll_4", zustand: "Soll-Bild 4: das Kamera-Blatt liegt unten über der Seite, das Bild bleibt zu sehen") {
+                seite(DrehSollBeispiel.bereit(geraete: iPhone), kameraBlattOffen: true)
+            },
+            eintrag("soll_5", zustand: "Soll-Bild 5: Das Take-Feld ist angetippt, statt des Textes stehen die Takes da: Take 2 im Film, Take 1 Satz nicht zu Ende") {
+                seite(DrehSollBeispiel.bereit(geraete: iPhone), takesOffen: true)
+            },
+        ]
+    }
+
+    @MainActor
+    private static var weitere: [KatalogEintrag] {
+        [
+            eintrag("soll_film", zustand: "Der Zeiger steht auf Gedrehtem (Skizze 05): Das Bild zeigt den Film, die Kamera ist klein, unten Abspielen und Aufnahme") {
+                seite(DrehSollBeispiel.ansehen(geraete: iPhone))
+            },
+            eintrag("soll_titelkarte", zustand: "Der Zeiger steht auf einer Szene, die noch nicht gedreht ist (Skizze 06): Das Bild zeigt die Titelkarte") {
+                seite(DrehSollBeispiel.titelkarte(geraete: iPhone))
+            },
+            eintrag("soll_1_61", zustand: "Wie soll_1 auf 6,1 Zoll (393 × 852 Punkte, oben links gezeichnet)") {
+                bereit(schirm: klein)
+            },
+            eintrag("soll_2_61", zustand: "Wie soll_2 auf 6,1 Zoll (393 × 852 Punkte, oben links gezeichnet)") {
+                aufnahme(schirm: klein)
+            },
+            eintrag("soll_3_61", zustand: "Wie soll_3 auf 6,1 Zoll (393 × 852 Punkte, oben links gezeichnet)") {
+                ohnePlan(schirm: klein)
+            },
+            eintrag("soll_1_gross", zustand: "Wie soll_1 mit der größten Schrift: nichts überlappt, der Name bleibt eine Zeile") {
+                bereit().dynamicTypeSize(.accessibility5)
+            },
+            eintrag("soll_2_gross", zustand: "Wie soll_2 mit der größten Schrift: nichts überlappt") {
+                aufnahme().dynamicTypeSize(.accessibility5)
+            },
+            eintrag("soll_5_gross", zustand: "Wie soll_5 mit der größten Schrift: Die Takes bleiben lesbar") {
+                seite(DrehSollBeispiel.bereit(geraete: iPhone), takesOffen: true).dynamicTypeSize(.accessibility5)
+            },
+        ]
+    }
+
+    // MARK: - Die Seiten
+
+    private static var iPhone: [AufnahmeGeraet] { [KatalogFP.einIPhone(nimmtAuf: false)] }
+
+    @MainActor
+    private static func bereit(schirm: DrehBildschirm? = nil) -> FilmSeitenAnsicht {
+        seite(DrehSollBeispiel.bereit(geraete: iPhone), schirm: schirm)
+    }
+
+    @MainActor
+    private static func aufnahme(schirm: DrehBildschirm? = nil) -> FilmSeitenAnsicht {
+        seite(DrehSollBeispiel.aufnahme(geraete: [KatalogFP.einIPhone(nimmtAuf: true)]), schirm: schirm)
+    }
+
+    /// Ohne Plan ist der Maßstab der des Soll-Bildes: fünf Sekunden sind 82 Punkte breit.
+    @MainActor
+    private static func ohnePlan(schirm: DrehBildschirm? = nil) -> FilmSeitenAnsicht {
+        seite(DrehSollBeispiel.ohnePlan(geraete: iPhone), mitPlan: false, massstab: SchnittMassstab(punkteJeSekunde: 82.0 / 5.0),
+              schirm: schirm)
+    }
+
+    @MainActor
+    private static func seite(_ eingabe: FilmSeitenEingabe, mitPlan: Bool = true, massstab: SchnittMassstab = DrehSollBeispiel.massstab,
+                              takesOffen: Bool = false, kameraBlattOffen: Bool = false,
+                              schirm: DrehBildschirm? = nil) -> FilmSeitenAnsicht {
+        FilmSeitenAnsicht(
+            stand: FilmSeite.bauen(eingabe), mitPlan: mitPlan, kamera: AnyView(AufnahmeBildPlatzhalter()),
+            film: AnyView(AufnahmeBildPlatzhalter()), stichworte: mitPlan ? [] : DrehSollBeispiel.stichworte,
+            takes: mitPlan ? DrehSollBeispiel.takes : [], laufMs: { DrehSollBeispiel.aufnahmeMs },
+            kameraBlatt: KatalogFP.kameraBlatt(), bildHilfen: [.gitter], massstab: massstab,
+            takesOffenVorgabe: takesOffen, kameraBlattVorgabe: kameraBlattOffen ? .bild : nil, bildschirmVorgabe: schirm)
+    }
+
+    @MainActor
+    private static func eintrag<Seite: View>(
+        _ name: String,
+        zustand: String,
+        @ViewBuilder baue: @escaping @MainActor () -> Seite
+    ) -> KatalogEintrag {
+        KatalogEintrag(name: name, seite: "Dreh-Seite (Soll)", zustand: zustand, modus: .dunkel) {
+            AnyView(baue().environment(AppZustand.beispiel()).environment(\.ohneBewegung, true))
+        }
+    }
+}

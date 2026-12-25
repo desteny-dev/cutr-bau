@@ -13,8 +13,12 @@ import DrehKern
 //
 // Auftrag FP: Der Lauf bedient die Film-Seite (`FilmLaufSeite`). Was gewählt ist, hält die `FilmSitzung` (Kern): Die Aufnahme dreht
 // genau die Spanne (`DrehSteuerung.spanneSetzen`), nach dem Stopp rückt sie weiter, „Nochmal“ nimmt das zuletzt Gedrehte neu auf.
-// Abspielen zeigt den Take am Zeiger (`FilmSeite.spielTake`) im `FilmSpieler`. Schriftgröße, Kamera, Höhen und Bildhilfen merkt
+// Abspielen zeigt den Take am Zeiger (`FilmSeite.spielTake`) im `FilmSpieler`. Schriftgröße, Kamera, Griffe und Bildhilfen merkt
 // sich der Lauf über Neustarts (`FilmMerker`). Ohne Plan wird losgefilmt (Auftrag OP): jede Aufnahme ein Stück.
+//
+// Auftrag DR: Der Lauf hält den fertigen Stand der Seite (`seite`, `takeListe`, `bildFilm`). Gerechnet wird nur, wenn sich etwas
+// geändert hat, woraus er entsteht (`withObservationTracking`), nicht bei jedem Zeichnen; die laufende Zeit liest nur ihre kleine
+// Ansicht (`laufMs`).
 
 /// Was der Dreh-Lauf von der App braucht (der Zustand der App bleibt so außerhalb).
 struct DrehUmgebung {
@@ -28,6 +32,30 @@ struct DrehUmgebung {
     var jetzt: @MainActor () -> Zeitpunkt
     /// Gibt den laufenden Dreh mit seinen neuesten Ereignissen an die Daten der App: Schnitt, Takes und Video-Seite lesen nur dort.
     var merken: @MainActor (DrehMitEreignissen) -> Void = { _ in }
+    /// Auftrag DR: speichert Tipps auf Takes (Kreis „im Film“, Löschen, Rückgängig) bei ihrem Dreh.
+    var takeTippen: @MainActor ([Ereignis]) async -> Void = { _ in }
+    /// Die Orte des Nutzers (für „Neu“ in der Info-Zone).
+    var orte: @MainActor () -> [Ort] = { [] }
+}
+
+/// Woraus die Seite rechnet, was von den Takes abhängt (teuer, ändert sich selten): einmal je Änderung, nicht je Zeichnen.
+private struct DrehGrundlage {
+    let plan: Plan
+    let drehs: [DrehMitEreignissen]
+    let lage: TakeLage
+    let stand: FilmTakeStand
+    let imFilm: Set<Kennung>
+    /// Ohne Plan: die Stücke der Timeline (Reihenfolge des Plans, Länge ihres Takes); mit Plan leer.
+    let freiStuecke: [FilmFreiStueck]
+
+    init(plan: Plan, tempo: Int?, losfilmen: Bool, drehs: [DrehMitEreignissen]) {
+        self.plan = plan
+        self.drehs = drehs
+        lage = TakeLage(plan: plan, tempo: tempo, drehs: drehs)
+        stand = FilmSeite.takeStand(plan: losfilmen ? nil : plan, tempo: tempo, drehs: drehs)
+        imFilm = DrehTakes.imFilm(lage)
+        freiStuecke = losfilmen ? FilmSeite.losStuecke(plan: plan, takes: lage.takes, imFilm: imFilm) : []
+    }
 }
 
 @MainActor
@@ -87,7 +115,7 @@ final class DrehLauf {
     /// Auftrag FP2: die Bilder der gedrehten Stücke in der Timeline (je Bereich die Datei-Stelle seines Takes) und der Leser dafür.
     private(set) var bildStellen: [Kennung: DateiStelle] = [:]
     private(set) var bilder: FilmBilder?
-    /// Ohne Plan: das zuletzt gelöschte Stück, solange „Rückgängig“ dasteht.
+    /// Der zuletzt gelöschte Take oder (ohne Plan) das zuletzt gelöschte Stück, solange „Rückgängig“ dasteht.
     var loeschHinweis: RueckgaengigEintrag?
     @ObservationIgnored private var bildTakesGelesen: [Kennung: Take]?
     @ObservationIgnored private var bildTask: Task<Void, Never>?
@@ -109,6 +137,21 @@ final class DrehLauf {
     @ObservationIgnored private var taktTask: Task<Void, Never>?
     /// Auftrag E07: die Seite „Geräte“ (gibt die Leitung für den Dreh mit Kameras); nil = nur allein drehen.
     @ObservationIgnored private let geraete: GeraeteDienst?
+
+    // Auftrag DR: der fertige Stand der Seite
+    /// Was die Seite zeigt; nil = das Video gibt es nicht mehr.
+    private(set) var seite: FilmSeitenStand?
+    /// Die Takes an der Stelle des Zeigers (die Liste unter dem Take-Feld).
+    private(set) var takeListe: [DrehTakeZeile] = []
+    /// Die gedrehten Stücke als Film für die Bilder der Timeline; nil = keine Bilder.
+    private(set) var bildFilm: Film?
+    private var grundlage: DrehGrundlage
+    /// Der Take, den man aus der Liste gerade ansieht (seine Nummer steht dann im Take-Feld).
+    private var takeImBild: Int?
+    /// Tipps auf Takes, die an der Steuerung vorbei gespeichert wurden (sie kennt sie nicht, verloren gehen dürfen sie nicht).
+    @ObservationIgnored private var nachgetragen: [Ereignis] = []
+    /// Der zuletzt gelöschte Take, solange „Rückgängig“ dasteht.
+    @ObservationIgnored private var geloeschterTake: Ereignis?
     /// Auftrag E07: die Kopplungs-Steuerung, wenn der Dreh die Kameras mitnimmt.
     @ObservationIgnored private var kopplung: KopplungsSteuerung?
 
@@ -141,8 +184,11 @@ final class DrehLauf {
         spieler = FilmSpieler()
         let filmPlan: Plan? = losfilmen ? nil : plan
         let eigene = umgebung.drehs().filter { $0.dreh.videoId == videoId }
-        sitzung = FilmSitzung(plan: filmPlan, tempo: tempo,
-                              stand: FilmSeite.takeStand(plan: filmPlan, tempo: tempo, drehs: eigene))
+        let anfang = DrehGrundlage(plan: plan, tempo: tempo, losfilmen: losfilmen, drehs: eigene)
+        grundlage = anfang
+        sitzung = FilmSitzung(plan: filmPlan, tempo: tempo, stand: anfang.stand)
+        grundlageBeobachten()
+        seiteBeobachten()
     }
 
     /// Der Dreh-Lauf zu einem Video; nil im Beispiel-Modus (kein Abgleich, also kein Aufnahme-Dienst).
@@ -161,7 +207,9 @@ final class DrehLauf {
             video: { zustand.daten.videos.first { $0.id == videoId } },
             ausfuehren: { schritt in await anmeldung.ausfuehren(schritt) },
             jetzt: { zustand.jetzt },
-            merken: { zustand.uebernehmen(laufend: $0) })
+            merken: { zustand.uebernehmen(laufend: $0) },
+            takeTippen: { await zustand.takeTippen($0) },
+            orte: { zustand.daten.orte })
         return DrehLauf(
             videoId: videoId, plan: plan, tempo: kanal?.tempoWoerterProMinute, format: format, abgleich: abgleich,
             einstellungen: DrehSeite.einstellungen(
@@ -188,28 +236,78 @@ final class DrehLauf {
         return DrehSeite.mitLaufendem(umgebung.drehs(), laufend: laufend).filter { $0.dreh.videoId == videoId }
     }
 
-    /// Wie weit jeder Bereich gedreht ist.
+    /// Wie weit jeder Bereich gedreht ist, aus den allerneuesten Ereignissen (für Start und Stopp; die Seite nimmt `grundlage`).
     private var takeStand: FilmTakeStand { FilmSeite.takeStand(plan: filmPlan, tempo: tempo, drehs: eigeneDrehs) }
 
-    var schriftStufe: Int { merker.schriftStufe }
+    /// Die Lage der Takes aus den allerneuesten Ereignissen (für Tipps auf Takes).
+    private var takeLage: TakeLage { TakeLage(plan: plan, tempo: tempo, drehs: eigeneDrehs) }
 
-    /// Was die Seite zeigt (dieselbe Eingabe zeichnen die Bilder im Katalog); nil, wenn es das Video nicht mehr gibt.
-    var eingabe: FilmSeitenEingabe? {
+    /// So lange läuft die Aufnahme schon (ms). Nur die kleine Zeit-Ansicht liest das: So zeichnet der Takt nicht die ganze Seite neu.
+    var laufMs: Int { max(0, drehZeitMs - aufnahmeBeginnMs) }
+
+    /// Breite durch Höhe des Videos: So sieht die Bild-Box immer aus.
+    var verhaeltnis: Double { BildformatForm.verhaeltnis(umgebung.video()?.art.bildformat ?? .quer) }
+
+    /// Das Anfangsbild jedes Takes der Liste (Kennung der Zeile).
+    var takeBilder: [String: SchnittBild] {
+        var bilder: [String: SchnittBild] = [:]
+        for zeile in takeListe {
+            guard let id = zeile.takeId, let stelle = bildStellen[id] else { continue }
+            bilder[zeile.id] = SchnittBild(dateiname: stelle.dateiname, ms: stelle.vonMs)
+        }
+        return bilder
+    }
+
+    // MARK: Der Stand der Seite (Auftrag DR: gerechnet bei Änderung, nicht beim Zeichnen)
+
+    /// Rechnet die Grundlage neu, sobald sich Plan oder Ereignisse der eigenen Drehs ändern.
+    private func grundlageBeobachten() {
+        let eingang = withObservationTracking {
+            (plan: plan, drehs: eigeneDrehs)
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in self?.grundlageBeobachten() }
+        }
+        guard eingang.plan != grundlage.plan || eingang.drehs != grundlage.drehs else { return }
+        grundlage = Protokoll.arbeit("Film-Grundlage") {
+            DrehGrundlage(plan: eingang.plan, tempo: tempo, losfilmen: losfilmen, drehs: eingang.drehs)
+        }
+    }
+
+    /// Rechnet den Stand der Seite neu, sobald sich etwas ändert, woraus er entsteht; gesetzt wird er nur, wenn er anders ist.
+    private func seiteBeobachten() {
+        let neu = withObservationTracking {
+            Protokoll.arbeit("Film-Seite bauen") { seiteRechnen() }
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in self?.seiteBeobachten() }
+        }
+        if neu.seite != seite { seite = neu.seite }
+        if neu.takes != takeListe { takeListe = neu.takes }
+        if neu.bildFilm != bildFilm { bildFilm = neu.bildFilm }
+    }
+
+    private func seiteRechnen() -> (seite: FilmSeitenStand?, takes: [DrehTakeZeile], bildFilm: Film?) {
+        guard let eingabe else { return (seite: nil, takes: [], bildFilm: nil) }
+        let stand = FilmSeite.bauen(eingabe)
+        let film = bildStellen.isEmpty ? nil : FilmSeite.drehFilm(stand.reihe, stellen: bildStellen)
+        return (seite: stand, takes: DrehTakes.zeilen(sitzung, lage: grundlage.lage), bildFilm: film)
+    }
+
+    /// Was in den Stand der Seite eingeht (dieselbe Eingabe zeichnen die Bilder im Katalog); nil, wenn es das Video nicht mehr gibt.
+    private var eingabe: FilmSeitenEingabe? {
         guard let video = umgebung.video() else { return nil }
-        let drehs = eigeneDrehs
         let laeuft = FilmLeiste.laeuft(phase)
         let geraete = geraeteFuerSeite
         var live: FilmLive?
         if laeuft {
-            live = FilmLive(bereichId: zeigerBereich, satz: stand?.satz, gelaufenMs: max(0, drehZeitMs - aufnahmeBeginnMs))
+            // Die laufende Zeit zeichnet ihre eigene Ansicht (`laufMs`); hier stünde sie nur im Weg (die Seite änderte sich dauernd).
+            live = FilmLive(bereichId: zeigerBereich, satz: stand?.satz, gelaufenMs: 0)
         }
         return FilmSeitenEingabe(
             plan: filmPlan, video: video, tempo: tempo,
-            stand: FilmSeite.takeStand(plan: filmPlan, tempo: tempo, drehs: drehs), sitzung: sitzung, phase: phase,
+            stand: grundlage.stand, sitzung: sitzung, phase: phase,
             live: live, kamera: bereit || kameraLage == .fehlt ? kameraLage : .startet, problem: problem, geraete: geraete,
             bildKamera: bildKamera, filmDa: Set(geraete.map { $0.buchstabe }), spielt: spieler.laeuft, textModus: textModus,
-            freiStuecke: losfilmen ? FilmSeite.losStuecke(plan: plan, takes: TakeAbleitung.takes(drehs)) : [],
-            freiStichworte: freiStichworte)
+            orte: umgebung.orte(), freiStuecke: grundlage.freiStuecke, freiStichworte: freiStichworte, takeImBild: takeImBild)
     }
 
     /// Auftrag FP2: Ohne Plan gehören die Stichworte zum Stück und stehen mit ihm im Plan; vor seiner ersten Aufnahme die vorgemerkten.
@@ -221,28 +319,11 @@ final class DrehLauf {
         return vorgemerkteStichworte
     }
 
-    /// Ohne Plan: die Stücke der Timeline (Reihenfolge des Plans, Länge ihres Takes); mit Plan leer.
-    private var freiStuecke: [FilmFreiStueck] {
-        losfilmen ? FilmSeite.losStuecke(plan: plan, takes: TakeAbleitung.takes(eigeneDrehs)) : []
-    }
-
     /// Die Kameras für die Seite: im Dreh mit Kameras die Punkte der Kopplung, sonst dieses iPhone (für seine Warnungen).
     private var geraeteFuerSeite: [AufnahmeGeraet] {
         if let kameraGeraete { return kameraGeraete }
         return [AufnahmeGeraet(buchstabe: .a, name: "Dieses iPhone", istRegie: true,
                                stand: FilmLeiste.laeuft(phase) ? .nimmtAuf : .bereit, zustand: geraetZustand, bildGewaehlt: true)]
-    }
-
-    /// Die Zeilen im Blatt „Takes“: die Takes am Zeiger.
-    var takeZeilen: [FilmTakeZeile] {
-        FilmSeite.takesAmZeiger(sitzung, takes: TakeAbleitung.takes(eigeneDrehs)).map { take in
-            FilmTakeZeile(id: Self.zeilenId(take), titel: FilmSeite.takeTitel(take), dauer: FilmSeite.takeDauer(take),
-                          gut: take.urteil == .gut)
-        }
-    }
-
-    private static func zeilenId(_ take: Take) -> String {
-        take.drehId.description + "-" + String(take.clip) + "-" + String(take.vonMs)
     }
 
     /// Vorn/hinten geht vor jeder Aufnahme (nicht während einer läuft).
@@ -603,7 +684,7 @@ final class DrehLauf {
             _ = await k.tick()
         }
         let gemerkt = await k.regieStand().gemerkteGeraete
-        ereignisse = await k.steuerung().ereignisse()
+        ereignisse = mitNachgetragenen(await k.steuerung().ereignisse())
         await endeSpeichern()
         await k.abgeben()
         kopplung = nil
@@ -618,7 +699,7 @@ final class DrehLauf {
             await kameraDrehBeenden(k)
         } else {
             await DrehSeite.beenden(alt)
-            ereignisse = await alt.ereignisse()
+            ereignisse = mitNachgetragenen(await alt.ereignisse())
             await endeSpeichern()
             await alt.schliessen()
         }
@@ -643,7 +724,7 @@ final class DrehLauf {
         wiedergabeBeenden()
         if losfilmen {
             // Auftrag FP2: Antippen wählt nur (wie am iPhone); das Bild zeigt den Anfang des Stücks, „Abspielen“ spielt ab.
-            sitzung.stueckAntippen(id, stuecke: freiStuecke)
+            sitzung.stueckAntippen(id, stuecke: grundlage.freiStuecke)
             stueckWaehlen(id)
             bildAmZeiger()
         } else {
@@ -660,7 +741,7 @@ final class DrehLauf {
     func zeigerZiehen(zuMs ms: Int) {
         wiedergabeBeenden()
         if losfilmen {
-            sitzung.zeigerZiehen(zuMs: ms, stuecke: freiStuecke)
+            sitzung.zeigerZiehen(zuMs: ms, stuecke: grundlage.freiStuecke)
             if let stueck = sitzung.stueck { stueckWaehlen(stueck) }
         } else {
             sitzung.zeigerZiehen(zuMs: ms)
@@ -670,7 +751,8 @@ final class DrehLauf {
 
     /// Auftrag FP2: Das Bild zeigt (angehalten) den Take an der Stelle des Zeigers (Kern `FilmSeite.spielStelle`).
     private func bildAmZeiger() {
-        guard let stelle = FilmSeite.spielStelle(sitzung, takes: TakeAbleitung.takes(eigeneDrehs), stuecke: freiStuecke) else { return }
+        guard let stelle = FilmSeite.spielStelle(sitzung, takes: grundlage.lage.takes, stuecke: grundlage.freiStuecke,
+                                                 imFilm: grundlage.imFilm) else { return }
         // Liegt der Take schon im Spieler, nur springen (beim Ziehen kommt das oft hintereinander).
         if stelle.take == geladenerTake {
             spieler.springen(zuMs: stelle.abMs)
@@ -691,13 +773,94 @@ final class DrehLauf {
         sitzung.zurKamera()
     }
 
-    /// Ein Take im Blatt „Takes“: ansehen.
-    func takeAnsehen(_ zeile: String) {
-        guard let take = FilmSeite.takesAmZeiger(sitzung, takes: TakeAbleitung.takes(eigeneDrehs))
-            .first(where: { Self.zeilenId($0) == zeile }) else { return }
+    /// Zurück zum Live-Bild (ein Tipp auf die kleine Kamera).
+    func zurKamera() {
         wiedergabeBeenden()
-        sitzung.abspielen(filmAmZeiger: true)
+        sitzung.zurKamera()
+    }
+
+    // MARK: Takes (Auftrag DR: die Liste unter dem Take-Feld)
+
+    /// Ein Take der Liste: im Bild ansehen (nicht während einer Aufnahme).
+    func takeAnsehen(_ zeile: String) {
+        guard !FilmLeiste.laeuft(phase),
+              let take = FilmSeite.takesAmZeiger(sitzung, takes: grundlage.lage.takes)
+                  .first(where: { DrehTakes.zeilenId($0) == zeile }) else { return }
+        wiedergabeBeenden()
+        if losfilmen { sitzung.abspielen(filmAmZeiger: true) } else { sitzung.takeAnsehen(bereich: take.teilId) }
+        takeImBild = take.nummer
         takeSpielen(take)
+    }
+
+    /// Der Kreis eines Takes: Er kommt in den Film.
+    func takeWaehlen(_ zeile: String) {
+        guard let gewaehlt = takeListe.first(where: { $0.id == zeile }),
+              let tipp = DrehTakes.waehlen(gewaehlt, lage: takeLage, jetzt: umgebung.jetzt()) else { return }
+        takesTippen([tipp])
+    }
+
+    /// Ein Take wurde zur Seite gewischt: Er zählt nicht mehr, 5 s lang mit „Rückgängig“ zurück. Ohne Plan geht mit dem letzten Take
+    /// auch das Stück (ein Stück ohne Aufnahme gibt es dort nicht).
+    func takeLoeschen(_ zeile: String) {
+        guard !FilmLeiste.laeuft(phase), let weg = takeListe.first(where: { $0.id == zeile }) else { return }
+        wiedergabeBeenden()
+        if losfilmen, takeListe.count == 1 {
+            sitzung.zurKamera()
+            stueckLoeschen(weg.bereichId)
+            return
+        }
+        guard let tipp = DrehTakes.loeschen(weg, lage: takeLage, jetzt: umgebung.jetzt()) else { return }
+        geloeschterTake = tipp
+        geloeschtesStueck = nil
+        loeschHinweis = RueckgaengigEintrag(text: weg.titel + " gelöscht")
+        takesTippen([tipp])
+    }
+
+    /// „Rückgängig“ nach dem Löschen: der Take oder das Stück, je nachdem, was zuletzt ging.
+    func loeschenZurueck() {
+        guard let tipp = geloeschterTake else {
+            stueckZurueckholen()
+            return
+        }
+        geloeschterTake = nil
+        guard let zurueck = takeLage.rueckgaengig(tipp, jetzt: umgebung.jetzt()) else { return }
+        takesTippen([zurueck])
+    }
+
+    /// Speichert die Tipps bei ihrem Dreh; gehören sie zum laufenden, gelten sie auf der Seite sofort.
+    private func takesTippen(_ tipps: [Ereignis]) {
+        nachgetragen += tipps
+        ereignisse = mitNachgetragenen(ereignisse)
+        Task { await umgebung.takeTippen(tipps) }
+    }
+
+    /// Die Ereignisse der Steuerung samt den Tipps, die für diesen Dreh an ihr vorbei kamen.
+    private func mitNachgetragenen(_ neu: [Ereignis]) -> [Ereignis] {
+        guard let id = dreh?.id else { return neu }
+        return DrehTakes.mitTipps(neu, tipps: nachgetragen.filter { $0.drehId == id })
+    }
+
+    /// Das Fähnchen im Bild: eine Marke an dieser Stelle der Aufnahme.
+    func fahne() {
+        guard FilmLeiste.laeuft(phase), let steuerung else { return }
+        Task {
+            do {
+                if let kopplung { _ = try await kopplung.merken() } else { _ = try await steuerung.merken() }
+            } catch {
+                problem = FilmProblem.aus(error)
+            }
+            await auffrischen()
+        }
+    }
+
+    /// Ohne Plan steht oben der Name des Videos: antippen und schreiben (leer: bleibt, wie er war).
+    func videoNameSetzen(_ name: String) {
+        let neu = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !neu.isEmpty, neu != umgebung.video()?.titel else { return }
+        Task {
+            let ausgang = await umgebung.ausfuehren(Schritt(.videoAendern(video: videoId, feld: .titel(neu))))
+            if ausgang != .vorgemerkt { problem = FilmProblem.nichtGespeichert }
+        }
     }
 
     func modusWechseln(_ modus: FilmModus) {
@@ -706,23 +869,21 @@ final class DrehLauf {
         sitzung.modusWechseln(modus)
     }
 
-    func infoUmschalten() { sitzung.infoUmschalten() }
-
     /// Abspielen beginnt am Zeiger (Auftrag FP2, Kern `FilmSeite.spielStelle`): mit Plan der Take dort (liegt dort keiner, das zuletzt
     /// Gedrehte), ohne Plan das Stück unter dem Zeiger ab der Stelle darin. Steht man noch an der Kamera, das gewählte Stück von vorn.
     private func abspielen() {
         wiedergabeBeenden()
-        let takes = TakeAbleitung.takes(eigeneDrehs)
         if losfilmen {
             if !sitzung.siehtFilm {
                 guard let stueck = sitzung.stueck ?? gewaehltesStueck ?? plan.alleTeile.last?.id else { return }
-                sitzung.stueckAntippen(stueck, stuecke: freiStuecke)
+                sitzung.stueckAntippen(stueck, stuecke: grundlage.freiStuecke)
             }
         } else {
             let amZeiger = sitzung.bereichAmZeiger.map { takeStand.hatTake($0) } ?? false
             sitzung.abspielen(filmAmZeiger: amZeiger)
         }
-        guard let stelle = FilmSeite.spielStelle(sitzung, takes: takes, stuecke: freiStuecke) else { return }
+        guard let stelle = FilmSeite.spielStelle(sitzung, takes: grundlage.lage.takes, stuecke: grundlage.freiStuecke,
+                                                 imFilm: grundlage.imFilm) else { return }
         takeSpielen(stelle.take, ab: stelle.abMs)
     }
 
@@ -738,6 +899,7 @@ final class DrehLauf {
     private func wiedergabeBeenden() {
         spielTask?.cancel()
         spielTask = nil
+        if takeImBild != nil { takeImBild = nil }
         if spieler.laeuft { spieler.anhalten() }
     }
 
@@ -788,6 +950,7 @@ final class DrehLauf {
             if lief || gewartet >= 3000 { break }
         }
         guard !Task.isCancelled else { return }
+        takeImBild = nil
         sitzung.abspielenEndet(beiMs: sitzung.spielBisMs ?? sitzung.zeigerMs)
     }
 
@@ -795,14 +958,14 @@ final class DrehLauf {
 
     /// Beim Umschalten in den Schnitt: die Stelle im Film zum Zeiger; nil = am Anfang. Beim Losfilmen über die Stücke (Auftrag FP2).
     func filmStelle(_ film: Film) -> Int? {
-        if losfilmen { return FilmBruecke.filmMs(losMs: sitzung.zeigerMs, stuecke: freiStuecke, film: film) }
+        if losfilmen { return FilmBruecke.filmMs(losMs: sitzung.zeigerMs, stuecke: grundlage.freiStuecke, film: film) }
         return FilmBruecke.filmMs(planMs: sitzung.zeigerMs, plan: plan, tempo: tempo, film: film)
     }
 
     /// Zurück aus dem Schnitt: Der Zeiger steht an derselben Stelle (im Plan oder in der Reihe der Stücke).
     func schnittVerlassen(_ film: Film, beiMs ms: Int) {
         let stelle = losfilmen
-            ? FilmBruecke.losMs(filmMs: ms, stuecke: freiStuecke, film: film)
+            ? FilmBruecke.losMs(filmMs: ms, stuecke: grundlage.freiStuecke, film: film)
             : FilmBruecke.planMs(filmMs: ms, plan: plan, tempo: tempo, film: film)
         guard let stelle else { return }
         zeigerZiehen(zuMs: stelle)
@@ -810,24 +973,11 @@ final class DrehLauf {
 
     // MARK: Einstellungen der Seite
 
-    /// Ablesen oder Frei: gilt im laufenden Dreh sofort (Ereignis) und bleibt am Video (`dreh_text`).
-    func textModusSetzen(_ modus: DrehTextModus) {
-        guard modus != textModus else { return }
-        textModus = modus
-        Task {
-            if let steuerung, phase != .fertig {
-                do { _ = try await steuerung.textModusWechseln(modus) } catch { problem = FilmProblem.aus(error) }
-                await auffrischen()
-            }
-            if let video = umgebung.video(), let schritt = PlanErstellen.modusSchritt(video: video, modus: modus) {
-                _ = await umgebung.ausfuehren(schritt)
-            }
-        }
-    }
+    /// Zwei Finger auf dem Text: größer oder kleiner (gemerkt).
+    func textFaktorSetzen(_ faktor: Double) { merkerAendern { $0.textFaktor = faktor } }
 
-    func schriftSetzen(_ stufe: Int) { merkerAendern { $0.schriftStufe = min(max(stufe, 0), 2) } }
-
-    func hoehenSetzen(_ zonen: FilmZonen) { merkerAendern { $0.zonen = zonen } }
+    /// Ein Griff ist losgelassen: wo die Grenzen stehen (gemerkt).
+    func griffeSetzen(_ griffe: DrehGriffe) { merkerAendern { $0.griffe = griffe } }
 
     func bildHilfenSetzen(_ hilfen: Set<AufnahmeBildHilfe>) {
         merkerAendern { $0.bildHilfen = hilfen.sorted { $0.rawValue < $1.rawValue } }
@@ -985,7 +1135,8 @@ final class DrehLauf {
         } else if dreh?.art == .dynamisch {
             // DA12: Im dynamischen Dreh kennt die Steuerung keinen Teil; Nummer und Text liefert die Szene unter dem Zeiger.
             let ansicht = await steuerung.ansicht()
-            zeigerBereich = await steuerung.bereichZeiger()
+            let bereich = await steuerung.bereichZeiger()
+            if bereich != zeigerBereich { zeigerBereich = bereich }
             drehZeitMs = ansicht.zeitMs
             neu = DrehSeite.dynamischerStand(ansicht, zeigerBereich: zeigerBereich, plan: plan)
         } else {
@@ -993,9 +1144,11 @@ final class DrehLauf {
             drehZeitMs = ansicht.zeitMs
             neu = DrehSeitenStand(ansicht)
         }
-        ereignisse = await steuerung.ereignisse()
+        // Nur setzen, was sich geändert hat: Der Takt kommt viermal in der Sekunde, die Seite soll dabei stehen bleiben.
+        let neueEreignisse = mitNachgetragenen(await steuerung.ereignisse())
+        if neueEreignisse != ereignisse { ereignisse = neueEreignisse }
         let vorher = stand?.phase
-        stand = neu
+        if neu != stand { stand = neu }
         // Auftrag WG: Phasenwechsel und Hinweise stehen im Protokoll; ein neuer Hinweis (Kamera startet nicht, Anruf …) wird
         // auf der Film-Seite gezeigt. Vorher blieb er still: Start getippt, nichts lief, und niemand sah warum.
         if vorher != neu.phase {
@@ -1032,14 +1185,18 @@ final class DrehLauf {
     private func bilderAuffrischen() {
         guard !FilmLeiste.laeuft(phase) else { return }
         let drehs = eigeneDrehs
-        let takes = FilmSeite.bildTakes(TakeAbleitung.takes(drehs), ohnePlan: losfilmen)
+        let lage = TakeLage(plan: plan, tempo: tempo, drehs: drehs)
+        var takes = FilmSeite.bildTakes(lage.takes, ohnePlan: losfilmen, imFilm: DrehTakes.imFilm(lage))
+        // Auftrag DR: Auch jeder Take der Liste hat sein Bild (unter seiner eigenen Kennung).
+        for take in lage.takes { if let id = take.takeId { takes[id] = take } }
         guard takes != bildTakesGelesen else { return }
         bildTakesGelesen = takes
         let ordner = AufnahmeAusruestung.ordner()
         bildTask?.cancel()
+        let gesucht = takes
         bildTask = Task { [weak self] in
             let gelesen = await Task.detached(priority: .utility) {
-                FilmQuelle.stellen(takes, drehs: drehs, ordner: ordner)
+                FilmQuelle.stellen(gesucht, drehs: drehs, ordner: ordner)
             }.value
             guard let self, !Task.isCancelled, let gelesen else { return }
             self.bildStellen = gelesen.stellen
@@ -1141,39 +1298,11 @@ final class DrehLauf {
         gewaehltesStueck = teil
     }
 
-    /// Auftrag FP2: ein Knopf am gewählten Stück (Kern `FilmStueckKnopf`; „Umbenennen“ fragt die Seite erst nach dem Namen).
-    /// Abspielen und Nochmal stehen nur in der Leiste (Auftrag SL).
-    func stueckKnopf(_ knopf: FilmStueckKnopf) {
-        guard let id = sitzung.stueck ?? gewaehltesStueck else { return }
-        switch knopf {
-        case .umbenennen:
-            break
-        case .loeschen:
-            wiedergabeBeenden()
-            stueckLoeschen(id)
-        }
-    }
-
-    /// Das gewählte Stück umbenennen.
-    func gewaehltesUmbenennen(_ titel: String) {
-        guard let id = sitzung.stueck ?? gewaehltesStueck else { return }
-        stueckUmbenennen(id, titel: titel)
-    }
-
     /// Ein Stück wurde gezogen und losgelassen, `umMs` weit: Der Kern sagt, an welche Stelle es fällt (`FilmLosReihe.zielStelle`).
     func stueckZiehen(_ teil: Kennung, umMs: Int) {
-        let reihe = FilmLosReihe(freiStuecke)
+        let reihe = FilmLosReihe(grundlage.freiStuecke)
         guard let lage = reihe.lage(teil) else { return }
         stueckVerschieben(teil, zuStelle: reihe.zielStelle(teil, mitteMs: lage.mitteMs + umMs))
-    }
-
-    /// Ein Stück umbenennen (leerer Name: nichts passiert).
-    func stueckUmbenennen(_ teil: Kennung, titel: String) {
-        stueckArbeit { lauf in
-            guard let gespeichert = await lauf.gespeicherterPlan(),
-                  let neu = Losfilmen.umbenennen(plan: gespeichert, teil: teil, titel: titel) else { return }
-            _ = await lauf.stueckSpeichern(neu.plan, neu.schritt)
-        }
     }
 
     /// Ein Stück an eine andere Stelle schieben (0 = an den Anfang; gezählt über alle Stücke).
@@ -1194,6 +1323,7 @@ final class DrehLauf {
             let name = gespeichert.alleTeile.first(where: { $0.id == teil })?.titel ?? ""
             guard await lauf.stueckSpeichern(weg.plan, weg.schritt) else { return }
             lauf.geloeschtesStueck = weg
+            lauf.geloeschterTake = nil
             lauf.loeschHinweis = RueckgaengigEintrag(text: "„" + name + "“ gelöscht")
             if lauf.gewaehltesStueck == teil { lauf.gewaehltesStueck = nil }
             if lauf.sitzung.stueck == teil { lauf.sitzung.stueckWaehlen(nil) }

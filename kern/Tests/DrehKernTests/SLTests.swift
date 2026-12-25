@@ -244,18 +244,14 @@ struct SLLosfilmenTests {
                                           phase: phase, freiStuecke: s))
     }
 
-    @Test("Am Stück nur Umbenennen und Löschen; Abspielen und Nochmal stehen allein in der Leiste")
+    @Test("Abspielen steht allein in der Leiste und beginnt am angetippten Stück; Nochmal gibt es nur während der Aufnahme")
     func jedeMoeglichkeitEinmal() {
         let s = Self.stuecke([4_000, 6_000])
         var sitzung = FilmSitzung(plan: nil, tempo: nil, stand: FilmTakeStand())
         sitzung.stueckAntippen(s[1].id, stuecke: s)
         let stand = Self.stand(sitzung, s)
-        #expect(stand.stueckKnoepfe == [.umbenennen, .loeschen])
         #expect(stand.leiste.knoepfe.contains(.abspielen))
-        #expect(stand.leiste.knoepfe.contains(.nochmal))
-        let woerter = stand.stueckKnoepfe.map { $0.wort }
-        #expect(!woerter.contains("Abspielen"))
-        #expect(!woerter.contains("Nochmal"))
+        #expect(!stand.leiste.knoepfe.contains(.nochmal))
         // Abspielen der Leiste beginnt am Anfang des angetippten Stücks (Antippen setzt den Zeiger dorthin).
         #expect(stand.reihe.zeigerMs == FilmLosReihe(s).lagen[1].vonMs)
     }

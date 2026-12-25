@@ -387,23 +387,6 @@ struct WGSchnittTrefferTests {
         let breit = SchnittAusschnitt(massstab: SchnittMassstab(punkteJeSekunde: 100), zeigerMs: 1_800)
         #expect(breit.passend(vonMs: grenzen[1], bisMs: grenzen[2], breite: breite, rand: rand, filmMs: 6_000) == breit)
     }
-
-    @Test("Der Griff über der Timeline ragt nur nach oben und deckt die Kapitel-Zeile nicht zu")
-    func griffUeberTimeline() {
-        let tipp = 44.0
-        let luecke = 12.0
-        let mehr = tipp - luecke
-        let ueber = FilmZonen.tippUeberstand(.textTimeline, mitText: true, tipp: tipp, luecke: luecke)
-        #expect(ueber.oben == mehr)
-        #expect(ueber.unten == 0)
-        let ohneText = FilmZonen.tippUeberstand(.bildText, mitText: false, tipp: tipp, luecke: luecke)
-        #expect(ohneText.unten == 0)
-        let mitte = FilmZonen.tippUeberstand(.bildText, mitText: true, tipp: tipp, luecke: luecke)
-        #expect(mitte.oben == mehr / 2)
-        #expect(mitte.unten == mehr / 2)
-        let gross = FilmZonen.tippUeberstand(.textTimeline, mitText: true, tipp: 10, luecke: luecke)
-        #expect(gross.oben == 0)
-    }
 }
 
 @Suite("WG: Die App öffnet mit dem zuletzt gewählten Kanal")

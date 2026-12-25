@@ -54,9 +54,14 @@ public struct InfoTake: Hashable, Sendable {
     public var aufnahme: Bool
     /// Wiedergabe: dieser Take ist im Bild.
     public var imBild: Bool
+    /// Was gezählt wird: „Take“, ohne Plan „Stück“ (Auftrag DR: dort zählt das Feld die Stücke).
+    public var wort: String = InfoTake.take
+
+    public static let take = "Take"
+    public static let stueck = "Stück"
 
     /// „Take 3“.
-    public var text: String { "Take " + String(nummer) }
+    public var text: String { wort + " " + String(nummer) }
 
     /// Der Stand der Stelle in Worten (Nachtrag FP2, „eine Stelle, ein Stand“): Im Bild und bei der Aufnahme der Take; liegt noch
     /// keiner, dasselbe Wort wie auf der Titelkarte (`Titelkarte.nochNichtGedreht`); sonst der Take der nächsten Aufnahme, ausdrücklich
@@ -121,6 +126,10 @@ public struct InfoZone: Hashable, Sendable {
     public var art: String?
     /// Die Dauer des Bereichs, der dran ist („0:09“; läuft die Aufnahme „0:04 / 0:09“). Nie eine Warnung.
     public var dauer: String?
+    /// Das SF-Zeichen der Art (`PlanTafel.artSymbol`); nil wie `art`.
+    public var artSymbol: String? = nil
+    /// Nur die geplante Dauer („0:09“), auch während der Aufnahme: Die laufende Zeit daneben zählt die Seite für sich.
+    public var geplant: String? = nil
     public var take: InfoTake
     /// Was neu ist; leer = ihr Platz bleibt leer (in der Form `voll` hat er trotzdem seinen festen Platz).
     public var neu: [InfoNeu]
@@ -198,7 +207,7 @@ public struct InfoZone: Hashable, Sendable {
                 name: eineZeile(stelle.kapitelKnoten.name), ebene: .kapitel, nummer: stelle.kurzname,
                 ueber: form == .voll ? eineZeile(video.titel) : nil, ueberNummer: nil, kreise: [], weitereDavor: false,
                 weitereDanach: false, abschnitt: nil, abschnittAnzahl: nil, art: nil, dauer: form == .voll ? dauer : nil,
-                take: take, neu: [], ohneText: true, form: form, bereichId: bereichId)
+                geplant: form == .voll ? DauerText.uhr(ms: stelle.knoten.dauerMs) : nil, take: take, neu: [], ohneText: true, form: form, bereichId: bereichId)
         }
         let abschnitte = PlanGliederung.gueltigeAbschnitte(von: szene)
         let kreisWahl = kreise(abschnitte: abschnitte, dran: stelle.abschnittStelle, stand: stand)
@@ -214,10 +223,30 @@ public struct InfoZone: Hashable, Sendable {
             abschnittAnzahl: mehrere && stelle.abschnittStelle != nil ? abschnitte.count : nil,
             art: voll ? PlanSeite.artWort(szene.art) : nil,
             dauer: voll ? dauer : nil,
+            artSymbol: voll ? PlanTafel.artSymbol(szene.art) : nil,
+            geplant: voll ? DauerText.uhr(ms: stelle.knoten.dauerMs) : nil,
             take: take,
             neu: voll ? neu(plan: plan, bereichId: bereichId, orte: orte) : [],
             ohneText: !PlanRechnung.wirdGesprochen(szene), form: form, bereichId: bereichId)
     }
+
+    /// Auftrag DR, ohne Plan: groß der Name des Videos, darüber, was schon da ist („3 Stücke · 0:17“), und im Feld rechts das Stück, das
+    /// angesehen wird, sonst das nächste.
+    public static func ohnePlan(video: Video, stuecke: [FilmFreiStueck], stueck: Int, laeuft: Bool, imBild: Bool,
+                                form: InfoZonenForm = .voll) -> InfoZone {
+        // Ein Stück, das gerade entsteht, hat noch keine Länge und zählt noch nicht.
+        let zahl = stuecke.filter { $0.dauerMs > 0 }.count
+        let dauer = DauerText.uhr(ms: stuecke.reduce(0) { $0 + max(0, $1.dauerMs) })
+        let bisher = zahl == 0 ? nochNichtsGedreht : String(zahl) + (zahl == 1 ? " Stück · " : " Stücke · ") + dauer
+        return InfoZone(
+            name: eineZeile(video.titel), ebene: .video, nummer: nil, ueber: form == .voll ? bisher : nil, ueberNummer: nil,
+            kreise: [], weitereDavor: false, weitereDanach: false, abschnitt: nil, abschnittAnzahl: nil, art: nil, dauer: nil,
+            take: InfoTake(nummer: stueck, vorhandene: zahl, aufnahme: laeuft, imBild: imBild && !laeuft, wort: InfoTake.stueck),
+            neu: [], ohneText: false, form: form, bereichId: nil)
+    }
+
+    /// Ohne Plan, bevor es ein Stück gibt.
+    public static let nochNichtsGedreht = "Noch nichts gedreht"
 
     static func takeFeld(stand: FilmTakeStand, bereichId: Kennung, lage: InfoZonenLage) -> InfoTake {
         let vorhandene = stand.hoechsterTake[bereichId] ?? 0

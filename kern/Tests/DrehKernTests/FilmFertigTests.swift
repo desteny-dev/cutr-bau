@@ -97,7 +97,6 @@ struct FilmFertigTests {
         let stand = FilmSeite.bauen(FilmSeitenEingabe(plan: nil, video: video, tempo: nil, stand: FilmTakeStand(), sitzung: sitzung,
                                                      phase: .pause, freiStuecke: stuecke))
         #expect(stand.reihe.zeigerMs == mitte)
-        #expect(stand.stueckKnoepfe == FilmStueckKnopf.allCases)
 
         // Auf Schnitt: derselbe Film in derselben Reihenfolge, dieselbe Stelle (hin und zurück).
         let clips = OPHilfe.clips(ereignisse, dreh: lauf.dreh)
@@ -175,19 +174,6 @@ struct FilmFertigTests {
         #expect(!sitzung.siehtFilm)
     }
 
-    @Test("Knöpfe am gewählten Stück: nur ohne Plan, mit Wahl, nicht während der Aufnahme")
-    func knoepfeAmStueck() {
-        let s = Self.stuecke([4_000])
-        #expect(FilmStueckKnopf.fuer(plan: nil, gewaehlt: s[0].id, stuecke: s, phase: .pause) == FilmStueckKnopf.allCases)
-        #expect(FilmStueckKnopf.fuer(plan: nil, gewaehlt: nil, stuecke: s, phase: .pause).isEmpty)
-        #expect(FilmStueckKnopf.fuer(plan: nil, gewaehlt: Kennung(), stuecke: s, phase: .pause).isEmpty)
-        for phase in [SteuerungsPhase.countdown, .aufnahme, .nachlauf] {
-            #expect(FilmStueckKnopf.fuer(plan: nil, gewaehlt: s[0].id, stuecke: s, phase: phase).isEmpty)
-        }
-        let plan = Losfilmen.neuesStueck(plan: nil, video: OPHilfe.video()).plan
-        #expect(FilmStueckKnopf.fuer(plan: plan, gewaehlt: s[0].id, stuecke: s, phase: .pause).isEmpty)
-    }
-
     static func take(_ teil: Kennung, nummer: Int, dauer: Int, urteil: TakeUrteil? = nil) -> Take {
         Take(teilId: teil, drehId: Kennung(), clip: nummer, clipStartMs: 0, vonMs: 0, bisMs: dauer, urteil: urteil, sicher: true,
              nummer: nummer)
@@ -250,7 +236,7 @@ struct FilmFertigTests {
         #expect(FilmMerker(punkteJeSekunde: 1e9).punkteJeSekunde == SchnittMassstab.groesst)
         let alt = try #require(#"{"schriftStufe":2,"kameraSeite":"hinten","bildHilfen":[]}"#.data(using: .utf8))
         let gelesen = FilmMerker.lesen(alt)
-        #expect(gelesen.schriftStufe == 2)
+        #expect(gelesen.textFaktor > 1)
         #expect(gelesen.punkteJeSekunde == SchnittMassstab.anfang)
         let kaputt = try #require(#"{"punkteJeSekunde":"viel"}"#.data(using: .utf8))
         #expect(FilmMerker.lesen(kaputt).punkteJeSekunde == SchnittMassstab.anfang)
@@ -301,17 +287,16 @@ struct FilmFertigTests {
         #expect(leer.bild == .titelkarte)
         let karte = try #require(leer.titelkarte)
         #expect(karte.zeile.hasSuffix(Titelkarte.nochNichtGedreht))
-        #expect(leer.infoKurz?.hasSuffix(Titelkarte.nochNichtGedreht) == true)
-        let zone = try #require(leer.info)
-        #expect(zone.details.first { $0.art == .take }?.text == Titelkarte.nochNichtGedreht)
-        #expect(leer.infoKurz?.contains("Take") == false)
+        #expect(leer.info.take.stand == Titelkarte.nochNichtGedreht)
+        #expect(leer.info.details.first { $0.art == .take }?.text == Titelkarte.nochNichtGedreht)
 
         // Mit einem Take am Zeiger: keine Titelkarte, oben der Take.
         let stand = FPTests.gedreht([a.stueck(1)])
         let mitTake = FilmSeite.bauen(FPTests.eingabe(a, sitzung, stand: stand))
         #expect(mitTake.titelkarte == nil)
-        #expect(mitTake.infoKurz == mitTake.info?.take.text)
-        #expect(mitTake.infoKurz?.contains(Titelkarte.nochNichtGedreht) == false)
+        #expect(mitTake.info.take.stand != Titelkarte.nochNichtGedreht)
+        #expect(mitTake.info.take.text == "Take 1")
+        #expect(mitTake.info.take.imBild)
     }
 
     @Test("Der Knopf neben einem Fehler ist kurz genug für eine Zeile")
@@ -322,59 +307,48 @@ struct FilmFertigTests {
         #expect(FilmLoesung.nochmalVersuchen.wort == "Erneut")
     }
 
-    @Test("Abschnitte stehen nur bei der gewählten Szene; Kapitel und Szenen immer")
-    func abschnitteNurBeimGewaehlten() throws {
+    @Test("Abschnitte stehen bei jeder Szene, die mehrere hat, egal was gewählt ist (Auftrag DR)")
+    func abschnitteBeiJederSzene() throws {
         var a = try FPTests.acht()
         a.plan.abschnitte[0].teile[0].abschnitte = [TeilAbschnitt(abSatz: 0), TeilAbschnitt(abSatz: 1)]
         a.plan.abschnitte[1].teile[0].abschnitte = [TeilAbschnitt(abSatz: 0), TeilAbschnitt(abSatz: 1)]
-        let raster = SpannenRaster.bauen(plan: a.plan, tempo: nil)
-        func abschnitte(_ sitzung: FilmSitzung) -> [FilmReiheStueck] {
-            FilmSeite.bauen(FPTests.eingabe(a, sitzung, stand: FilmTakeStand())).reihe.zeilen
-                .first { $0.first?.ebene == .abschnitt } ?? []
+        func reihe(_ sitzung: FilmSitzung) -> FilmReihe {
+            FilmSeite.bauen(FPTests.eingabe(a, sitzung, stand: FilmTakeStand())).reihe
         }
-        func vonMs(_ id: Kennung) throws -> Int { raster.einheiten[try #require(raster.stellen(von: id)).lowerBound].vonMs }
-        func bisMs(_ id: Kennung) throws -> Int { raster.einheiten[try #require(raster.stellen(von: id)).upperBound].bisMs }
-
-        // Am Anfang ist die erste Szene gewählt: nur ihre zwei Abschnitte, alle innerhalb der Szene.
-        let erste = a.plan.abschnitte[0].teile[0].id
         let sitzung = FilmSitzung(plan: a.plan, tempo: nil, stand: FilmTakeStand())
-        let liste = abschnitte(sitzung)
-        #expect(liste.count == 2)
-        let von = try vonMs(erste)
-        let bis = try bisMs(erste)
-        #expect(liste.allSatisfy { $0.vonMs >= von && $0.bisMs <= bis })
-
-        // Die fünfte Szene antippen: jetzt ihre Abschnitte, die der ersten nicht mehr.
-        let fuenfte = a.plan.abschnitte[1].teile[0].id
+        let zeilen = reihe(sitzung).zeilen
+        #expect(zeilen.count == 3)
+        #expect(zeilen.first?.first?.ebene == .kapitel)
+        let abschnitte = zeilen.last ?? []
+        #expect(abschnitte.map { $0.kurz } == ["a", "b", "a", "b"])
+        // Jeder Abschnitt liegt in seiner Szene, der Reihe nach.
+        for (nummer, szene) in [a.plan.abschnitte[0].teile[0].id, a.plan.abschnitte[1].teile[0].id].enumerated() {
+            let oben = try #require(zeilen[1].first { $0.id == szene })
+            let paar = abschnitte.dropFirst(nummer * 2).prefix(2)
+            #expect(paar.first?.vonMs == oben.vonMs)
+            #expect(paar.last?.bisMs == oben.bisMs)
+        }
+        // Eine andere Szene antippen ändert die Reihe der Abschnitte nicht.
         var andere = sitzung
-        andere.antippen(fuenfte)
-        let neu = abschnitte(andere)
-        #expect(neu.count == 2)
-        let von5 = try vonMs(fuenfte)
-        #expect(neu.allSatisfy { $0.vonMs >= von5 })
-        let reihe = FilmSeite.bauen(FPTests.eingabe(a, andere, stand: FilmTakeStand())).reihe
-        #expect(reihe.zeilen.first?.first?.ebene == .kapitel)
-        #expect(reihe.zeilen.count == 3)
+        andere.antippen(a.plan.abschnitte[1].teile[0].id)
+        #expect((reihe(andere).zeilen.last ?? []).map { $0.id } == abschnitte.map { $0.id })
     }
 
-    @Test("Im Schnitt weiß die Seite, ob der Dreh eine Text-Zone hätte (Bild an derselben Stelle); die laufende Zeit nur bei Aufnahme")
+    @Test("Im Schnitt steht kein Text zum Drehen; umschalten geht nicht während der Aufnahme")
     func schnittKenntDenDreh() throws {
         let a = try FPTests.acht()
         var sitzung = FilmSitzung(plan: a.plan, tempo: nil, stand: FilmTakeStand())
         let dreh = FilmSeite.bauen(FPTests.eingabe(a, sitzung, stand: FilmTakeStand()))
         #expect(dreh.text != nil)
-        #expect(dreh.drehMitText)
-        #expect(dreh.aufnahmeZeit == nil)
         sitzung.modusWechseln(.schnitt)
         let schnitt = FilmSeite.bauen(FPTests.eingabe(a, sitzung, stand: FilmTakeStand()))
         #expect(schnitt.text == nil)
-        #expect(schnitt.drehMitText == dreh.drehMitText)
 
         var laeuft = FilmSitzung(plan: a.plan, tempo: nil, stand: FilmTakeStand())
         _ = laeuft.aufnahmeBeginnt(stand: FilmTakeStand())
         let live = FilmLive(bereichId: a.stueck(1), satz: 0, gelaufenMs: 12_000)
         let aufnahme = FilmSeite.bauen(FPTests.eingabe(a, laeuft, stand: FilmTakeStand(), phase: .aufnahme, live: live))
-        #expect(aufnahme.aufnahmeZeit == DauerText.uhr(ms: 12_000))
+        #expect(aufnahme.info.dauer?.hasPrefix(DauerText.uhr(ms: 12_000)) == true)
         #expect(aufnahme.schalterFrei == false)
     }
 

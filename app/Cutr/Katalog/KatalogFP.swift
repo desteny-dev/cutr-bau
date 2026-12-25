@@ -8,20 +8,20 @@ enum KatalogFP {
     @MainActor
     static var eintraege: [KatalogEintrag] {
         [
-            eintrag("film_vor", zustand: "Vor dem Dreh, so wie man sie normal sieht: Info-Zeile, großes Kamerabild, der Text am Objektiv, die Timeline mit dem ersten Stück gedreht und dem Zeiger auf dem ersten ungedrehten, unten der große Aufnahme-Knopf") {
+            eintrag("film_vor", zustand: "Vor dem Dreh, so wie man sie normal sieht: oben die Bild-Box, darunter die Karte mit Timeline (das erste Stück gedreht, der Zeiger auf dem ersten ungedrehten), Info-Zone mit Take-Feld und dem Text, unten die Leiste mit dem Aufnahme-Knopf") {
                 ansicht(eingabe(vor()))
             },
             eintrag("film_kamera_startet", zustand: "Die Kamera startet noch und Aufnahme ist schon getippt: Der Knopf zeigt, dass die Aufnahme gleich von selbst beginnt (kein Knopf ist tot)") {
                 ansicht(eingabe(vorgemerkt(), kamera: .startet))
             },
-            eintrag("film_aufnahme", zustand: "Während der Aufnahme: rote Zeit in der Info-Zeile, der Satz der Stimme mit der roten gestrichelten Linie, die Spanne in der Timeline, der Stopp-Knopf an der Stelle des Aufnahme-Knopfs") {
+            eintrag("film_aufnahme", zustand: "Während der Aufnahme: rote Zeit im Bild, die Seite ist zum Ablesen da (Timeline schmal, Text groß), der Satz der Stimme hell, unten Nochmal, Stopp an der Stelle des Aufnahme-Knopfs, Weiter") {
                 ansicht(eingabe(aufnahme(), phase: .aufnahme,
                                 live: FilmLive(bereichId: Beispiel.raketen, satz: 0, gelaufenMs: 4_000)))
             },
-            eintrag("film_danach", zustand: "Nach dem Stopp: das Gedrehte ist gefüllt, der Zeiger steht auf dem nächsten ungedrehten Stück; daneben Abspielen und Nochmal, Weiter als eigener Knopf") {
+            eintrag("film_danach", zustand: "Nach dem Stopp: das Gedrehte ist abgehakt, der Zeiger steht auf dem nächsten ungedrehten Stück; unten Abspielen und Aufnahme") {
                 ansicht(eingabe(danach(), stand: zweiGedreht, phase: .pause))
             },
-            eintrag("film_ansehen", zustand: "Ansehen: Das erste Stück ist angetippt und spielt (statt der Kamera der Film; im Katalog die ruhige Fläche), der Knopf Anhalten") {
+            eintrag("film_ansehen", zustand: "Ansehen: Das erste Stück ist angetippt und spielt (im Bild der Film, die Kamera klein), der Knopf Anhalten") {
                 ansicht(eingabe(ansehen(), stand: zweiGedreht, phase: .pause, spielt: true))
             },
             eintrag("film_fehler", zustand: "Die Kamera kam nicht: ein kurzer Satz und der Knopf, der es behebt") {
@@ -30,25 +30,25 @@ enum KatalogFP {
             eintrag("film_wiederaufgenommen", zustand: "Nach dem Neustart: Die App wurde beim Drehen beendet, was aufgenommen war, ist behalten, und das steht da") {
                 ansicht(eingabe(danach(), stand: zweiGedreht, phase: .pause, problem: FilmProblem.wiederaufgenommen))
             },
-            eintrag("film_ohne_plan", zustand: "Ohne Plan (losfilmen): großes Bild, darunter die Reihe der Stücke mit „Neu“, der Stift für Stichworte; Abspielen und Nochmal, weil es schon Stücke gibt") {
+            eintrag("film_ohne_plan", zustand: "Ohne Plan (losfilmen): der Name des Videos, wie viele Stücke es gibt, das nächste Stück im Feld rechts, die Reihe der Stücke und die Stichworte zum Tippen; unten Abspielen und Aufnahme") {
                 ansicht(ohnePlan(), mitPlan: false, stichworte: stichworte)
             },
             eintrag("film_zwei_iphones", zustand: "Dreh mit zwei iPhones während der Aufnahme: oben die Wahl A und B (A ist dieses iPhone, sein Bild ist gewählt), sonst wie allein") {
                 ansicht(eingabe(aufnahme(), phase: .aufnahme, geraete: kameras(),
                                 live: FilmLive(bereichId: Beispiel.raketen, satz: 0, gelaufenMs: 4_000)))
             },
-            eintrag("film_takes", zustand: "Das Blatt „Takes“ (Liste | Raster) mit den Takes am Zeiger; während des Drehs gibt es kein Takes-Fenster") {
-                ansicht(eingabe(ansehen(), stand: zweiGedreht, phase: .pause), takes: takeZeilen, blatt: .takes)
+            eintrag("film_takes", zustand: "Das Take-Feld ist angetippt: Statt des Textes stehen die Takes am Zeiger da, der Haken zeigt den im Film; wischen löscht") {
+                ansicht(eingabe(ansehen(), stand: zweiGedreht, phase: .pause), takes: takeZeilen, takesOffen: true)
             },
-            eintrag("film_kamera_blatt", zustand: "Das Kamera-Zeichen öffnet das Kamera-Blatt (Auftrag KE): Auflösung, Bilder/s, Codec, Farbe; vorn/hinten ist ein eigener Tipp") {
+            eintrag("film_kamera_blatt", zustand: "Der Knopf mit den Werten öffnet das Kamera-Blatt: Auflösung, Bilder/s, Codec, Farbe; vorn/hinten ist ein eigener Tipp") {
                 ansicht(eingabe(vor()), kameraBlatt: kameraBlatt(), kameraGruppe: .bild)
             },
-            eintrag("film_schliessen_frage", zustand: "✕ während der Aufnahme: die kurze Frage, ob die Aufnahme behalten und geschlossen werden soll") {
+            eintrag("film_schliessen_frage", zustand: "Lange auf die rote Zeit gedrückt: die kurze Frage, ob die Aufnahme behalten und geschlossen werden soll") {
                 ansicht(eingabe(aufnahme(), phase: .aufnahme,
                                 live: FilmLive(bereichId: Beispiel.raketen, satz: 0, gelaufenMs: 4_000)),
                         schliessenFrage: true)
             },
-            eintrag("film_stueck_gewaehlt", zustand: "Losfilmen, das zweite Stück ist angetippt: ein Rahmen um das Stück, darüber seine Knöpfe Abspielen, Nochmal, Umbenennen, Löschen (Auftrag FP2)") {
+            eintrag("film_stueck_gewaehlt", zustand: "Losfilmen, das zweite Stück ist angetippt: ein Rahmen um das Stück, rechts Stück 2 (seine Takes liegen hinter dem Feld)") {
                 ansicht(ohnePlan(gewaehlt: Beispiel.kennung(52)), mitPlan: false, stichworte: stichworte)
             },
             eintrag("film_stueck_ziehen", zustand: "Losfilmen, das erste Stück wird nach langem Drücken gezogen: es hebt sich ab und liegt schon hinter dem zweiten (Auftrag FP2)") {
@@ -58,7 +58,7 @@ enum KatalogFP {
             eintrag("film_timeline_gross", zustand: "Die Timeline mit zwei Fingern vergrößert: dieselben Stücke breiter, die Namen ganz lesbar, Bilder in den gedrehten Stücken; derselbe Maßstab gilt im Schnitt (Auftrag FP2)") {
                 ansicht(eingabe(danach(), stand: zweiGedreht, phase: .pause), massstab: SchnittMassstab(punkteJeSekunde: 120))
             },
-            eintrag("film_schnitt", zustand: "Umgeschaltet auf Schnitt: derselbe Bildschirm, der Film steht an derselben Stelle, darunter die Schnitt-Fläche") {
+            eintrag("film_schnitt", zustand: "Umgeschaltet auf Schnitt: derselbe Bildschirm, der Film steht oben, darunter die Schnitt-Fläche ohne Info-Zone") {
                 ansicht(eingabe(schnitt(), stand: zweiGedreht, phase: .pause), schnitt: AnyView(schnittSeite()),
                         sicherer: FilmSicherer(aktiv: true))
             },
@@ -154,15 +154,17 @@ enum KatalogFP {
 
     private static var stichworte: [String] { ["Begrüßung", "Werkstatt zeigen", "Frage an die Zuschauer"] }
 
-    private static var takeZeilen: [FilmTakeZeile] {
+    private static var takeZeilen: [DrehTakeZeile] {
         [
-            FilmTakeZeile(id: "t1", titel: "Take 1", dauer: DauerText.uhr(ms: 11_000), gut: false),
-            FilmTakeZeile(id: "t2", titel: "Take 2", dauer: DauerText.uhr(ms: 9_500), gut: true),
+            DrehTakeZeile(id: "take_2", takeId: Beispiel.kennung(62), bereichId: Beispiel.elon, nummer: 2, titel: "Take 2",
+                          dauer: DauerText.uhr(ms: 9_500), imFilm: true, hinweis: nil),
+            DrehTakeZeile(id: "take_1", takeId: Beispiel.kennung(61), bereichId: Beispiel.elon, nummer: 1, titel: "Take 1",
+                          dauer: DauerText.uhr(ms: 11_000), imFilm: false, hinweis: nil),
         ]
     }
 
     /// Dieses iPhone allein (für seine Warnungen; die Wahl der Kamera steht dann nicht da).
-    private static func einIPhone(nimmtAuf: Bool) -> AufnahmeGeraet {
+    static func einIPhone(nimmtAuf: Bool) -> AufnahmeGeraet {
         AufnahmeGeraet(buchstabe: .a, name: "Dieses iPhone", istRegie: true, stand: nimmtAuf ? .nimmtAuf : .bereit,
                        zustand: zustand(akku: 78, nimmtAuf: nimmtAuf), bildGewaehlt: true)
     }
@@ -183,7 +185,7 @@ enum KatalogFP {
 
     /// Die erfundene Kamera mit drei Linsen hinten (gerechnet nach der Regel des Kerns, `KameraBedienung.nachgebaut`).
     @MainActor
-    private static func kameraBlatt() -> KameraBlattDaten {
+    static func kameraBlatt() -> KameraBlattDaten {
         let bedienung = KameraBedienung.nachgebaut(KameraBeispiel.dreiHinten, start: nil, laeuft: { false })
         return KameraBlattDaten(stand: KameraBlattStand(bedienung: bedienung), seite: .hinten, seiteWechseln: { _ in })
     }
@@ -203,15 +205,16 @@ enum KatalogFP {
 
     @MainActor
     private static func ansicht(_ eingabe: FilmSeitenEingabe, mitPlan: Bool = true, stichworte: [String] = [],
-                                takes: [FilmTakeZeile] = [], blatt: FilmBlatt? = nil, kameraBlatt: KameraBlattDaten? = nil,
+                                takes: [DrehTakeZeile] = [], takesOffen: Bool = false, kameraBlatt: KameraBlattDaten? = nil,
                                 kameraGruppe: KameraGruppe? = nil, schliessenFrage: Bool = false,
                                 schnitt: AnyView? = nil, massstab: SchnittMassstab = SchnittMassstab(),
                                 zug: StueckZug? = nil, sicherer: FilmSicherer? = nil) -> FilmSeitenAnsicht {
         FilmSeitenAnsicht(
-            stand: FilmSeite.bauen(eingabe), mitPlan: mitPlan, kamera: AnyView(AufnahmeBildPlatzhalter()), stichworte: stichworte,
-            takes: takes, kameraBlatt: kameraBlatt, schnitt: schnitt, massstab: massstab, sicherer: sicherer,
-            aktionen: FilmSeitenAktionen(),
-            blattVorgabe: blatt, kameraBlattVorgabe: kameraGruppe, schliessenFrageVorgabe: schliessenFrage, zugVorgabe: zug)
+            stand: FilmSeite.bauen(eingabe), mitPlan: mitPlan, kamera: AnyView(AufnahmeBildPlatzhalter()),
+            film: AnyView(AufnahmeBildPlatzhalter()), stichworte: stichworte, takes: takes,
+            laufMs: { eingabe.live?.gelaufenMs ?? 0 }, kameraBlatt: kameraBlatt, schnitt: schnitt, massstab: massstab,
+            sicherer: sicherer, takesOffenVorgabe: takesOffen, kameraBlattVorgabe: kameraGruppe,
+            schliessenFrageVorgabe: schliessenFrage, zugVorgabe: zug)
     }
 
     @MainActor

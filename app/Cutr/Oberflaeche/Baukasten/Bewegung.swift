@@ -4,7 +4,7 @@ import UIKit
 // Bewegung und Rückmeldung der ganzen App stehen nur hier (design/VORGABE.md §6).
 // Seiten schreiben nie `Button`, nie `withAnimation` mit eigenen Werten und nie eigene Haptik:
 // Sie nehmen `Taste` (oder einen Baustein, der sie enthält) und `Bewegung.mit(.art) { … }`.
-// Einzige Ausnahme ist `KopfTaste` unten (Knopf in der Navigationsleiste, das System zeigt dort den Druck).
+// Ausnahmen sind `KopfTaste` (Knopf in der Navigationsleiste) und `WischTaste` (hinter einer Zeile): Dort zeigt das System den Druck.
 
 // MARK: - Bewegung
 
@@ -301,6 +301,22 @@ struct KopfTaste<Inhalt: View>: View {
             aktion()
         } label: {
             inhalt
+        }
+    }
+}
+
+/// Der Knopf hinter einer Zeile, die man zur Seite wischt (`.swipeActions`); Form und Druck zeichnet das System.
+struct WischTaste: View {
+    let titel: String
+    let symbol: String
+    let aktion: () -> Void
+
+    var body: some View {
+        Button(role: .destructive) {
+            Haptik.gib(.mittel)
+            aktion()
+        } label: {
+            Label(titel, systemImage: symbol)
         }
     }
 }

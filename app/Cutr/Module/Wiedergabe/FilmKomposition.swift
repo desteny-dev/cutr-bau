@@ -79,10 +79,7 @@ enum FilmKomposition {
     }
 
     /// Eine gelesene Datei: ihre Spur einer Art, deren Länge (ms, abgerundet: nie mehr, als da ist) und die Drehung.
-    /// Sie hält auch die Datei selbst fest: Eine Spur kennt ihre Datei nur schwach. Ohne diesen Halt ist die Datei beim Einlegen schon
-    /// weg, jede Stelle bleibt leer und der ganze Film schwarz (so in Build 19).
     private struct Datei {
-        let asset: AVURLAsset
         let spur: AVAssetTrack
         let ms: Int
         let drehung: CGAffineTransform?
@@ -100,7 +97,7 @@ enum FilmKomposition {
             guard sekunden.isFinite, sekunden > 0 else { continue }
             var drehung: CGAffineTransform?
             if art == .video { drehung = try? await spur.load(.preferredTransform) }
-            aus[name] = Datei(asset: asset, spur: spur, ms: Int((sekunden * 1000).rounded(.down)), drehung: drehung)
+            aus[name] = Datei(spur: spur, ms: Int((sekunden * 1000).rounded(.down)), drehung: drehung)
         }
         return aus
     }
