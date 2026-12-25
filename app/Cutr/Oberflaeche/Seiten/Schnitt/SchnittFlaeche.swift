@@ -16,7 +16,6 @@ struct SchnittFlaeche: View {
     /// Nur Katalog und Bilder: das Blatt mit den Takes fest gezeichnet.
     var blattFest = false
 
-    @Environment(\.openURL) private var oeffneAdresse
     @Environment(\.displayScale) private var displayScale
     /// Nachtrag FP2: auf der Film-Seite der Platz, den Bild und Griff im Dreh haben; nil = die Fläche teilt sich selbst auf.
     @Environment(\.schnittPlatz) private var platz
@@ -209,7 +208,6 @@ struct SchnittFlaeche: View {
             VStack(spacing: Abstand.normal) {
                 auswahlZeile
                 symbolLeiste
-                sichernZeile
             }
         case .kamera:
             kameraWahl
@@ -282,10 +280,12 @@ struct SchnittFlaeche: View {
                 symbol: spieler.laeuft ? "pause.fill" : m.symbol, wort: spieler.laeuft ? SchnittText.anhalten : m.wort,
                 aktiv: !ansicht.film.istLeer, kennung: Bedienkennung.schneiden("abspielen")) { spieler.umschalten() }
         case .sichern:
-            let quelle = arbeit.quelle
+            // Auftrag SI: „Film sichern“ steht oben rechts (`FilmSichernKnopf`); der Kern bietet es hier nicht mehr an. Der Fall
+            // bleibt, damit die Auswahl vollständig ist, und hat eine eigene Kennung (die oben gehört dem Knopf oben).
+            let sicherer = arbeit.sicherer
             return SchnittSymbolKnopf(
-                symbol: m.symbol, wort: m.wort, aktiv: arbeit.sicherer.stand == .bereit && !ansicht.film.istLeer,
-                kennung: Bedienkennung.schneiden("sichern")) { arbeit.sicherer.sichern(quelle) }
+                symbol: m.symbol, wort: m.wort, aktiv: sicherer.kannSichern,
+                kennung: Bedienkennung.schneiden("sichern_unten")) { sicherer.sichern() }
         case .takes:
             return SchnittSymbolKnopf(symbol: m.symbol, wort: m.wort, kennung: Bedienkennung.schneiden("takes")) {
                 arbeit.takesOffen = true
@@ -425,41 +425,6 @@ struct SchnittFlaeche: View {
                     Knopf(SchnittText.raus, symbol: "scissors", kompakt: true) { arbeit.rausBestaetigt() }
                         .accessibilityIdentifier(Bedienkennung.schneiden("raus"))
                 }
-            }
-        }
-    }
-
-    // MARK: Film sichern
-
-    /// Nach dem Tipp auf „Film sichern“: der Fortschritt, dann der Weg in Fotos. Gesichert wird genau der Film im Spieler.
-    @ViewBuilder
-    private var sichernZeile: some View {
-        let sicherer = arbeit.sicherer
-        switch sicherer.stand {
-        case .bereit:
-            EmptyView()
-        case .baut:
-            VStack(spacing: Abstand.mittel) {
-                ProgressView(value: sicherer.fortschritt)
-                    .tint(Farbe.akzent.wert)
-                Nebentext(FilmSichernText.bildschirmBleibt)
-                Knopf(FilmSichernText.abbrechen, art: .neben) { sicherer.abbrechen() }
-                    .accessibilityIdentifier(Bedienkennung.filmSichern("abbrechen"))
-            }
-        case .fertig:
-            VStack(spacing: Abstand.mittel) {
-                Nebentext(FilmSichernText.fertigSatz)
-                Knopf(FilmSichernText.inFotos, symbol: "photo.on.rectangle", art: .neben) {
-                    if let adresse = URL(string: FilmSichernText.fotosAdresse) { oeffneAdresse(adresse) }
-                }
-                .accessibilityIdentifier(Bedienkennung.filmSichern("fotos"))
-            }
-        case .fehler(let satz):
-            let quelle = arbeit.quelle
-            VStack(spacing: Abstand.mittel) {
-                WarnZeile(satz)
-                Knopf(FilmSichernText.nochmal, art: .neben) { sicherer.sichern(quelle) }
-                    .accessibilityIdentifier(Bedienkennung.filmSichern("nochmal"))
             }
         }
     }

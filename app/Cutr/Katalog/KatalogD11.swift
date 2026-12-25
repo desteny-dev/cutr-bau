@@ -1,8 +1,9 @@
 import SwiftUI
 import DrehKern
 
-/// Katalog-Einträge von Auftrag D11/SN: die Schnitt-Seite und die Wege von den Take-Seiten in den Schnitt. „Film sichern“ gibt
-/// es nur noch auf der Schnitt-Seite (`FilmSicherer`; die Einträge `schnitt_sichern_*` zeigen ihn stehend, ohne Bau).
+/// Katalog-Einträge von Auftrag D11/SN: die Schnitt-Seite und die Wege von den Take-Seiten in den Schnitt. „Film sichern“ steht
+/// seit Auftrag SI oben rechts (`FilmSichernKnopf`, die Einträge `schnitt_sichern_*` zeigen ihn stehend, ohne Bau; auf der
+/// Film-Seite: `film_schnitt_sichern_*` in KatalogFP).
 /// Die Schnitt-Einträge zeigen dieselbe Seite wie die App (`SchnittSeite` mit `SchnittArbeit`), nur mit den erfundenen Daten
 /// aus dem Kern (`SchnittBeispiel`): „Der Tisch“, sechs Stücke in drei Drehs, Stück 2 mit drei Takes und einem Wechsel auf
 /// Kamera B, Pausen in Stück 4 und 6, eine herausgenommene Stelle in Stück 5. Ohne Dateien zeigt die Timeline graue Kacheln
@@ -14,7 +15,7 @@ enum KatalogD11 {
     @MainActor
     static var eintraege: [KatalogEintrag] {
         [
-            eintrag("schnitt", seite: schnitt, zustand: "nichts gewählt: oben groß der Film, darunter Zeit mit ↶ ↷ und die Timeline mit Bildern, Stücken, Schnittstellen, Pausen und dem Zeiger in der Mitte; unten nur Abspielen und Film sichern", modus: .dunkel) {
+            eintrag("schnitt", seite: schnitt, zustand: "nichts gewählt: oben groß der Film, darunter Zeit mit ↶ ↷ und die Timeline mit Bildern, Stücken, Schnittstellen, Pausen und dem Zeiger in der Mitte; unten nur Abspielen; oben rechts Film sichern (SI)", modus: .dunkel) {
                 seite(arbeit(SchnittBeispiel.bauen(), zeigerMs: 4_000))
             },
             eintrag("schnitt_hell", seite: schnitt, zustand: "dieselbe Seite, hell", modus: .hell) {
@@ -112,16 +113,16 @@ enum KatalogD11 {
                         .navigationBarTitleDisplayMode(.inline)
                 }
             },
-            eintrag("schnitt_sichern_laeuft", seite: schnitt, zustand: "Film sichern läuft: unter den Symbolen der Balken (40 %), „Lass Cutr offen, bis der Film fertig ist.“, Abbrechen; läuft weiter, wenn man die Seite verlässt", modus: .dunkel) {
+            eintrag("schnitt_sichern_laeuft", seite: schnitt, zustand: "SI: Film sichern läuft: oben rechts der Ring (40 %), oben „Lass Cutr offen, bis der Film fertig ist.“ und Abbrechen; läuft weiter, wenn man die Seite verlässt", modus: .dunkel) {
                 seite(arbeit(SchnittBeispiel.bauen(), zeigerMs: 4_000,
                              sicherer: FilmSicherer(still: .baut, fortschritt: 0.4)))
             },
-            eintrag("schnitt_sichern_fertig", seite: schnitt, zustand: "Film gesichert: „Der Film liegt in Fotos.“ und In Fotos ansehen", modus: .dunkel) {
-                seite(arbeit(SchnittBeispiel.bauen(), zeigerMs: 4_000, sicherer: FilmSicherer(still: .fertig)))
+            eintrag("schnitt_sichern_fertig", seite: schnitt, zustand: "SI: Film gesichert: oben rechts ein Haken, oben ganz zu sehen „Der Film liegt in Fotos.“, In Fotos ansehen und ✕", modus: .dunkel) {
+                seite(arbeit(SchnittBeispiel.bauen(), zeigerMs: 4_000, sicherer: FilmSicherer(still: .fertig, aktiv: true)))
             },
-            eintrag("schnitt_sichern_fehler", seite: schnitt, zustand: "Fotos nicht erlaubt: Warnung mit dem, was zu tun ist, und Nochmal versuchen", modus: .dunkel) {
+            eintrag("schnitt_sichern_fehler", seite: schnitt, zustand: "Fotos nicht erlaubt: oben rechts ein Ausrufezeichen, oben ganz zu sehen die Warnung mit dem, was zu tun ist, Nochmal versuchen und ✕", modus: .dunkel) {
                 seite(arbeit(SchnittBeispiel.bauen(), zeigerMs: 4_000,
-                             sicherer: FilmSicherer(still: .fehler(FilmSichernText.fotosNichtErlaubt))))
+                             sicherer: FilmSicherer(still: .fehler(FilmSichernText.fotosNichtErlaubt), aktiv: true)))
             },
         ]
     }
@@ -140,7 +141,8 @@ enum KatalogD11 {
                                sicherer: FilmSicherer? = nil) -> SchnittArbeit {
         let a = SchnittArbeit(
             bearbeitung: bearbeitung, spieler: FilmSpieler(still: bearbeitung.ansicht.film, positionMs: zeigerMs),
-            filmOrdner: nil, speichern: { _, _ in }, uhr: { SchnittBeispiel.jetzt(0) }, sicherer: sicherer)
+            filmOrdner: nil, speichern: { _, _ in }, uhr: { SchnittBeispiel.jetzt(0) },
+            sicherer: sicherer ?? FilmSicherer(aktiv: true))
         a.auswahl = auswahl
         return a
     }

@@ -64,6 +64,8 @@ public enum SchnittAuswahl: Hashable, Sendable {
 /// Eine Möglichkeit für das Gewählte (ein Symbol in der Leiste unter der Timeline).
 public enum SchnittMoeglichkeit: Hashable, Sendable {
     case abspielen
+    /// „Film sichern“: steht nicht in der Leiste, sondern immer oben rechts neben Dreh | Schnitt (Auftrag SI); hier nur Symbol
+    /// und Wort.
     case sichern
     /// Anderen Take nehmen (Blatt mit Bildern, Liste | Raster).
     case takes
@@ -186,11 +188,12 @@ extension SchnittAnsicht {
         kameras(teil: teil, filmMs: filmMs).filter { $0.hatBild }
     }
 
-    /// Was es für das Gewählte gibt, in dieser Reihenfolge. Nichts gewählt: abspielen, Film sichern. Mehr nicht.
+    /// Was es für das Gewählte gibt, in dieser Reihenfolge. Nichts gewählt: abspielen, mehr nicht. „Film sichern“ steht immer
+    /// oben rechts (Auftrag SI), auch wenn ein Stück gewählt ist.
     public func moeglichkeiten(_ auswahl: SchnittAuswahl, zeigerMs: Int? = nil) -> [SchnittMoeglichkeit] {
         switch auswahl.angepasst(an: self) {
         case .nichts:
-            return [.abspielen, .sichern]
+            return [.abspielen]
         case .stueck(let teil):
             guard let s = stueck(teil: teil) else { return [] }
             var aus: [SchnittMoeglichkeit] = []

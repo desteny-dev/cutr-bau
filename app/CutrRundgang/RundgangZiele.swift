@@ -215,6 +215,42 @@ enum RundgangZiele {
     static let filmInFotos = RundgangStelle(absicht: "„In Fotos ansehen“ (Film gesichert)", kennung: Bedienkennung.filmSichern("fotos"))
     static let filmSichernNochmal = RundgangStelle(
         absicht: "„Nochmal“ (Film sichern ging schief)", kennung: Bedienkennung.filmSichern("nochmal"))
+    static let filmSichernSchliessen = RundgangStelle(
+        absicht: "✕ an der Karte „Film sichern“", kennung: Bedienkennung.filmSichern("schliessen"))
+
+    // MARK: Schalter (Auftrag SI: jeder mindestens 10-mal schnell umgeschaltet)
+
+    /// Ein Schalter ist eine Gruppe von Plätzen mit gleichem Anfang der Kennung (`SchalterPlatz.kennung`).
+    static func schalter(_ name: String, _ anfang: String) -> RundgangStelle {
+        RundgangStelle(absicht: "Schalter " + name, kennung: anfang, anfang: true)
+    }
+    static let schalterFilmModus = schalter("Dreh | Schnitt (Film-Seite)", Bedienkennung.film("modus_"))
+    static let schalterText = schalter("Frei | Ablesen („Aa“)", Bedienkennung.film("text_"))
+    static let schalterSchrift = schalter("Schriftgröße („Aa“)", Bedienkennung.film("schrift_"))
+    static let schalterKameraGruppe = schalter("Gruppe (Kamera-Blatt)", Bedienkennung.aufnahme("kamera_gruppe_"))
+    static let schalterSchnittTakes = schalter("Liste | Raster (Takes im Schnitt)", Bedienkennung.schneiden("takes_"))
+    static let schalterRhythmusAnsicht = schalter("Heute | Kalender (Dashboard)", Bedienkennung.rhythmus("ansicht_"))
+    /// Zwei Schalter mit gleichen Kennungen (`rhythmus_zeitraum_woche`): Woche | Monat in „Heute“ und Woche | Monat | Jahr im
+    /// Kalender. Sie stehen nie zugleich da; Weg 4 schaltet erst den einen, dann nach „Kalender“ den anderen.
+    static let schalterRhythmusZeitraum = schalter("Zeitraum (Rhythmus, Heute und Kalender)", Bedienkennung.rhythmusZeitraum(""))
+    static let schalterDrehAnsicht = schalter("Woche | Monat (Tab Dreh)", Bedienkennung.drehTab("ansicht_"))
+    static let schalterBibliothek = schalter("Archiv-Ansicht (Tab Archiv)", Bedienkennung.bibliothek(""))
+    static let schalterDiagrammZeitraum = schalter("Zeitraum (Diagramm)", Bedienkennung.zeitraum(""))
+    static let schalterVerlaufWert = schalter("Aufrufe | Follower (Diagramm)", Bedienkennung.verlaufWert(""))
+    /// Was auf den Tabs zu sehen sein kann (Weg 4 schaltet dort alle, die gerade da sind).
+    static let schalterTabs = [
+        schalterRhythmusAnsicht, schalterRhythmusZeitraum, schalterDrehAnsicht, schalterBibliothek, schalterDiagrammZeitraum,
+        schalterVerlaufWert,
+    ]
+    /// Alle Schalter, die der Rundgang erreichen soll (der Bericht nennt, welche er nicht erreicht hat).
+    static let alleSchalter = [schalterFilmModus, schalterText, schalterSchrift, schalterKameraGruppe, schalterSchnittTakes]
+        + schalterTabs
+    /// Schalter, zu denen der Rundgang keinen Weg geht (Blätter zum Ändern, Plan-Editor, Plan-Seiten, Zeilen im Kamera-Blatt,
+    /// Takes auf der Film-Seite); sie stehen im Bericht als offen.
+    static let schalterOhneWeg = [
+        "Ändern-Blätter (4)", "Plan-Editor (2)", "Plan-Seiten", "Kamera-Blatt: vorn/hinten und Zeilen mit bis zu drei Werten",
+        "Takes Liste | Raster (Film-Seite)",
+    ]
 
     // MARK: Dashboard: Rhythmus
 

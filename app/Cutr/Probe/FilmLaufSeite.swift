@@ -10,6 +10,7 @@ struct FilmLaufSeite: View {
     /// Eine andere Seite der App öffnen (aus dem Schnitt oder den Takes); der Dreh geht dafür zu. „Alle Takes“ öffnet dagegen ein
     /// Blatt über dem Dreh (Auftrag FP2: Takes öffnen und schließen lässt den Dreh offen).
     var oeffne: (Ziel) -> Void = { _ in }
+    @Environment(AppZustand.self) private var zustand
     @Environment(\.openURL) private var oeffneAdresse
     @Environment(\.scenePhase) private var szene
     @State private var takesOffen = false
@@ -26,7 +27,7 @@ struct FilmLaufSeite: View {
                     bildHilfen: Set(lauf.merker.bildHilfen), bildHilfenQuelle: lauf.ausruestung?.vorschau.bildHilfen,
                     schnitt: AnyView(schnitt), massstab: lauf.merker.massstab,
                     bildFilm: lauf.bildStellen.isEmpty ? nil : FilmSeite.drehFilm(stand.reihe, stellen: lauf.bildStellen),
-                    bilder: lauf.bilder, aktionen: aktionen)
+                    bilder: lauf.bilder, sicherer: zustand.filmSicherer(fuer: lauf.videoId), aktionen: aktionen)
             } else {
                 // Das Video gibt es nicht mehr (auf einem anderen Gerät gelöscht): Die Seite geht zu.
                 Farbe.hintergrund.wert
@@ -137,6 +138,7 @@ struct FilmLaufSeite: View {
             oeffne: ziel,
             startBei: { lauf.filmStelle($0) },
             beimVerlassen: { film, ms in lauf.schnittVerlassen(film, beiMs: ms) },
-            massstab: Binding(get: { lauf.merker.massstab }, set: { lauf.massstabSetzen($0) }))
+            massstab: Binding(get: { lauf.merker.massstab }, set: { lauf.massstabSetzen($0) }),
+            sichernOben: false)
     }
 }

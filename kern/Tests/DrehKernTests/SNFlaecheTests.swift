@@ -8,10 +8,10 @@ import Testing
 struct SNFlaecheTests {
     typealias B = SchnittBeispiel
 
-    @Test("Nichts gewählt: abspielen und Film sichern, mehr nicht")
+    @Test("Nichts gewählt: abspielen, mehr nicht (Film sichern steht oben rechts, Auftrag SI)")
     func nichtsGewaehlt() {
         let a = SchnittAnsicht(B.bauen().stand)
-        #expect(a.moeglichkeiten(.nichts) == [.abspielen, .sichern])
+        #expect(a.moeglichkeiten(.nichts) == [.abspielen])
     }
 
     @Test("Stück: Take nur bei mehreren Takes, Kamera nur bei mehreren Kameras mit Bild, Bewerten bei dynamischem Dreh")
@@ -29,7 +29,7 @@ struct SNFlaecheTests {
         #expect(ae.moeglichkeiten(.stueck(e.teile[1])) == [.takes, .raus, .bewerten])
         #expect(ae.kamerasMitBild(teil: e.teile[1]).count == 1)
         // Ein Teil, den es nicht gibt: wie nichts gewählt.
-        #expect(a.moeglichkeiten(.stueck(Kennung())) == [.abspielen, .sichern])
+        #expect(a.moeglichkeiten(.stueck(Kennung())) == [.abspielen])
     }
 
     @Test("Ein iPhone: der Film hat nur Kamera D, die Dateien der Kamera B gibt es nicht")

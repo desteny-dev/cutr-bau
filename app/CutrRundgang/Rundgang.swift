@@ -58,6 +58,10 @@ final class Rundgang: XCTestCase {
     /// Der Schnitt am Ende von Weg 1 („Take 2 · 0:05“ je Stück, dazu die Gesamtzeit) und das Video dazu (für Weg 3a).
     private var schnittVorNeustart: [String] = []
     private var videoVorNeustart = RundgangZiele.videoMitPlan
+    /// Auftrag SI: der Kanal dieses Videos (Weg 7 wechselt danach in den vorbereiteten Kanal; Weg 3a muss zurück).
+    private var kanalVorNeustart = (kennung: "", name: RundgangZiele.kanalName)
+    /// Auftrag SI: die Schalter, die der Rundgang schon schnell umgeschaltet hat (ihre Absicht).
+    private var schalterGeprueft: Set<String> = []
     /// Hat die App den vorbereiteten Anfang schon bekommen? Dann startet sie ohne `-rundgang-vorbereitet` (sonst käme er doppelt).
     private var anfangGeladen = false
 
@@ -158,6 +162,7 @@ final class Rundgang: XCTestCase {
         try schritt("Schnitt: anderen Take wählen") { try anderenTakeWaehlen() }
         schnittVorNeustart = schnittMerkmale()
         videoVorNeustart = RundgangZiele.videoMitPlan
+        kanalVorNeustart = (kennung: "", name: RundgangZiele.kanalName)
         try schritt("Film sichern (Fotos des Simulators)") { try filmSichern() }
         try schritt("Film-Seite schließen") { try filmSchliessen() }
     }
@@ -235,6 +240,7 @@ final class Rundgang: XCTestCase {
                 fehltDirekt = aufnahmeFehltText()
                 schnittVorNeustart = schnittMerkmale()
                 videoVorNeustart = RundgangZiele.anfangVideo
+                kanalVorNeustart = (kennung: RundgangZiele.anfangKanalKennung, name: RundgangZiele.anfangKanalName)
                 try filmSchliessen()
             }
             // Auftrag AS: „Aufnahme fehlt“ direkt nach einer Aufnahme ist immer ein Fehler.
@@ -256,7 +262,11 @@ final class Rundgang: XCTestCase {
                 throw RundgangFehler(gesucht: RundgangZiele.tabDashboard.beschreibung + " ohne neue Anmeldung", stattdessen: sichtbar())
             }
         }
-        try schritt("Video noch da") { try oeffneVideo(RundgangZiele.video(videoVorNeustart)) }
+        try schritt("Video noch da") {
+            // Auftrag SI (Foto 029): Nach Weg 7 ist der vorbereitete Kanal gewählt; das Video von Weg 1 liegt im eigenen Kanal.
+            try kanalWaehlen(kennung: kanalVorNeustart.kennung, name: kanalVorNeustart.name)
+            try oeffneVideo(RundgangZiele.video(videoVorNeustart))
+        }
         try schritt("Schnitt öffnen") {
             try tippe(RundgangZiele.videoSchneiden, frist: 20)
             try warteAuf(RundgangZiele.schnittStueck(0), frist: 30)
@@ -405,6 +415,16 @@ final class Rundgang: XCTestCase {
         }
         try schritt("Kein „Aufnahme fehlt“ im Schnitt", weich: true) { try pruefeKeineFehlendeAufnahme() }
         try schritt("Film sichern (Fotos des Simulators)") { try filmSichern() }
+        try schritt("Schalter Liste | Raster bei den Takes 10-mal schnell", weich: true) {
+            try tippe(RundgangZiele.schnittStueck(0))
+            try tippe(RundgangZiele.schnittTakes, frist: 5)
+            _ = warte(10) { self.da(RundgangZiele.schalterSchnittTakes) }
+            let umgeschaltet = Result { try schalterSchnell([RundgangZiele.schalterSchnittTakes]) }
+            let geschaltet = vermerk
+            if da(RundgangZiele.blattZu) { try tippe(RundgangZiele.blattZu, frist: 2) }
+            vermerk = geschaltet
+            try umgeschaltet.get()
+        }
     }
 
     // MARK: - Weg 5: Dreh-Seite
@@ -414,6 +434,11 @@ final class Rundgang: XCTestCase {
             try oeffneVorbereitet()
             try tippe(RundgangZiele.videoDrehen, frist: 15)
             try warteAufnahmeBereit()
+        }
+        try schritt("Schalter Dreh | Schnitt 10-mal schnell", weich: true) {
+            try schalterSchnell([RundgangZiele.schalterFilmModus])
+            if da(RundgangZiele.filmModusDreh), !gewaehlt(RundgangZiele.filmModusDreh) { try tippe(RundgangZiele.filmModusDreh) }
+            try warteAufnahmeBereit(frist: 30)
         }
         try schritt("Griff unter dem Bild: beide Richtungen", weich: true) {
             try zieheBeideRichtungen(RundgangZiele.griffBildText, strecken: [80, -80])
@@ -449,17 +474,25 @@ final class Rundgang: XCTestCase {
             }
             try tippe(RundgangZiele.kameraZeichen)
             try warteAuf(RundgangZiele.kameraBlatt, frist: 5)
+            // Erst das Blatt schließen, dann einen Fehler beim Umschalten melden (sonst stünde es den Schritten danach im Weg).
+            let geschaltet = Result { try schalterSchnell([RundgangZiele.schalterKameraGruppe]) }
             try tippe(RundgangZiele.kameraBlattZu)
             try warteWeg(RundgangZiele.kameraBlatt, frist: 5)
+            try geschaltet.get()
         }
         try schritt("„Aa“: Frei, Ablesen, große Schrift", weich: true) {
             try tippe(RundgangZiele.filmAa)
+            _ = warte(5) { self.da(RundgangZiele.textFrei) }
+            let umgeschaltet = Result { try schalterSchnell([RundgangZiele.schalterText, RundgangZiele.schalterSchrift]) }
+            let geschaltet = vermerk
             try waehle(RundgangZiele.textFrei)
             try waehle(RundgangZiele.textAblesen)
             try waehle(RundgangZiele.schrift(0))
             try waehle(RundgangZiele.schrift(2))
             try tippe(RundgangZiele.blattZu)
             try warteWeg(RundgangZiele.textAblesen, frist: 5)
+            vermerk = geschaltet
+            try umgeschaltet.get()
         }
         try schritt("✕ während der Aufnahme: Frage, weiter drehen, stoppen") {
             try warteAufnahmeBereit()
@@ -559,7 +592,8 @@ final class Rundgang: XCTestCase {
         ]
         for (index, seite) in seiten.enumerated() {
             // Die Zeit, die bleibt, teilt sich auf die Seiten, die noch kommen.
-            let budget = (restzeit - 20) / Double(seiten.count - index)
+            // Auftrag SI: Danach kommen noch die Schalter auf den Tabs (`schalterReserve`).
+            let budget = (restzeit - 20 - Self.schalterReserve) / Double(seiten.count - index)
             if budget < 15 {
                 try schritt("Seite \(seite.name)", weich: true) {
                     throw RundgangFehler(gesucht: "Zeit für die Seite \(seite.name)", stattdessen: "Rundgang-Frist fast vorbei")
@@ -567,6 +601,16 @@ final class Rundgang: XCTestCase {
                 continue
             }
             try alleZiele(auf: seite, budget: budget)
+        }
+        // Nach den Seiten: Was Weg 4 schon vorher prüfte, behält seine Zeit (Build 16 wurde Weg 4 nicht fertig).
+        try schritt("Schalter auf den Tabs je 10-mal schnell", weich: true) { try schalterAufTabs() }
+        try schritt("Schalter, die der Rundgang nicht umgeschaltet hat", weich: true) {
+            let fehlen = RundgangZiele.alleSchalter.map { $0.absicht }.filter { !self.schalterGeprueft.contains($0) }
+            vermerk = "Umgeschaltet: \(schalterGeprueft.count) von \(RundgangZiele.alleSchalter.count). Ohne Weg im Rundgang: "
+                + RundgangZiele.schalterOhneWeg.joined(separator: ", ") + "."
+            if !fehlen.isEmpty {
+                throw RundgangFehler(gesucht: "jeden Schalter 10-mal umgeschaltet", stattdessen: "nicht erreicht: " + fehlen.joined(separator: ", "))
+            }
         }
     }
 
@@ -1363,15 +1407,141 @@ final class Rundgang: XCTestCase {
         if da(RundgangZiele.blattZu) { try tippe(RundgangZiele.blattZu, frist: 2) }
     }
 
+    /// Auftrag SI: tippt „Film sichern“ oben rechts, wartet auf „In Fotos ansehen“ und prüft die Länge: Der Wert der Karte nennt,
+    /// wie lang der Film in Fotos ist und wie lang er im Schnitt war („In Fotos N ms, im Schnitt M ms“). Beide müssen bis auf
+    /// `fotosSpielraumMs` gleich sein, und die Schnitt-Länge muss zur Zeit über der Timeline passen (die zeigt nur ganze Sekunden).
     private func filmSichern() throws {
         let start = Date()
+        // Steht noch die Karte von einem früheren Sichern, erst schließen: sonst gälte ihr „In Fotos ansehen“ als neues Ergebnis.
+        if da(RundgangZiele.filmInFotos) || da(RundgangZiele.filmSichernNochmal) {
+            try tippe(RundgangZiele.filmSichernSchliessen, frist: 3)
+            _ = warte(3) { !self.da(RundgangZiele.filmInFotos) && !self.da(RundgangZiele.filmSichernNochmal) }
+        }
+        let filmSekunden = gesamtSekunden()
         _ = warte(30) { self.da(RundgangZiele.filmSichern) && self.finde(RundgangZiele.filmSichern).isEnabled }
         try tippe(RundgangZiele.filmSichern)
         let ende = warte(150) { self.da(RundgangZiele.filmInFotos) || self.da(RundgangZiele.filmSichernNochmal) }
         if !ende || da(RundgangZiele.filmSichernNochmal) {
             throw RundgangFehler(gesucht: RundgangZiele.filmInFotos.beschreibung, stattdessen: sichtbar())
         }
-        vermerk = "Film nach \(Int(Date().timeIntervalSince(start))) s in Fotos gesichert."
+        let sekunden = Int(Date().timeIntervalSince(start))
+        let laengen = Self.zahlenVorMs(wert(RundgangZiele.filmInFotos))
+        // „Datei …“ statt „In Fotos …“: Cutr durfte Fotos nicht lesen (ci.sh erteilt „photos“); dann ist es nicht die Länge in Fotos.
+        guard laengen.count == 2, wert(RundgangZiele.filmInFotos).hasPrefix("In Fotos ") else {
+            throw RundgangFehler(
+                gesucht: "„In Fotos N ms, im Schnitt M ms“ an „In Fotos ansehen“",
+                stattdessen: "„\(wert(RundgangZiele.filmInFotos))“")
+        }
+        let inFotos = laengen[0]
+        let imSchnitt = laengen[1]
+        vermerk = "Film nach \(sekunden) s in Fotos: \(inFotos) ms, im Schnitt \(imSchnitt) ms"
+            + (filmSekunden.map { ", Timeline \($0) s." } ?? ".")
+        if abs(inFotos - imSchnitt) > Self.fotosSpielraumMs {
+            throw RundgangFehler(gesucht: "Film in Fotos so lang wie im Schnitt", stattdessen: vermerk)
+        }
+        if let filmSekunden, abs(imSchnitt - filmSekunden * 1000) > Self.timelineSpielraumMs {
+            throw RundgangFehler(gesucht: "Länge im Schnitt passend zur Zeit über der Timeline", stattdessen: vermerk)
+        }
+    }
+
+    /// Gleich wie `GesichertLaenge.spielraumMs` im Kern (den dieses Ziel nicht einbindet).
+    static let fotosSpielraumMs = 250
+    /// Die Zeit über der Timeline zeigt ganze Sekunden; dazu ein Bild Spiel.
+    static let timelineSpielraumMs = 1100
+
+    /// Alle ganzen Zahlen direkt vor „ ms“ in einem Text („In Fotos 9120 ms, im Schnitt 9133 ms“ → [9120, 9133]).
+    static func zahlenVorMs(_ text: String) -> [Int] {
+        guard let muster = try? NSRegularExpression(pattern: "([0-9]+) ms") else { return [] }
+        let ns = text as NSString
+        return muster.matches(in: text, range: NSRange(location: 0, length: ns.length)).compactMap { treffer -> Int? in
+            Int(ns.substring(with: treffer.range(at: 1)))
+        }
+    }
+
+    // MARK: - Schalter (Auftrag SI)
+
+    /// So oft schaltet der Rundgang jeden Schalter um (je Runde einmal auf jeden Platz).
+    static let schalterRunden = 10
+    /// So viel Zeit (s) hält Weg 4 für die Schalter auf den Tabs frei (gut 6 Schalter, je 20 bis 30 Tipps).
+    static let schalterReserve: TimeInterval = 90
+
+    /// Build 18 stürzte im Schalter ab (Inhalt des `ForEach` auf dem Faden AsyncRenderer). Darum: jeden der Schalter, der gerade zu
+    /// sehen ist, `schalterRunden`-mal schnell durch alle Plätze schalten, ohne Pause dazwischen. Danach muss die App noch vorne
+    /// laufen und der zuletzt getippte Platz gewählt sein; zum Schluss steht wieder der Platz vom Anfang. Fehlt ein Schalter, ist
+    /// das hier kein Fehler (der Bericht nennt am Ende, welche der Rundgang nie erreicht hat).
+    private func schalterSchnell(_ gruppen: [RundgangStelle]) throws {
+        var geschafft: [String] = []
+        var fehler: [String] = []
+        for gruppe in gruppen {
+            let plaetze = abfrage(gruppe, in: app.buttons).allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+            var kennungen = plaetze.map { $0.identifier }
+            guard kennungen.count >= 2 else { continue }
+            let anfang = plaetze.first(where: { $0.isSelected })?.identifier
+            // Der gewählte Platz kommt zuletzt dran: So ändert jeder Tipp die Wahl.
+            if let anfang, let stelle = kennungen.firstIndex(of: anfang) {
+                kennungen.append(kennungen.remove(at: stelle))
+            }
+            var tipps = 0
+            var zuletzt = ""
+            runden: for _ in 0..<Self.schalterRunden {
+                for kennung in kennungen {
+                    let platz = app.buttons.matching(identifier: kennung).firstMatch
+                    guard platz.exists, platz.isHittable else { break runden }
+                    platz.tap()
+                    tipps += 1
+                    zuletzt = kennung
+                }
+            }
+            if app.state != .runningForeground {
+                throw RundgangFehler(
+                    gesucht: "die App vorne nach \(tipps) schnellen Tipps auf " + gruppe.absicht,
+                    stattdessen: "App läuft nicht mehr (Absturz?)")
+            }
+            let letzter = RundgangStelle(absicht: gruppe.absicht, kennung: zuletzt)
+            if tipps < Self.schalterRunden * kennungen.count {
+                fehler.append("\(gruppe.absicht): nur \(tipps) Tipps, dann war ein Platz weg")
+            } else if !warte(3, { self.gewaehlt(letzter) }) {
+                fehler.append("\(gruppe.absicht): „\(zuletzt)“ nach dem letzten Tipp nicht gewählt")
+            } else {
+                geschafft.append("\(gruppe.absicht) \(tipps)×")
+                schalterGeprueft.insert(gruppe.absicht)
+            }
+            if let anfang, anfang != zuletzt {
+                let platz = app.buttons.matching(identifier: anfang).firstMatch
+                if platz.exists, platz.isHittable { platz.tap() }
+            }
+        }
+        vermerk = (geschafft.isEmpty ? "Kein Schalter zu sehen" : geschafft.joined(separator: ", ")) + "."
+        if !fehler.isEmpty {
+            throw RundgangFehler(gesucht: "jeden Schalter \(Self.schalterRunden)-mal schnell umgeschaltet", stattdessen: fehler.joined(separator: "; "))
+        }
+    }
+
+    /// Auf den Tabs: alle Schalter, die da sind; im Dashboard auch die im Kalender (erst nach „Kalender“ zu sehen).
+    private func schalterAufTabs() throws {
+        if restzeit < 45 {
+            throw RundgangFehler(gesucht: "Zeit für die Schalter auf den Tabs", stattdessen: "Rundgang-Frist fast vorbei")
+        }
+        var fehler: [String] = []
+        var gesehen: [String] = []
+        for tab in [RundgangZiele.tabDashboard, RundgangZiele.tabDreh, RundgangZiele.tabArchiv, RundgangZiele.tabKanal] {
+            try tabGrundansicht(tab)
+            do { try schalterSchnell(RundgangZiele.schalterTabs) } catch { fehler.append((error as? RundgangFehler)?.text ?? String(describing: error)) }
+            gesehen.append(vermerk)
+        }
+        try tabGrundansicht(RundgangZiele.tabDashboard)
+        let kalender = RundgangStelle(absicht: "Kalender (Dashboard)", kennung: Bedienkennung.rhythmus("ansicht_kalender"))
+        let heute = RundgangStelle(absicht: "Heute (Dashboard)", kennung: Bedienkennung.rhythmus("ansicht_heute"))
+        if da(kalender), !gewaehlt(kalender) {
+            try tippe(kalender, frist: 3)
+            do { try schalterSchnell([RundgangZiele.schalterRhythmusZeitraum]) } catch { fehler.append((error as? RundgangFehler)?.text ?? String(describing: error)) }
+            gesehen.append(vermerk)
+            if da(heute) { try tippe(heute, frist: 3) }
+        }
+        vermerk = gesehen.joined(separator: " ")
+        if !fehler.isEmpty {
+            throw RundgangFehler(gesucht: "jeden Schalter auf den Tabs umgeschaltet", stattdessen: fehler.joined(separator: "; "))
+        }
     }
 
     // MARK: - Zeiten aus dem Protokoll der App (Nachtrag 2)

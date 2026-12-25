@@ -9,6 +9,11 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
+    # Auftrag SI: SwiftUI zeichnet manche Inhalte (ForEach im Schalter) auf seinem eigenen Faden „AsyncRenderer“. Swift 6 prüft
+    # sonst zur Laufzeit, ob ein als Haupt-Faden vermuteter Block wirklich dort läuft, und beendet die App (Absturz Build 18).
+    # Der Schalter schaltet nur diese Laufzeit-Prüfung ab; die Prüfung beim Bauen (Swift 6, strikt) bleibt ganz.
+    # werkzeug/vor_push.mjs prüft, dass er da ist.
+    OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -disable-dynamic-actor-isolation"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
 packages:
@@ -55,6 +60,8 @@ targets:
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Cutr nimmt beim Drehen deine Stimme auf.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Cutr hört beim Drehen mit, damit der Text mit deiner Stimme weiterläuft.
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Cutr legt deinen fertigen Film in Fotos.
+        # Auftrag SI: nur gelesen, wenn Cutr es schon darf (Rundgang): wie lang der gesicherte Film in Fotos ist. Gefragt wird nie.
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: Cutr prüft nach dem Sichern, ob dein Film ganz in Fotos liegt.
         # Auftrag VG2: zwei iPhones finden sich im lokalen Netz (Dienst „_cutr-regie._tcp“ steht in Info-Zusatz.plist)
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Cutr verbindet dein Regie-iPhone mit deinem Kamera-iPhone im selben Raum.
         INFOPLIST_KEY_UIFileSharingEnabled: YES

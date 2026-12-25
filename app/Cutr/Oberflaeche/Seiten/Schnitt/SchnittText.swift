@@ -92,13 +92,29 @@ enum SchnittText {
     static func takesFuer(_ stueck: String) -> String { "Takes für " + stueck }
 }
 
-/// Die Wörter von „Film sichern“ auf der Schnitt-Fläche (`FilmSicherer`).
+/// Die Wörter von „Film sichern“ (`FilmSicherer`; Knopf oben rechts auf der Film-Seite und im Schnitt). Auftrag SI: Der Nutzer
+/// liest nur diese deutschen Sätze, nie den Text von AVFoundation; was technisch schiefging, steht im Protokoll.
 enum FilmSichernText {
+    static let sichern = "Film sichern"
+    static let baut = "Film wird gesichert"
     static let abbrechen = "Abbrechen"
     static let nochmal = "Nochmal versuchen"
     static let inFotos = "In Fotos ansehen"
     static let fotosNichtErlaubt = "Cutr darf nichts in Fotos legen. Erlaub es in den Einstellungen."
-    static let bauGingNicht = "Der Film ließ sich nicht sichern."
+    static let bauGingNicht = "Der Film ließ sich nicht sichern. Versuch es noch einmal."
+    static let keinBild = "Im Film ist noch kein Bild, das sich sichern lässt."
+    static let fotosGingNicht = "Der Film ist fertig, ließ sich aber nicht in Fotos legen. Ist auf dem iPhone noch Platz?"
+    static let schliessen = "Schließen"
+    /// Für VoiceOver: wie weit der Bau ist („40 %“).
+    static func prozent(_ anteil: Double) -> String {
+        String(Int((min(1, max(0, anteil)) * 100).rounded())) + " %"
+    }
+    /// Für VoiceOver und den Rundgang: so lang ist der Film in Fotos und so lang war er im Schnitt. Durfte Cutr Fotos nicht lesen,
+    /// steht statt „In Fotos“ „Datei“ (die Länge der Datei, die nach Fotos ging).
+    static func fertigWert(gesichertMs: Int?, filmMs: Int?, ausFotos: Bool) -> String {
+        guard let gesichertMs, let filmMs else { return fertigSatz }
+        return (ausFotos ? "In Fotos " : "Datei ") + String(gesichertMs) + " ms, im Schnitt " + String(filmMs) + " ms"
+    }
     static let bildschirmBleibt = "Lass Cutr offen, bis der Film fertig ist."
     static let fertigSatz = "Der Film liegt in Fotos."
     static func fehlen(_ anzahl: Int) -> String {

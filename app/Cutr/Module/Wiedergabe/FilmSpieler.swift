@@ -22,6 +22,9 @@ final class FilmSpieler {
     private(set) var hatBild = false
     /// Der AVPlayer; nil bei einem Zustand ohne Spieler.
     let player: AVPlayer?
+    /// Auftrag SI: Seit dem Laden wurde der Zeiger bewegt (vom Nutzer oder durch Abspielen). Solange nicht, spielt „Abspielen“
+    /// vom Anfang (Kern `Film.abspielStart`), auch wenn der Zeiger beim Öffnen in der Mitte steht.
+    private(set) var bewegt = false
 
     private var beobachter: Any?
 
@@ -53,6 +56,7 @@ final class FilmSpieler {
         anhalten()
         film = quelle.film
         positionMs = 0
+        bewegt = false
         bereit = false
         hatBild = false
         guard let player, let ordner = quelle.ordner else {
@@ -63,7 +67,7 @@ final class FilmSpieler {
         guard !film.istLeer else { return }
         let aufbau = await FilmKomposition.bauen(film: film, ordner: ordner)
         player.replaceCurrentItem(with: aufbau.eintrag())
-        hatBild = true
+        hatBild = aufbau.hatBild
         bereit = true
     }
 
@@ -73,8 +77,10 @@ final class FilmSpieler {
     func tauschen(_ quelle: FilmQuelle) async {
         guard let player, let ordner = quelle.ordner, hatBild, !quelle.film.istLeer else {
             let stelle = positionMs
+            let warBewegt = bewegt
             await laden(quelle)
-            if stelle > 0 { springen(zuMs: stelle) }
+            if stelle > 0 { springen(zuMs: stelle, vomNutzer: false) }
+            bewegt = warBewegt
             return
         }
         tauschNummer += 1
@@ -86,7 +92,7 @@ final class FilmSpieler {
         let stelle = film.geklemmt(positionMs)
         player.replaceCurrentItem(with: aufbau.eintrag())
         // Über `springen`: In einer `async`-Funktion nähme Swift sonst die wartende Fassung von `seek`.
-        springen(zuMs: stelle)
+        springen(zuMs: stelle, vomNutzer: false)
         if lief { player.play() }
     }
 
@@ -96,7 +102,10 @@ final class FilmSpieler {
 
     func abspielen() {
         guard let player, bereit else { return }
-        if positionMs >= film.dauerMs { springen(zuMs: 0) }
+        // Auftrag SI: Nach dem Öffnen vom Anfang, danach ab dem Zeiger, am Ende wieder vom Anfang (Kern).
+        let start = film.abspielStart(zeigerMs: positionMs, bewegt: bewegt)
+        if start != positionMs { springen(zuMs: start, vomNutzer: false) }
+        bewegt = true
         // Mit der Aufnahme-Sitzung (Aufnehmen und Spielen) kommt der Ton schon über den Lautsprecher; sonst auf „Wiedergabe“ stellen,
         // damit er auch bei stumm geschaltetem iPhone zu hören ist. G1: die Ton-Sitzung abseits des Haupt-Fadens, dann spielen.
         laeuft = true
@@ -116,8 +125,10 @@ final class FilmSpieler {
         if laeuft { anhalten() } else { abspielen() }
     }
 
-    /// Springt an eine Stelle im Film (der Kern klemmt sie).
-    func springen(zuMs ms: Int) {
+    /// Springt an eine Stelle im Film (der Kern klemmt sie). `vomNutzer` = false: Die App rückt den Zeiger von selbst (Stelle
+    /// beim Öffnen, Ausschnitt, Tausch); das zählt nicht als Bewegung für „Abspielen vom Anfang“.
+    func springen(zuMs ms: Int, vomNutzer: Bool = true) {
+        if vomNutzer { bewegt = true }
         let stelle = film.geklemmt(ms)
         positionMs = stelle
         player?.seek(to: FilmKomposition.zeit(stelle), toleranceBefore: .zero, toleranceAfter: .zero)

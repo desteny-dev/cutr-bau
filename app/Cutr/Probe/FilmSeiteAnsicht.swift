@@ -112,6 +112,8 @@ struct FilmSeitenAnsicht: View {
     /// Auftrag FP2: die gedrehten Stücke als Film für die Bilder der Timeline (Kern `FilmSeite.drehFilm`); nil = keine Bilder.
     var bildFilm: Film? = nil
     var bilder: FilmBilder? = nil
+    /// Auftrag SI: „Film sichern“ dieses Videos; im Schnitt steht der Knopf oben rechts. nil = kein Knopf.
+    var sicherer: FilmSicherer? = nil
     let aktionen: FilmSeitenAktionen
     /// Nur für die Bilder: ein Blatt ist offen (fest gezeichnet).
     var blattVorgabe: FilmBlatt? = nil
@@ -176,6 +178,14 @@ struct FilmSeitenAnsicht: View {
                     .padding(.bottom, Abstand.mittel)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .transition(Bewegung.vonUnten)
+            }
+            if stand.modus == .schnitt, let sicherer, sicherer.stand != .bereit, !frageSichtbar {
+                // Auftrag SI: Fertig und Fehler von „Film sichern“ ganz zu sehen, unter dem Knopf oben rechts.
+                FilmSichernKarte(sicherer: sicherer)
+                    .padding(.horizontal, Abstand.rand)
+                    .padding(.top, Mass.tippMin + Abstand.normal)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .transition(.opacity)
             }
             if frageSichtbar {
                 schliessenKarte
@@ -302,7 +312,7 @@ struct FilmSeitenAnsicht: View {
         .accessibilityIdentifier(Bedienkennung.film("schliessen_frage"))
     }
 
-    /// ✕ links, der Schalter Dreh | Schnitt in der Mitte, rechts frei.
+    /// ✕ links, der Schalter Dreh | Schnitt in der Mitte, rechts im Schnitt „Film sichern“ (Auftrag SI), sonst frei.
     private var kopf: some View {
         ZStack {
             Schalter(
@@ -325,6 +335,9 @@ struct FilmSeitenAnsicht: View {
                 .accessibilityLabel("Dreh beenden")
                 .accessibilityIdentifier(Bedienkennung.film("schliessen"))
                 Spacer(minLength: 0)
+                if stand.modus == .schnitt, let sicherer {
+                    FilmSichernKnopf(sicherer: sicherer)
+                }
             }
         }
     }

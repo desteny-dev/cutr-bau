@@ -106,13 +106,14 @@ final class SchnittArbeit {
     func geladen(_ neu: SchnittBearbeitung) async {
         guard let alt = bearbeitung else {
             bearbeitung = neu
+            sicherer.setzen(quelle)
             await spieler.laden(quelle)
             return
         }
         guard kette == nil, neu.ansicht.film != alt.ansicht.film else { return }
         bearbeitung = neu
         auswahl = auswahl.angepasst(an: neu.ansicht)
-        sicherer.zuruecksetzen()
+        sicherer.setzen(quelle)
         await spieler.tauschen(quelle)
     }
 
@@ -171,8 +172,8 @@ final class SchnittArbeit {
             self.bearbeitung = ergebnis.bearbeitung
             self.auswahl = self.auswahl.angepasst(an: ergebnis.bearbeitung.ansicht)
             fertig(self, ergebnis.wirkung)
-            self.sicherer.zuruecksetzen()
             let neueQuelle = self.quelle
+            self.sicherer.setzen(neueQuelle)
             let spieler = self.spieler
             Task { await spieler.tauschen(neueQuelle) }
             await self.speichern(ergebnis.schritte, ergebnis.wirkung.ereignisse)
@@ -186,8 +187,9 @@ final class SchnittArbeit {
 
     // MARK: Zeiger und Wahl (keine Änderung am Film)
 
-    func springen(zuMs ms: Int) {
-        spieler.springen(zuMs: ms)
+    /// `vomNutzer` = false: Die App rückt den Zeiger von selbst (Stelle beim Öffnen); Abspielen beginnt dann noch am Anfang.
+    func springen(zuMs ms: Int, vomNutzer: Bool = true) {
+        spieler.springen(zuMs: ms, vomNutzer: vomNutzer)
     }
 
     /// Ein Tipp (Kern `SchnittAuswahl.nachTipp`): wählt `ziel`, auch wenn es schon gewählt ist; nil = ins Leere, hebt die Wahl
@@ -205,10 +207,11 @@ final class SchnittArbeit {
         return neu == jetzt ? nil : neu
     }
 
-    /// Zeigt einen Ausschnitt: Maßstab und Zeiger (die Seite ruft es in einer Bewegung, dann rückt die Timeline weich).
+    /// Zeigt einen Ausschnitt: Maßstab und Zeiger (die Seite ruft es in einer Bewegung, dann rückt die Timeline weich). Die App
+    /// rückt dabei von selbst; das zählt nicht als Bewegung für „Abspielen vom Anfang“ (Auftrag SI).
     func zeige(_ ausschnitt: SchnittAusschnitt) {
         massstab = ausschnitt.massstab
-        spieler.springen(zuMs: ausschnitt.zeigerMs)
+        spieler.springen(zuMs: ausschnitt.zeigerMs, vomNutzer: false)
     }
 
     // MARK: Kante ziehen
