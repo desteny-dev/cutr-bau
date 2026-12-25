@@ -10,7 +10,7 @@ import Foundation
 public enum VideoKartenArt: String, Hashable, Sendable {
     /// Geplant und beim Dreh: Teile, Text, Dauer, Termin, Format, gedreht und fehlt.
     case plan
-    /// Gedreht, im Schnitt, fertig, wartet: Takes, gewählte Takes, Übergabe, Termin.
+    /// Gedreht, im Schnitt, fertig, wartet: Takes, gewählte Takes, Termin, Format.
     case material
     /// Online: Aufrufe, Likes, Kommentare, geteilt, Hook-Kurve.
     case zahlen
@@ -141,6 +141,8 @@ public struct VideoSeiteInhalt: Hashable, Sendable {
     public var timeline: VideoSeiteTimeline?
     /// Die Beschreibung des Posts (Karte „zahlen“): Titel, Beschreibung, Hashtags, Links; nil, wenn es nichts zu zeigen gibt.
     public var beschreibung: VideoPostBeschreibung?
+    /// Auftrag WG: der große Knopf (nächster Schritt) und die kleinen darunter.
+    public var knoepfe: VideoKnoepfe
 
     /// So weit reicht der Hook: die ersten Sekunden des Videos.
     public static let hookFensterMs = 15_000
@@ -218,20 +220,27 @@ public struct VideoSeiteInhalt: Hashable, Sendable {
             let zuDrehen = VideoVerlauf.zuDrehendeTeile(plan: eigenePlan, video: video)
             let gewaehlt = zuDrehen.filter { bestand.teileMitBrauchbaremTake.contains($0) }.count
             let material = VideoVerlauf.material(video: video, drehs: drehs)
-            let uebergabe = video.zumSchnittUebergebenAm.map { Zahlen.zeitText($0, jetzt: jetzt) } ?? ZahlenText.fehlt
+            // Auftrag WG: keine Kachel „Übergabe“ mehr (die Übergabe an ein Schnittprogramm gibt es nicht mehr).
             fakten = [
                 VideoFakt(titel: "Takes", wert: material.takes == 0 ? ZahlenText.fehlt : String(material.takes)),
                 VideoFakt(
                     titel: "Gewählt",
                     wert: zuDrehen.isEmpty ? ZahlenText.fehlt : "\(gewaehlt) von \(zuDrehen.count)"),
-                VideoFakt(titel: "Übergabe", wert: uebergabe),
                 VideoFakt(titel: "Termin", wert: termin),
+                VideoFakt(titel: "Format", wert: formatName),
             ]
         }
         let zeigtFehlend = art != .zahlen
+        let knoepfe = VideoKnoepfe.von(
+            handlung: VideoVerlauf.handlung(bestand: bestand, stammtAusAnderemVideo: video.originalId != nil),
+            planHatTeile: !(eigenePlan?.alleTeile.isEmpty ?? true),
+            planKarte: timeline != nil,
+            takes: VideoVerlauf.material(video: video, drehs: drehs).takes,
+            adresse: VideoKnoepfe.adresse(video: video))
         return VideoSeiteInhalt(
             stufen: stufen, karte: art, fakten: fakten,
-            fehlend: zeigtFehlend ? fehlend : [], kurve: kurve, timeline: timeline, beschreibung: beschreibung)
+            fehlend: zeigtFehlend ? fehlend : [], kurve: kurve, timeline: timeline, beschreibung: beschreibung,
+            knoepfe: knoepfe)
     }
 
     // MARK: - Teile der Regel

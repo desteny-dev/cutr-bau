@@ -27,6 +27,12 @@ enum KatalogD11 {
             eintrag("schnitt_stueck_lang", seite: schnitt, zustand: "SL: nah herangezoomt ist Stück 2 breiter als der Bildschirm; gewählt rückt der Ausschnitt so, dass beide Kanten mit Griff zu sehen sind (Kern SchnittAusschnitt.passend)", modus: .dunkel) {
                 seite(langesStueck())
             },
+            eintrag("schnitt_kurz", seite: schnitt, zustand: "WG: ein kurzer Film (drei Stücke, wenige Sekunden), der Maßstab ist von einem langen Film gemerkt: zu Beginn füllt der Film die Breite, jedes Stück ist gut greifbar (Kern SchnittAusschnitt.start)", modus: .dunkel) {
+                seite(kurzerFilm())
+            },
+            eintrag("schnitt_kurz_gewaehlt", seite: schnitt, zustand: "WG: im kurzen Film ist das kürzeste Stück gewählt: herangezoomt, gut zu sehen, beide Griffe im Bild; die Nachbarn bleiben antippbar (Kern SchnittTreffer)", modus: .dunkel) {
+                seite(kurzerFilm(kuerzestesWaehlen: true))
+            },
             eintrag("schnitt_kante", seite: schnitt, zustand: "die rechte Kante von Stück 2 wird gezogen, 1,2 s nach links: das große Bild zeigt das Bild an der Kante, darüber „Ende · 1,2 s kürzer“", modus: .dunkel) {
                 let b = SchnittBeispiel.bauen()
                 let a = arbeit(b, auswahl: .stueck(b.teile[1]), zeigerMs: mitte(b, 1))
@@ -150,6 +156,24 @@ enum KatalogD11 {
         a.waehle(.stueck(b.teile[1]))
         if let neu = a.passenderAusschnitt(breite: 375 - 2 * Double(Abstand.seite), rand: Double(SchnittTimeline.randAbstand)) {
             a.zeige(neu)
+        }
+        return a
+    }
+
+    /// Auftrag WG: der kurze Beispiel-Film mit dem Maßstab eines langen Films (12 pt/s). Der Start-Ausschnitt füllt die Breite
+    /// (wie in der App beim Öffnen); mit `kuerzestesWaehlen` ist danach das kürzeste Stück gewählt wie mit einem Tipp.
+    @MainActor
+    private static func kurzerFilm(kuerzestesWaehlen: Bool = false) -> SchnittArbeit {
+        let b = SchnittBeispiel.bauen(kurz: true)
+        let ansicht = SchnittAnsicht(b.stand)
+        let a = arbeit(b, zeigerMs: 0)
+        let breite = 375 - 2 * Double(Abstand.seite)
+        let rand = Double(SchnittTimeline.randAbstand)
+        a.massstab = SchnittMassstab(punkteJeSekunde: 12)
+        a.zeige(SchnittAusschnitt.start(gemerkt: a.massstab, zeigerMs: 0, filmMs: ansicht.film.dauerMs, breite: breite, rand: rand))
+        if kuerzestesWaehlen, let kurz = ansicht.stuecke.min(by: { $0.dauerMs < $1.dauerMs }) {
+            a.waehle(.stueck(kurz.teilId))
+            if let neu = a.passenderAusschnitt(breite: breite, rand: rand) { a.zeige(neu) }
         }
         return a
     }

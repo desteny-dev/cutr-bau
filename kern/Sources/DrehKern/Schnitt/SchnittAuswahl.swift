@@ -366,14 +366,21 @@ public struct SchnittAusschnitt: Hashable, Sendable {
     /// beiden Bildschirmrändern (Platz für die Griffe). Steht sie schon so im Bild, bleibt alles, wie es ist. Passt sie im jetzigen
     /// Maßstab, rückt nur der Zeiger, so wenig wie nötig. Sonst wird herausgezoomt, bis sie passt (höchstens bis
     /// `SchnittMassstab.kleinst`), und der Zeiger steht in ihrer Mitte. Der Zeiger bleibt im Film (0…`filmMs`).
+    /// Auftrag WG: Ein gewähltes Stück ist gut zu sehen, nicht nur gerade noch im Bild: Ist es schmaler als `gutBreite`, wird
+    /// herangezoomt, bis es so breit ist (höchstens bis `SchnittMassstab.groesst`), und der Zeiger steht in seiner Mitte.
     public func passend(vonMs: Int, bisMs: Int, breite: Double, rand: Double, filmMs: Int) -> SchnittAusschnitt {
         let von = min(vonMs, bisMs)
         let bis = max(vonMs, bisMs)
         let platz = max(breite - 2 * rand, 1)
         let halb = breite / 2 - rand
-        if x(von, breite: breite) >= rand && x(bis, breite: breite) <= breite - rand { return self }
+        let gut = min(Self.gutBreite, platz)
+        let zuSchmal = bis > von && massstab.punkte(ms: bis - von) < gut - 0.5
+        if !zuSchmal && x(von, breite: breite) >= rand && x(bis, breite: breite) <= breite - rand { return self }
         var ergebnis = self
-        if massstab.punkte(ms: bis - von) <= platz {
+        if zuSchmal {
+            ergebnis.massstab = SchnittMassstab(punkteJeSekunde: gut * 1_000 / Double(bis - von))
+            ergebnis.zeigerMs = von + (bis - von) / 2
+        } else if massstab.punkte(ms: bis - von) <= platz {
             if x(von, breite: breite) < rand {
                 ergebnis.zeigerMs = von + massstab.ms(punkte: halb)
             } else {
@@ -385,6 +392,22 @@ public struct SchnittAusschnitt: Hashable, Sendable {
         }
         ergebnis.zeigerMs = min(max(ergebnis.zeigerMs, 0), max(filmMs, 0))
         return ergebnis
+    }
+
+    /// Auftrag WG: So breit ist ein gewähltes Stück mindestens (Punkte; zwei Tippflächen), wenn der Platz reicht.
+    public static let gutBreite = 2 * SchnittTreffer.mindest
+
+    /// Auftrag WG: der Ausschnitt, mit dem der Schnitt beginnt. Ein kurzer Film nutzt die Breite: Passt er im gemerkten Maßstab ganz
+    /// zwischen die Ränder (`rand` Punkte an jeder Seite), wird herangezoomt, bis er sie füllt (höchstens bis `SchnittMassstab.groesst`),
+    /// und der Zeiger steht in seiner Mitte. Vorher stand ein 6-Sekunden-Film oft nur 70 pt breit da (Rundgang Build 16, Bild 013).
+    /// Ein längerer Film behält Maßstab und Zeiger. Ohne Film bleibt alles.
+    public static func start(gemerkt: SchnittMassstab, zeigerMs: Int, filmMs: Int, breite: Double, rand: Double) -> SchnittAusschnitt {
+        let bleibt = SchnittAusschnitt(massstab: gemerkt, zeigerMs: zeigerMs)
+        let platz = breite - 2 * rand
+        guard filmMs > 0, platz > 0 else { return bleibt }
+        let fuellt = platz * 1_000 / Double(filmMs)
+        guard fuellt >= gemerkt.punkteJeSekunde else { return bleibt }
+        return SchnittAusschnitt(massstab: SchnittMassstab(punkteJeSekunde: fuellt), zeigerMs: filmMs / 2)
     }
 
     /// Eine Kante wird gezogen und der Finger steht am Bildschirmrand: So schnell läuft der Film unter ihr weiter (Punkte je

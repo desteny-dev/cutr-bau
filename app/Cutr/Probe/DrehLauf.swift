@@ -101,6 +101,8 @@ final class DrehLauf {
     /// Was die nächste Aufnahme dreht (aus der Sitzung, beim Tipp auf Aufnahme).
     @ObservationIgnored private var filmStart: SpannenStart?
     @ObservationIgnored private var arbeitNummer = 0
+    /// Auftrag WG: Der letzte Hinweis der Steuerung, der schon gezeigt und protokolliert ist.
+    @ObservationIgnored private var gezeigterHinweis: String?
     @ObservationIgnored private var schliesst = false
 
     @ObservationIgnored private var steuerung: DrehSteuerung?
@@ -289,7 +291,9 @@ final class DrehLauf {
     private func kameraAufbauen() async {
         kameraLage = .startet
         do {
-            let neu = try AufnahmeAusruestung.standard(abgleich: abgleich, format: format, seite: kameraSeite)
+            let neu = try Protokoll.arbeit("Kamera bauen") {
+                try AufnahmeAusruestung.standard(abgleich: abgleich, format: format, seite: kameraSeite)
+            }
             ausruestung = neu
             // Auftrag KE: Das Blatt hört schon vor dem Vorbereiten zu; danach liest es alles und legt die Bildrate fest, die
             // die Clips des Videos schon haben.
@@ -413,6 +417,7 @@ final class DrehLauf {
         // Auftrag RG2: Die Zeit vom Tipp bis zur Wirkung misst die App selbst (der Bedien-Test liest sie aus dem Protokoll;
         // die Uhr des Tests mäße den langsamen Mac mit).
         let getippt = GeraetWerte.uhrMs()
+        Protokoll.bedienung("Knopf \(knopf.rawValue)")
         arbeit { lauf in
             await lauf.knopfAusfuehren(knopf, mitSpanne: spanne != .keine)
             Protokoll.schreib("zeit", "Knopf \(knopf.rawValue) wirkt nach \(GeraetWerte.uhrMs() - getippt) ms")
@@ -480,10 +485,17 @@ final class DrehLauf {
         guard let ausruestung else { return }
         await bisherigenBeenden()
         let drehs = umgebung.drehs()
+        // Auftrag WG: Dreh-Nummern, deren Clip-Dateien schon im Ordner liegen, sind belegt (auch wenn die App den Dreh nach
+        // einem Neustart nicht mehr kennt). Die Platte wird abseits des Haupt-Fadens gelesen.
+        let ablage = ausruestung.dienst.ablage
+        let kuerzel = einstellungen.videoKuerzel
+        let belegt = await Task.detached {
+            Clipname.belegteDrehNummern(dateinamen: ablage.filmDateien(), videoKuerzel: kuerzel)
+        }.value
         // DA12: Mit einem iPhone ist der Dreh dynamisch (Takes entstehen aus Tipps und aus der Erkennung).
         guard let neu = DrehSeite.drehAnlegen(
             videoId: videoId, plan: plan, auswahl: .alles, bisherige: drehs.map { $0.dreh }, start: umgebung.jetzt(),
-            dynamisch: DrehSeite.erkennungMoeglich(mitKameras: mitKameras)) else {
+            dynamisch: DrehSeite.erkennungMoeglich(mitKameras: mitKameras), belegt: belegt) else {
             problem = FilmProblem.nichtsZuDrehen
             return
         }
@@ -902,19 +914,37 @@ final class DrehLauf {
         }
     }
 
+    /// Auftrag WG: Die App geht in den Hintergrund (App-Wechsel, Sperren, Anruf): Eine laufende Aufnahme wird gestoppt und mit
+    /// ihren Ereignissen in die Daten der App geschrieben; die Seite bleibt offen, danach dreht man weiter. `fertig` ruft die
+    /// Seite, sobald das gesichert ist (sie gibt damit die Frist von iOS zurück).
+    func hintergrund(fertig: @escaping @MainActor () -> Void) {
+        guard !schliesst, FilmLeiste.laeuft(phase) else {
+            fertig()
+            return
+        }
+        Protokoll.schreib("Dreh", "App geht in den Hintergrund, Phase \(String(describing: phase)): Aufnahme wird gesichert")
+        Task {
+            await aufnahmeBehalten()
+            await auffrischen()
+            Protokoll.schreib("Dreh", "Gesichert, Phase \(phase.map { String(describing: $0) } ?? "–")")
+            fertig()
+        }
+    }
+
     /// Stoppt eine laufende Aufnahme wie der Stopp-Knopf (Countdown: abbrechen), damit sie gespeichert ist.
     private func aufnahmeBehalten() async {
         guard let steuerung, FilmLeiste.laeuft(phase) else { return }
+        // Auftrag WG: Ohne Kameras stoppt `DrehSeite.sichern` bis zum Ende (auch durch den Nachlauf), ohne auf den Takt zu warten.
+        guard let kopplung else {
+            await DrehSeite.sichern(steuerung)
+            return
+        }
         do {
             switch FilmLeiste.befehl(.stopp, phase: phase) {
             case .steuerung(let befehl):
-                if let kopplung {
-                    try await DrehSeite.ausfuehren(befehl, an: kopplung)
-                } else {
-                    try await DrehSeite.ausfuehren(befehl, an: steuerung)
-                }
+                try await DrehSeite.ausfuehren(befehl, an: kopplung)
             case .nachlaufBeenden:
-                if let kopplung { _ = try await kopplung.fertig() } else { _ = try await steuerung.fertig() }
+                _ = try await kopplung.fertig()
             default:
                 break
             }
@@ -966,6 +996,16 @@ final class DrehLauf {
         ereignisse = await steuerung.ereignisse()
         let vorher = stand?.phase
         stand = neu
+        // Auftrag WG: Phasenwechsel und Hinweise stehen im Protokoll; ein neuer Hinweis (Kamera startet nicht, Anruf …) wird
+        // auf der Film-Seite gezeigt. Vorher blieb er still: Start getippt, nichts lief, und niemand sah warum.
+        if vorher != neu.phase {
+            Protokoll.schreib("Dreh", "Phase \(vorher.map { String(describing: $0) } ?? "–") → \(String(describing: neu.phase))")
+        }
+        if let neuesProblem = FilmProblem.ausHinweis(neu.hinweis, vorher: gezeigterHinweis) {
+            Protokoll.schreib("Dreh", "Hinweis: " + neuesProblem.satz)
+            problem = neuesProblem
+        }
+        gezeigterHinweis = neu.hinweis
         if neu.phase == .aufnahme, vorher != .aufnahme, vorher != .nachlauf { aufnahmeBeginnMs = drehZeitMs }
         // Auftrag FP: nach dem Stopp rückt die Spanne weiter (die Ereignisse sind schon die neuesten).
         if vorher == .aufnahme || vorher == .nachlauf, !FilmLeiste.laeuft(neu.phase) {

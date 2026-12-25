@@ -73,6 +73,16 @@ public struct FilmZonen: Hashable, Sendable, Codable {
 
     public var gesamt: Double { bild + text + timeline }
 
+    /// Auftrag WG: wie weit die Tippfläche eines Griffs (Höhe `tipp`) über seine Lücke (Höhe `luecke`) nach oben und unten hinausragt.
+    /// Der Griff direkt über der Timeline ragt nur nach oben: Darunter liegt die schmale Kapitel-Zeile, die sonst fast ganz unter
+    /// seiner Tippfläche läge (Rundgang Build 16, Bild 009: das Kapitel ließ sich nicht antippen, die Spanne über den ganzen Plan ging
+    /// nicht). Die anderen Griffe ragen nach beiden Seiten gleich weit.
+    public static func tippUeberstand(_ griff: Griff, mitText: Bool, tipp: Double, luecke: Double) -> (oben: Double, unten: Double) {
+        let mehr = max(0, tipp - luecke)
+        let ueberTimeline = griff == .textTimeline || !mitText
+        return ueberTimeline ? (mehr, 0) : (mehr / 2, mehr / 2)
+    }
+
     /// Am Anfang: das Bild groß (gut die Hälfte), der Text ein Viertel, die Timeline den Rest; ohne Text bekommt das Bild dessen Platz.
     public static func start(gesamt: Double, mitText: Bool) -> FilmZonen {
         let text = mitText ? gesamt * 0.24 : 0

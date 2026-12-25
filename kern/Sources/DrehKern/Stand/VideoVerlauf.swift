@@ -53,20 +53,14 @@ public struct VerlaufSchritt: Hashable, Sendable {
     public var zusatz: String?
 }
 
-/// Was auf der Seite eines Videos der eine Knopf tut.
+/// Was auf der Seite eines Videos der große Knopf tut: der nächste sinnvolle Schritt (Auftrag WG). Die Übergabe an ein
+/// Schnittprogramm gibt es nicht mehr; geschnitten wird in der App.
 public enum VideoHandlung: String, Hashable, Sendable, CaseIterable {
+    case planen
     case drehen
-    case uebergabe
-    case posten
-
-    /// Beschriftung des Knopfs.
-    public var titel: String {
-        switch self {
-        case .drehen: return "Drehen"
-        case .uebergabe: return "Übergabe"
-        case .posten: return "Posten"
-        }
-    }
+    case schneiden
+    /// Fertig oder online: den Film ansehen.
+    case ansehen
 }
 
 /// Eine Zeile „Zahlen je Plattform“ auf der Seite eines Videos.
@@ -212,25 +206,24 @@ public enum VideoVerlauf {
         return plan.alleTeile.filter { $0.art != .bRoll }.map(\.id)
     }
 
-    /// Der eine Knopf der Seite: Drehen, Übergabe oder Posten; nil, wenn nichts mehr zu tun ist.
-    /// Der Schritt kommt aus `NaechsterSchritt.nach`; „Online eintragen“ heißt auf der Seite „Posten“.
-    /// Liegt die fertige Datei da, alles gedreht ist und noch kein Post, ist Posten der nächste Schritt.
-    /// Wartet schon ein Post, gibt es keinen Knopf.
+    /// Der große Knopf der Seite (Auftrag WG): Planen, Drehen, Schneiden oder Ansehen; nil, wenn es nichts zu tun gibt
+    /// (ein Short aus einem anderen Video ohne eigene Datei).
+    /// Der Schritt kommt aus `NaechsterSchritt.nach`. Wie die Leiste zählt nur die erreichte Stufe (`erreichteStufe`): Ist der
+    /// Film fertig oder online, heißt der Knopf „Ansehen“. Übergeben (Stand „im Schnitt“) heißt weiter schneiden.
     public static func handlung(bestand: VideoBestand, stammtAusAnderemVideo: Bool = false) -> VideoHandlung? {
-        // Wie die Leiste: nur die erreichte Stufe zählt (`erreichteStufe`), nie die Datei allein.
         switch erreichteStufe(bestand: bestand) {
-        case .online?: return nil
-        case .fertig?: return bestand.bildStand == .wartet ? nil : .posten
+        case .online?, .fertig?: return .ansehen
         case .geplant?, .gedreht?, .imSchnitt?, nil: break
         }
         guard let schritt = NaechsterSchritt.nach(stand: bestand.stand, stammtAusAnderemVideo: stammtAusAnderemVideo) else {
-            return nil
+            return .ansehen
         }
         switch schritt {
+        case .planen: return .planen
         // .zuordnen (VK8) kommt nicht aus dem Stand, sondern aus den Drehs; das Zuordnen passiert im Dreh, also auch hier „Drehen“.
-        case .planen, .drehen, .zuordnen: return .drehen
-        case .uebergabe: return .uebergabe
-        case .online: return .posten
+        case .drehen, .zuordnen: return .drehen
+        case .schneiden: return .schneiden
+        case .online: return stammtAusAnderemVideo ? nil : .schneiden
         }
     }
 

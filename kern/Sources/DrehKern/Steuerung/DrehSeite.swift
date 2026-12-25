@@ -94,10 +94,11 @@ public enum DrehSeite {
     /// `dynamisch` (DA12): ein Dreh der Art `dynamisch` hat keine Teile (sein Start kennt nur den Bereich, `start(auswahl:)`); es
     /// gibt ihn, sobald der Plan irgendetwas vor der Kamera hat.
     public static func drehAnlegen(videoId: Kennung, plan: Plan, auswahl: AufnahmeAuswahl, bisherige: [Dreh],
-                                   start: Zeitpunkt, id: Kennung = Kennung(), dynamisch: Bool = false) -> Dreh? {
+                                   start: Zeitpunkt, id: Kennung = Kennung(), dynamisch: Bool = false,
+                                   belegt: Set<Int> = []) -> Dreh? {
         let art = drehArt(auswahl, dynamisch: dynamisch)
         let teilIds = art == .dynamisch ? [] : auswahl.teilIds(plan: plan)
-        let dreh = Dreh(id: id, videoId: videoId, nummer: naechsteNummer(videoId: videoId, bisherige: bisherige),
+        let dreh = Dreh(id: id, videoId: videoId, nummer: naechsteNummer(videoId: videoId, bisherige: bisherige, belegt: belegt),
                         art: art, teilIds: teilIds, start: start)
         if art == .dynamisch {
             // Dieselbe Regel wie im Ablauf: B-Roll wird nicht vor der Kamera gedreht.
@@ -111,8 +112,12 @@ public enum DrehSeite {
     }
 
     /// Laufende Nummer des nächsten Drehs dieses Videos (für Clip-Namen: `L02`).
-    public static func naechsteNummer(videoId: Kennung, bisherige: [Dreh]) -> Int {
-        (bisherige.filter { $0.videoId == videoId }.map(\.nummer).max() ?? 0) + 1
+    /// Auftrag WG: `belegt` sind die Dreh-Nummern, für die es auf dem Gerät schon Clip-Dateien gibt
+    /// (`Clipname.belegteDrehNummern`). Kennt die App einen Dreh nicht mehr (Abgleich, Neustart), seine Dateien liegen aber
+    /// noch da, bekommt der neue Dreh trotzdem eine freie Nummer – sonst gäbe es den Dateinamen schon und die Kamera startet nicht.
+    public static func naechsteNummer(videoId: Kennung, bisherige: [Dreh], belegt: Set<Int> = []) -> Int {
+        let hoechste = bisherige.filter { $0.videoId == videoId }.map(\.nummer).max() ?? 0
+        return max(hoechste, belegt.max() ?? 0) + 1
     }
 
     /// Der Dreh dieses Videos, der nach App-Ende oder Absturz weiterläuft: der letzte ohne Ende (`Dreh.ende`), den die
@@ -361,6 +366,26 @@ public enum DrehSeite {
             let phase = await steuerung.ansicht().phase
             guard phase == .aufnahme || phase == .nachlauf || phase == .pause else { return }
             do { _ = try await steuerung.fertig() } catch { return }
+        }
+    }
+
+    /// Auftrag WG: App-Wechsel, Sperren, Anruf (und Schließen ohne Kameras): Was läuft, endet so, dass das Gedrehte gesichert ist –
+    /// Countdown ab, Take angehalten, Nachlauf zu – wie mit dem Stopp-Knopf (`FilmLeiste.befehl(.stopp, …)`). Anders als `beenden`
+    /// bleibt der Dreh offen: Danach dreht man weiter. Wartet auf keinen Takt (im Hintergrund tickt keiner mehr).
+    public static func sichern(_ steuerung: DrehSteuerung) async {
+        // Höchstens drei Schritte: Countdown oder Aufnahme → (Nachlauf) → angehalten.
+        for _ in 0..<3 {
+            let phase = await steuerung.ansicht().phase
+            guard FilmLeiste.laeuft(phase) else { return }
+            do {
+                switch FilmLeiste.befehl(.stopp, phase: phase) {
+                case .steuerung(let befehl): try await ausfuehren(befehl, an: steuerung)
+                case .nachlaufBeenden: _ = try await steuerung.fertig()
+                default: return
+                }
+            } catch {
+                return
+            }
         }
     }
 

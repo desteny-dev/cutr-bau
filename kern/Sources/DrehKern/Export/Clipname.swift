@@ -39,6 +39,11 @@ public struct Clipname: Hashable, Sendable, CustomStringConvertible {
         self.init(videoKuerzel: String(teile[0]), drehNummer: drehNummer, geraet: geraet, nummer: laufend)
     }
 
+    /// Auftrag WG: Die Dreh-Nummern, für die es unter diesen Dateinamen schon Clips des Videos gibt (andere Namen zählen nicht).
+    public static func belegteDrehNummern(dateinamen: [String], videoKuerzel: String) -> Set<Int> {
+        Set(dateinamen.compactMap { Clipname(text: $0) }.filter { $0.videoKuerzel == videoKuerzel }.map { $0.drehNummer })
+    }
+
     /// Der Dateiname, z. B. `D13_L02_D_001.mov`.
     public var text: String {
         videoKuerzel + "_L" + Ziffern.text(drehNummer, 2) + "_" + geraet.rawValue + "_" + Ziffern.text(nummer, 3)

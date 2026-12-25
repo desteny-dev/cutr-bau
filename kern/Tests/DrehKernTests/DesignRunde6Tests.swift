@@ -263,7 +263,7 @@ struct DesignRunde6Tests {
         let satz = AlsNaechstes.grund(video: video, stand: .geplant, schritt: .drehen, heute: Self.heute)
         #expect(satz == "Seit 10 Tagen im Verzug, noch nicht gedreht")
         #expect(AlsNaechstes.grund(video: video, stand: .teilsGedreht, schritt: .drehen, heute: Self.heute).hasSuffix("erst teilweise gedreht"))
-        #expect(AlsNaechstes.grund(video: video, stand: .gedreht, schritt: .uebergabe, heute: Self.heute).hasSuffix("gedreht, noch nicht übergeben"))
+        #expect(AlsNaechstes.grund(video: video, stand: .gedreht, schritt: .schneiden, heute: Self.heute).hasSuffix("gedreht, noch nicht geschnitten"))
         #expect(AlsNaechstes.grund(video: video, stand: .imSchnitt, schritt: .online, heute: Self.heute).hasSuffix("noch nicht online"))
     }
 

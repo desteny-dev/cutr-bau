@@ -739,6 +739,14 @@ public struct FilmProblem: Hashable, Sendable {
         self.loesung = loesung
     }
 
+    /// Auftrag WG: Der Hinweis der Steuerung (Kamera startet nicht, Anruf, Clip nicht beendet …) wird ein Problem auf der
+    /// Film-Seite, sobald er neu ist; ein gleichbleibender Hinweis kommt nicht wieder, nachdem man ihn weggetippt hat.
+    /// nil = nichts Neues.
+    public static func ausHinweis(_ hinweis: String?, vorher: String?) -> FilmProblem? {
+        guard let hinweis, !hinweis.isEmpty, hinweis != vorher else { return nil }
+        return FilmProblem(satz: hinweis, loesung: .verstanden)
+    }
+
     /// Der Satz eines Fehlers für den Nutzer (eine Stelle für alle Seiten, auch die Hör-Probe).
     public static func satz(_ fehler: any Error) -> String {
         aus(fehler)?.satz ?? fehler.localizedDescription

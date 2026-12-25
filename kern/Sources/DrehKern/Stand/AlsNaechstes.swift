@@ -7,7 +7,7 @@ import Foundation
 public enum NaechsterSchritt: String, Hashable, Sendable, CaseIterable {
     case planen
     case drehen
-    case uebergabe
+    case schneiden
     case online
     /// Ein Dreh „In einem durch“ ist fertig und wartet aufs Zuordnen der Takes (VK8). Kommt nicht aus dem Stand, sondern
     /// aus den Drehs (`Bestand.wartendeDrehs`) und gilt vor „Drehen“.
@@ -18,7 +18,7 @@ public enum NaechsterSchritt: String, Hashable, Sendable, CaseIterable {
         switch self {
         case .planen: return "Planen"
         case .drehen: return "Drehen"
-        case .uebergabe: return "Übergabe"
+        case .schneiden: return "Schneiden"
         case .online: return "Online eintragen"
         case .zuordnen: return "Zuordnen"
         }
@@ -33,7 +33,7 @@ public enum NaechsterSchritt: String, Hashable, Sendable, CaseIterable {
         switch stand {
         case .idee: return .planen
         case .geplant, .teilsGedreht: return .drehen
-        case .gedreht: return .uebergabe
+        case .gedreht: return .schneiden
         case .imSchnitt: return .online
         case .online: return nil
         }

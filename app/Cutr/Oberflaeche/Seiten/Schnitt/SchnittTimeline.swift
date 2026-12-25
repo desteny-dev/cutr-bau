@@ -21,6 +21,9 @@ struct SchnittTimeline: View {
     @State private var randLauf: Task<Void, Never>?
     /// Linker Rand der Timeline auf dem Bildschirm (der Finger wird global gemessen).
     @State private var links: CGFloat = 0
+    /// Auftrag WG: die gemessene Breite und ob der Start-Ausschnitt schon gesetzt ist (einmal, sobald es einen Film gibt).
+    @State private var gemesseneBreite: CGFloat = 0
+    @State private var startGesetzt = false
 
     /// Höhe der Bilder, wenn die Seite nichts anderes sagt.
     static let grundBildHoehe: CGFloat = 56
@@ -54,6 +57,11 @@ struct SchnittTimeline: View {
         }
         .frame(height: hoehe)
         .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minX }, action: { links = $0 })
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { breite in
+            gemesseneBreite = breite
+            startAusschnitt()
+        })
+        .onChange(of: ansicht.film.dauerMs) { startAusschnitt() }
         // Auftrag FP2: dieselben Gesten wie die Dreh-Timeline (Baukasten `ZeitLeistenGesten`); der Maßstab gilt auf beiden Seiten.
         .zeitLeistenGesten(
             massstab: massstab, zeigerMs: zeigerMs, gesperrt: arbeit.zug != nil || griffAnfangMs != nil,
@@ -64,6 +72,17 @@ struct SchnittTimeline: View {
             zoomen: { arbeit.massstab = $0 })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Bedienkennung.schneiden("timeline"))
+    }
+
+    /// Auftrag WG: Ein kurzer Film nutzt zu Beginn die Breite (Kern `SchnittAusschnitt.start`); danach zoomt nur der Nutzer.
+    private func startAusschnitt() {
+        let filmMs = ansicht.film.dauerMs
+        guard !startGesetzt, gemesseneBreite > 0, filmMs > 0 else { return }
+        startGesetzt = true
+        let jetzt = SchnittAusschnitt(massstab: massstab, zeigerMs: zeigerMs)
+        let neu = SchnittAusschnitt.start(gemerkt: massstab, zeigerMs: zeigerMs, filmMs: filmMs,
+                                          breite: Double(gemesseneBreite), rand: Double(Self.randAbstand))
+        if neu != jetzt { arbeit.zeige(neu) }
     }
 
     // MARK: Lage
@@ -86,6 +105,7 @@ struct SchnittTimeline: View {
 
     private func inhalt(breite: CGFloat) -> some View {
         let bereich = sichtbar(breite)
+        let treffer = trefferZonen(breite)
         return ZStack(alignment: .topLeading) {
             // Auftrag SL: Ein Tipp ins Leere (nicht auf Stück, Naht, Marke oder Griff) hebt die Wahl auf.
             Color.clear
@@ -93,11 +113,11 @@ struct SchnittTimeline: View {
                 .onTapGesture { tippe(nil, breite: breite) }
                 .accessibilityHidden(true)
             bilder(breite, bereich)
-            stuecke(breite, bereich)
+            stuecke(breite, bereich, treffer)
             marken(breite, bereich)
             rausFlaeche(breite)
-            naehte(breite, bereich)
-            auswahlRahmen(breite)
+            naehte(breite, bereich, treffer)
+            auswahlRahmen(breite, treffer)
             zeiger(breite)
         }
         .frame(width: breite, height: hoehe, alignment: .topLeading)
@@ -112,28 +132,65 @@ struct SchnittTimeline: View {
                           hoehe: bildHoehe, bildBreite: Self.bildBreite * bildHoehe / Self.grundBildHoehe)
     }
 
-    /// Die Stücke: antippbar, eine feine Linie am Anfang, gestrichelt, wo die Aufnahme fehlt.
-    private func stuecke(_ breite: CGFloat, _ bereich: ClosedRange<Int>) -> some View {
+    // MARK: Treffer (Auftrag WG)
+
+    /// Wo ein Tipp in der Bild-Zeile landet (Kern `SchnittTreffer`): Zonen ohne Überlappung, damit auch ein schmales Stück neben dem
+    /// gewählten antippbar ist. Wird eine Kante gezogen, stehen die Griffe dort, wo der Rahmen gerade ist.
+    private func trefferZonen(_ breite: CGFloat) -> SchnittTreffer {
+        var gewaehlt: Int?
+        if case .stueck(let teil) = arbeit.auswahl, arbeit.raus == nil {
+            gewaehlt = ansicht.stuecke.firstIndex { $0.teilId == teil }
+        }
+        let stuecke = ansicht.stuecke.enumerated().map { (stelle, s) -> ClosedRange<Double> in
+            let zug = stelle == gewaehlt && arbeit.zug?.teil == s.teilId ? arbeit.zug : nil
+            let vonMs = s.filmVonMs - (zug?.seite == .anfang ? zug?.umMs ?? 0 : 0)
+            let bisMs = s.filmBisMs + (zug?.seite == .ende ? zug?.umMs ?? 0 : 0)
+            let von = Double(x(vonMs, breite))
+            let bis = Double(x(bisMs, breite))
+            return min(von, bis)...max(von, bis)
+        }
+        let naehte = ansicht.naehte.map { Double(x($0.filmMs, breite)) }
+        return SchnittTreffer(stuecke: stuecke, naehte: naehte, gewaehlt: gewaehlt,
+                              mindest: Double(Mass.tippMin), griff: Double(Self.griffBreite), naht: Double(Self.naht))
+    }
+
+    /// Die Tippfläche einer Zone (ohne Zone: `ersatz`, die sichtbare Lage); die Fläche ist durchsichtig, gezeichnet wird anderswo.
+    private func trefferFlaeche(_ zone: SchnittTrefferZone?, ersatz: ClosedRange<CGFloat>) -> (x: CGFloat, breite: CGFloat) {
+        guard let zone else { return (ersatz.lowerBound, max(ersatz.upperBound - ersatz.lowerBound, 1)) }
+        return (CGFloat(zone.von), max(CGFloat(zone.breite), 1))
+    }
+
+    /// Die Stücke: eine feine Linie am Anfang, gestrichelt, wo die Aufnahme fehlt. Antippbar ist jedes über seine Zone (Kern
+    /// `SchnittTreffer`); die Zeichnung selbst nimmt keine Tipps an.
+    private func stuecke(_ breite: CGFloat, _ bereich: ClosedRange<Int>, _ treffer: SchnittTreffer) -> some View {
         let alle = Array(ansicht.stuecke.enumerated())
             .filter { $0.element.filmBisMs >= bereich.lowerBound && $0.element.filmVonMs <= bereich.upperBound }
         return ForEach(alle, id: \.element.teilId) { stelle in
             let s = stelle.element
             let gewaehlt = arbeit.auswahl == .stueck(s.teilId)
             let fehlt = ansicht.fehlt(teil: s.teilId)
-            ZStack(alignment: .leading) {
-                if fehlt {
+            let links = x(s.filmVonMs, breite)
+            let flaeche = trefferFlaeche(treffer.zone(.stueck(stelle.offset)), ersatz: links...(links + max(w(s.dauerMs), 1)))
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                ZStack(alignment: .leading) {
+                    if fehlt {
+                        Rectangle()
+                            .strokeBorder(Farbe.nebentext.wert, style: StrokeStyle(lineWidth: Mass.gestrichelt, dash: [Mass.strich, Mass.strichLuecke]))
+                    } else {
+                        Color.clear
+                    }
                     Rectangle()
-                        .strokeBorder(Farbe.nebentext.wert, style: StrokeStyle(lineWidth: Mass.gestrichelt, dash: [Mass.strich, Mass.strichLuecke]))
-                } else {
-                    Color.clear
+                        .fill(Farbe.hintergrund.wert)
+                        .frame(width: Self.zeigerBreite / 2)
                 }
-                Rectangle()
-                    .fill(Farbe.hintergrund.wert)
-                    .frame(width: Self.zeigerBreite / 2)
+                .frame(width: max(w(s.dauerMs), 1), height: bildHoehe)
+                .offset(x: links - flaeche.x)
+                .allowsHitTesting(false)
             }
-            .frame(width: max(w(s.dauerMs), 1), height: bildHoehe)
+            .frame(width: flaeche.breite, height: bildHoehe, alignment: .topLeading)
             .contentShape(Rectangle())
-            .offset(x: x(s.filmVonMs, breite))
+            .offset(x: flaeche.x)
             .onTapGesture { tippe(.stueck(s.teilId), breite: breite) }
             .accessibilityElement()
             .accessibilityLabel(s.name)
@@ -155,30 +212,38 @@ struct SchnittTimeline: View {
         }
     }
 
-    /// Die Schnittstellen: ein kleiner Kreis mit dem Zeichen des Übergangs, mitten auf der Naht.
-    private func naehte(_ breite: CGFloat, _ bereich: ClosedRange<Int>) -> some View {
+    /// Die Schnittstellen: ein kleiner Kreis mit dem Zeichen des Übergangs, mitten auf der Naht. Antippbar über ihre Zone (Kern
+    /// `SchnittTreffer`): so breit wie der Kreis, außer wo ein schmales Stück oder ein Griff Vorrang hat.
+    private func naehte(_ breite: CGFloat, _ bereich: ClosedRange<Int>, _ treffer: SchnittTreffer) -> some View {
         let alle = Array(ansicht.naehte.enumerated()).filter { bereich.contains($0.element.filmMs) }
         return ForEach(alle, id: \.element.teilId) { stelle in
             let n = stelle.element
             let gewaehlt = arbeit.auswahl == .schnittstelle(n.teilId)
-            Image(systemName: n.art.symbol)
-                .font(Schrift.plakette.font)
-                .foregroundStyle(gewaehlt ? Farbe.aufAkzent.wert : Farbe.text.wert)
-                .frame(width: Self.naht, height: Self.naht)
-                .background(gewaehlt ? Farbe.akzent.wert : Farbe.karte.wert, in: Circle())
-                .overlay(Circle().strokeBorder(Farbe.kartenKante.wert, lineWidth: Mass.haarlinie))
-                .frame(width: Mass.tippMin, height: Mass.tippMin)
-                .contentShape(Circle())
-                .offset(x: x(n.filmMs, breite) - Mass.tippMin / 2, y: (bildHoehe - Mass.tippMin) / 2)
-                .onTapGesture {
-                    Haptik.gib(.auswahl)
-                    arbeit.waehle(.schnittstelle(n.teilId))
-                }
-                .accessibilityElement()
-                .accessibilityLabel(SchnittText.naht(n.art))
-                .accessibilityAddTraits(gewaehlt ? [.isButton, .isSelected] : .isButton)
-                .accessibilityAction { arbeit.waehle(.schnittstelle(n.teilId)) }
-                .accessibilityIdentifier(Bedienkennung.schneiden("naht_" + String(stelle.offset)))
+            let mitte = x(n.filmMs, breite)
+            let flaeche = trefferFlaeche(treffer.zone(.naht(stelle.offset)), ersatz: (mitte - Self.naht / 2)...(mitte + Self.naht / 2))
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                Image(systemName: n.art.symbol)
+                    .font(Schrift.plakette.font)
+                    .foregroundStyle(gewaehlt ? Farbe.aufAkzent.wert : Farbe.text.wert)
+                    .frame(width: Self.naht, height: Self.naht)
+                    .background(gewaehlt ? Farbe.akzent.wert : Farbe.karte.wert, in: Circle())
+                    .overlay(Circle().strokeBorder(Farbe.kartenKante.wert, lineWidth: Mass.haarlinie))
+                    .offset(x: mitte - Self.naht / 2 - flaeche.x, y: (bildHoehe - Self.naht) / 2)
+                    .allowsHitTesting(false)
+            }
+            .frame(width: flaeche.breite, height: bildHoehe, alignment: .topLeading)
+            .contentShape(Rectangle())
+            .offset(x: flaeche.x)
+            .onTapGesture {
+                Haptik.gib(.auswahl)
+                arbeit.waehle(.schnittstelle(n.teilId))
+            }
+            .accessibilityElement()
+            .accessibilityLabel(SchnittText.naht(n.art))
+            .accessibilityAddTraits(gewaehlt ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { arbeit.waehle(.schnittstelle(n.teilId)) }
+            .accessibilityIdentifier(Bedienkennung.schneiden("naht_" + String(stelle.offset)))
         }
     }
 
@@ -299,63 +364,74 @@ struct SchnittTimeline: View {
     /// Das gewählte Stück: ein Rahmen mit zwei Griffen. Wird eine Kante gezogen, folgt der Rahmen ihr (losgelassen ändert
     /// sich der Film).
     @ViewBuilder
-    private func auswahlRahmen(_ breite: CGFloat) -> some View {
+    private func auswahlRahmen(_ breite: CGFloat, _ treffer: SchnittTreffer) -> some View {
         if case .stueck(let teil) = arbeit.auswahl, let s = ansicht.stueck(teil: teil), arbeit.raus == nil {
             let zug = arbeit.zug?.teil == teil ? arbeit.zug : nil
             let vonMs = s.filmVonMs - (zug?.seite == .anfang ? zug?.umMs ?? 0 : 0)
             let bisMs = s.filmBisMs + (zug?.seite == .ende ? zug?.umMs ?? 0 : 0)
             let links = x(vonMs, breite) - Self.griffBreite
             let rechts = x(bisMs, breite) + Self.griffBreite
+            // Auftrag WG: Die Tippfläche eines Griffs ist seine Zone (Kern `SchnittTreffer`); sie ragt nicht mehr über ein
+            // schmales Nachbar-Stück. Ohne Zone greift nur der sichtbare Griff.
+            let anfang = trefferFlaeche(treffer.zone(.griff(.anfang)), ersatz: links...(links + Self.griffBreite))
+            let ende = trefferFlaeche(treffer.zone(.griff(.ende)), ersatz: (rechts - Self.griffBreite)...rechts)
             ZStack(alignment: .topLeading) {
                 Rundung.rund(Radius.vorschau)
                     .strokeBorder(Farbe.akzent.wert, lineWidth: Mass.auswahlRahmen)
                     .frame(width: max(rechts - links, Self.griffBreite * 2), height: bildHoehe)
                     .offset(x: links)
                     .allowsHitTesting(false)
-                kantenGriff(teil: teil, seite: .anfang, breite: breite)
-                    .offset(x: links + Self.griffBreite / 2 - Mass.tippMin / 2)
-                kantenGriff(teil: teil, seite: .ende, breite: breite)
-                    .offset(x: rechts - Self.griffBreite / 2 - Mass.tippMin / 2)
+                kantenGriff(teil: teil, seite: .anfang, breite: breite, sichtbarX: links - anfang.x, flaeche: anfang.breite)
+                    .offset(x: anfang.x)
+                kantenGriff(teil: teil, seite: .ende, breite: breite, sichtbarX: rechts - Self.griffBreite - ende.x, flaeche: ende.breite)
+                    .offset(x: ende.x)
             }
         }
     }
 
-    private func kantenGriff(teil: Kennung, seite: RandSeite, breite: CGFloat) -> some View {
+    /// Ein Griff am gewählten Stück: sichtbar `griffBreite` breit an `sichtbarX` (gemessen ab dem linken Rand seiner Tippfläche),
+    /// antippbar auf der ganzen Fläche (`flaeche` breit).
+    private func kantenGriff(teil: Kennung, seite: RandSeite, breite: CGFloat, sichtbarX: CGFloat, flaeche: CGFloat) -> some View {
         let anfang = seite == .anfang
         let form = Rundung.ungleich(
             obenLinks: anfang ? Radius.vorschau : 0, untenLinks: anfang ? Radius.vorschau : 0,
             untenRechts: anfang ? 0 : Radius.vorschau, obenRechts: anfang ? 0 : Radius.vorschau)
-        return form
-            .fill(Farbe.akzent.wert)
-            .overlay {
-                Image(systemName: anfang ? "chevron.compact.left" : "chevron.compact.right")
-                    .font(Schrift.beschriftung.font)
-                    .foregroundStyle(Farbe.aufAkzent.wert)
-            }
-            .frame(width: Self.griffBreite, height: bildHoehe)
-            .frame(width: Mass.tippMin, height: bildHoehe)
-            .contentShape(Rectangle())
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                    .onChanged { wert in
-                        if arbeit.zug == nil { arbeit.kanteBeginnt(teil: teil, seite: seite) }
-                        fingerMs = massstab.ms(punkte: Double(wert.translation.width))
-                        fingerX = wert.location.x - links
-                        if arbeit.kanteZieht(bewegungMs: fingerMs) { Haptik.gib(.auswahl) }
-                        randLaufen(breite: breite)
-                    }
-                    .onEnded { _ in
-                        randLauf?.cancel()
-                        randLauf = nil
-                        arbeit.kanteEndet()
-                    })
-            .accessibilityElement()
-            .accessibilityLabel(anfang ? SchnittText.griffAnfang : SchnittText.griffEnde)
-            .accessibilityAdjustableAction { richtung in
-                let schritt = richtung == .increment ? SchnittText.schrittMs : -SchnittText.schrittMs
-                arbeit.aendern { a, jetzt in a.kante(teil: teil, seite: seite, umMs: schritt, jetzt: jetzt) }
-            }
-            .accessibilityIdentifier(Bedienkennung.schneiden(anfang ? "kante_anfang" : "kante_ende"))
+        return ZStack(alignment: .topLeading) {
+            Color.clear
+            form
+                .fill(Farbe.akzent.wert)
+                .overlay {
+                    Image(systemName: anfang ? "chevron.compact.left" : "chevron.compact.right")
+                        .font(Schrift.beschriftung.font)
+                        .foregroundStyle(Farbe.aufAkzent.wert)
+                }
+                .frame(width: Self.griffBreite, height: bildHoehe)
+                .offset(x: sichtbarX)
+                .allowsHitTesting(false)
+        }
+        .frame(width: flaeche, height: bildHoehe, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .onChanged { wert in
+                    if arbeit.zug == nil { arbeit.kanteBeginnt(teil: teil, seite: seite) }
+                    fingerMs = massstab.ms(punkte: Double(wert.translation.width))
+                    fingerX = wert.location.x - links
+                    if arbeit.kanteZieht(bewegungMs: fingerMs) { Haptik.gib(.auswahl) }
+                    randLaufen(breite: breite)
+                }
+                .onEnded { _ in
+                    randLauf?.cancel()
+                    randLauf = nil
+                    arbeit.kanteEndet()
+                })
+        .accessibilityElement()
+        .accessibilityLabel(anfang ? SchnittText.griffAnfang : SchnittText.griffEnde)
+        .accessibilityAdjustableAction { richtung in
+            let schritt = richtung == .increment ? SchnittText.schrittMs : -SchnittText.schrittMs
+            arbeit.aendern { a, jetzt in a.kante(teil: teil, seite: seite, umMs: schritt, jetzt: jetzt) }
+        }
+        .accessibilityIdentifier(Bedienkennung.schneiden(anfang ? "kante_anfang" : "kante_ende"))
     }
 
     /// Auftrag SL: Steht der Finger mit der Kante am Bildschirmrand, läuft der Film unter ihr weiter (Tempo aus dem Kern:

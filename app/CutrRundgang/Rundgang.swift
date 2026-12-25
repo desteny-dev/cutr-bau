@@ -509,6 +509,10 @@ final class Rundgang: XCTestCase {
     /// (z. B. „Heute“) noch einmal anzutippen, ändert nichts und ist kein Fehler.
     /// RG3: Vor jedem Ziel wird die Seite frisch geöffnet und das Ziel neu gesucht. Vorher blieb nach dem ersten Tipp oft ein anderer
     /// Bildschirm stehen (z. B. Konto zu), alle weiteren Ziele fehlten und wurden still übersprungen (Mac-Lauf: 1 von 18, 1 von 3).
+    /// Auftrag WG: Neu geöffnet wird nur noch, wenn der Bildschirm nicht sicher wieder der alte ist (Weg 4 wurde in Build 16 nicht
+    /// fertig). Ein Umschalter auf der Seite selbst (z. B. Rhythmus „Kalender“) bleibt gemerkt und nahm den Zielen danach ihren Platz
+    /// (Foto 044: die Reihen „nicht erreichbar“); darum wird er zurückgeschaltet: ein Klappschalter durch einen zweiten Tipp, eine
+    /// Auswahl durch den Tipp auf das, was am Anfang gewählt war.
     private func alleZiele(auf seite: RundgangSeite, budget: TimeInterval) throws {
         let ende = Date().addingTimeInterval(budget)
         var ohneWirkung: [String] = []
@@ -522,21 +526,36 @@ final class Rundgang: XCTestCase {
             Thread.sleep(forTimeInterval: 0.8)
         }
         let ziele = zieleAufDemBildschirm()
+        let gewaehltAmAnfang = signatur().filter { $0.hasPrefix("*") }.map { String($0.dropFirst()) }
+            .filter { !RundgangZiele.nichtAntippen.contains($0) }
+        /// Zurück zur Grundansicht der Seite: Blätter schließen, die Seite neu öffnen, Umschalter wie am Anfang.
+        func seiteFrisch() -> Bool {
+            try? zurueckBis(RundgangZiele.tabDashboard)
+            do { try seite.oeffnen() } catch { return false }
+            Thread.sleep(forTimeInterval: 0.6)
+            umschalterZurueck(gewaehltAmAnfang)
+            return true
+        }
+        var neuOeffnen = false
         for (index, kennung) in ziele.enumerated() {
             if Date() > ende {
                 nichtGeschafft = ziele.count - index
                 break
             }
-            if index > 0 {
-                // Zurück zur Grundansicht der Seite: Blätter schließen, dann die Seite neu öffnen.
-                try? zurueckBis(RundgangZiele.tabDashboard)
-                do { try seite.oeffnen() } catch {
+            if neuOeffnen {
+                neuOeffnen = false
+                guard seiteFrisch() else {
                     nichtErreicht.append(kennung + " (Seite ließ sich nicht wieder öffnen)")
+                    neuOeffnen = true
                     continue
                 }
-                Thread.sleep(forTimeInterval: 0.6)
             }
-            guard let element = erreichbaresZiel(kennung) else {
+            var gefunden = erreichbaresZiel(kennung)
+            if gefunden == nil, seiteFrisch() {
+                // Vielleicht hat ein Tipp davor die Seite verändert: frisch geöffnet noch einmal suchen.
+                gefunden = erreichbaresZiel(kennung)
+            }
+            guard let element = gefunden else {
                 nichtErreicht.append(kennung)
                 continue
             }
@@ -550,14 +569,26 @@ final class Rundgang: XCTestCase {
                 // Ein Link nach außen hat die App verlassen: Das war eine Wirkung; zurück in die App.
                 app.activate()
                 Thread.sleep(forTimeInterval: 1)
+                neuOeffnen = true
                 continue
             }
             if signatur() == basis {
                 if warGewaehlt { schonGewaehlt.append(kennung) } else { ohneWirkung.append(kennung) }
                 continue
             }
-            if zurueckZu(basis) == .feststeckend {
+            switch zurueckZu(basis) {
+            case .zurueck:
+                break
+            case .anOrt:
+                // Nur die Seite selbst hat sich geändert: Ein Klappschalter geht mit einem zweiten Tipp zurück.
+                if element.exists, element.isHittable {
+                    element.tap()
+                    Thread.sleep(forTimeInterval: 0.8)
+                }
+                neuOeffnen = signatur() != basis
+            case .feststeckend:
                 ohneZurueck.append(kennung)
+                neuOeffnen = true
                 if !tabsErreichbar() {
                     starte([Self.schalter])
                     _ = warte(120) { self.da(RundgangZiele.tabDashboard) }
@@ -587,18 +618,57 @@ final class Rundgang: XCTestCase {
     }
 
     /// Das Element mit dieser Kennung, das man antippen kann. Dieselbe Kennung kann mehrmals im Baum stehen (ein Video im Rhythmus und
-    /// im Tab Dreh; die Tabs bleiben im Baum); `firstMatch` fand oft das verdeckte. Liegt es unter dem Bildschirmrand: einmal wischen.
+    /// im Tab Dreh; die Tabs bleiben im Baum); `firstMatch` fand oft das verdeckte. Liegt es außerhalb des Bildes, wird es hinein
+    /// geschoben (`insBild`).
     private func erreichbaresZiel(_ kennung: String) -> XCUIElement? {
-        let treffer = app.descendants(matching: .any).matching(identifier: kennung)
-        for runde in 0..<2 {
-            if let element = treffer.allElementsBoundByIndex.first(where: { $0.exists && $0.isHittable }) { return element }
-            guard runde == 0 else { break }
-            let hoehe = app.windows.firstMatch.frame.height
-            guard treffer.allElementsBoundByIndex.contains(where: { $0.exists && $0.frame.minY > hoehe - 120 }) else { break }
-            app.swipeUp()
-            Thread.sleep(forTimeInterval: 0.5)
+        let treffer = app.descendants(matching: .any).matching(identifier: kennung).allElementsBoundByIndex
+        if let element = treffer.first(where: { $0.exists && $0.isHittable }) { return element }
+        for element in treffer where element.exists && !element.frame.isEmpty {
+            if insBild(element, rand: 120) { return element }
         }
         return nil
+    }
+
+    /// Auftrag WG: Schiebt ein Element ins Bild wie ein Mensch: Beginnt es weniger als `rand` Punkte über dem unteren Rand (darunter
+    /// oder hinter der Tab-Leiste), wird nach oben gewischt; endet es weniger als `rand` unter dem oberen Rand, nach unten. Jedes Mal
+    /// um etwa den Abstand zur Mitte, höchstens ein Drittel des Bildschirms, höchstens sechs Mal; bewegt sich nichts, hört es auf.
+    /// Liegt es im Bild und ist nur verdeckt (Glas), wird nicht gewischt. Antwort: Kann man es jetzt antippen?
+    @discardableResult
+    private func insBild(_ element: XCUIElement, rand: CGFloat) -> Bool {
+        for _ in 0..<6 {
+            guard element.exists else { return false }
+            if element.isHittable { return true }
+            let fenster = app.windows.firstMatch.frame
+            let rahmen = element.frame
+            guard !rahmen.isEmpty, !fenster.isEmpty else { return false }
+            // Richtung, in die der Finger zieht: nach oben (-1) holt Inhalt von unten herauf, nach unten (+1) von oben herab.
+            let richtung: CGFloat
+            if rahmen.minY > fenster.maxY - rand {
+                richtung = -1
+            } else if rahmen.maxY < fenster.minY + rand {
+                richtung = 1
+            } else {
+                return false
+            }
+            let strecke = min(fenster.height / 3, max(120, abs(rahmen.midY - fenster.midY)))
+            let null = app.coordinate(withNormalizedOffset: .zero)
+            let von = null.withOffset(CGVector(dx: fenster.midX, dy: fenster.midY - richtung * strecke / 2))
+            let bis = null.withOffset(CGVector(dx: fenster.midX, dy: fenster.midY + richtung * strecke / 2))
+            von.press(forDuration: 0.05, thenDragTo: bis)
+            Thread.sleep(forTimeInterval: 0.4)
+            guard element.exists, element.frame != rahmen else { break }
+        }
+        return element.exists && element.isHittable
+    }
+
+    /// Auftrag WG: Schaltet zurück, was am Anfang gewählt war und es jetzt nicht mehr ist (z. B. Rhythmus „Heute“ statt „Kalender“).
+    private func umschalterZurueck(_ kennungen: [String]) {
+        for kennung in kennungen {
+            let treffer = app.descendants(matching: .any).matching(identifier: kennung).allElementsBoundByIndex
+            guard let element = treffer.first(where: { $0.exists && $0.isHittable }), !element.isSelected else { continue }
+            element.tap()
+            Thread.sleep(forTimeInterval: 0.6)
+        }
     }
 
     private enum RundgangRueckweg { case zurueck, anOrt, feststeckend }
@@ -1250,6 +1320,14 @@ final class Rundgang: XCTestCase {
         return Int(zeile[bereich.upperBound...].prefix { $0.isNumber })
     }
 
+    /// Auftrag WG: „… stand 812 ms · Seite dreh › video · zuletzt Tipp bei 120,640 vor 35 ms“ → „Seite dreh › video · zuletzt …“;
+    /// nil bei Zeilen ohne Umstand (ältere App).
+    static func hauptFadenUmstand(_ zeile: String) -> String? {
+        guard let bereich = zeile.range(of: "[haupt-faden] stand "), let rest = zeile[bereich.upperBound...].range(of: " ms · ")
+        else { return nil }
+        return String(zeile[rest.upperBound...])
+    }
+
     /// Tippt einen Knopf der Film-Seite und liest, wie lange er bis zur Wirkung brauchte. Fehlt die Zeile, war der Tipp ohne
     /// Wirkung (oder, mit `mussZeile: false`, ein Weg ohne Messung wie Stopp im Nachlauf).
     private func tippeGemessen(_ stelle: RundgangStelle, knopf: String, grenzeMs: Int, mussZeile: Bool = true) throws {
@@ -1286,13 +1364,23 @@ final class Rundgang: XCTestCase {
             throw RundgangFehler(gesucht: "Protokoll der App unter " + protokollPfad, stattdessen: "nicht lesbar: ohne Messung")
         }
         let neu = protokollZeilen("haupt-faden").filter { !vorher.contains($0) }
-        let lange = neu.compactMap { Self.hauptFadenMs($0) }.filter { $0 > Self.grenzeTipp }
-        for ms in lange { zeiten.append(RundgangZeit(weg: wegNummer, was: "Haupt-Faden stand", ms: ms, grenzeMs: Self.grenzeTipp)) }
+        // Auftrag WG: Zu jedem Stillstand steht im Bericht, auf welcher Seite er war und was zuletzt getippt wurde.
+        var lange: [(ms: Int, umstand: String?)] = []
+        for zeile in neu {
+            guard let ms = Self.hauptFadenMs(zeile), ms > Self.grenzeTipp else { continue }
+            lange.append((ms: ms, umstand: Self.hauptFadenUmstand(zeile)))
+        }
+        for stillstand in lange {
+            zeiten.append(RundgangZeit(weg: wegNummer, was: "Haupt-Faden stand", ms: stillstand.ms, grenzeMs: Self.grenzeTipp))
+        }
         vermerk = "\(neu.count) Meldungen über 400 ms, \(lange.count) über \(Self.grenzeTipp) ms."
         if !lange.isEmpty {
+            let liste = lange.map { stillstand in
+                stillstand.umstand.map { "\(stillstand.ms) ms (\($0))" } ?? "\(stillstand.ms) ms"
+            }
             throw RundgangFehler(
                 gesucht: "kein Stillstand des Haupt-Fadens über \(Self.grenzeTipp) ms",
-                stattdessen: lange.map { String($0) }.joined(separator: ", ") + " ms")
+                stattdessen: liste.joined(separator: "; "))
         }
     }
 
@@ -1366,12 +1454,9 @@ final class Rundgang: XCTestCase {
     private func tippe(_ stelle: RundgangStelle, frist: TimeInterval = 10) throws {
         let element = try warteAuf(stelle, frist: frist)
         _ = warte(3) { element.isHittable }
-        // Liegt es unterhalb des Bildschirms (lange Liste), wie ein Mensch nach oben wischen.
-        let hoehe = app.windows.firstMatch.frame.height
-        for _ in 0..<4 where !element.isHittable && element.frame.minY > hoehe - 60 {
-            app.swipeUp()
-            Thread.sleep(forTimeInterval: 0.5)
-        }
+        // Liegt es außerhalb des Bildes (lange Liste, oben hinaus geschoben), wie ein Mensch hinein wischen (Auftrag WG: beide
+        // Richtungen, in kleinen Schritten statt eines weiten Wischers).
+        if !element.isHittable { insBild(element, rand: 60) }
         if element.isHittable {
             element.tap()
         } else {

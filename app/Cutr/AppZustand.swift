@@ -87,6 +87,9 @@ final class AppZustand {
     /// Der Bestand zu `daten` (Stand und Stand am Bild je Video, vom Kern). Wird mit jedem neuen Stand der Daten neu gerechnet.
     private(set) var bestand: Bestand
     private(set) var gewaehlteKanalId: Kennung?
+    /// Auftrag WG: wo sich die App den selbst gewählten Kanal über den Neustart merkt (auf dem iPhone die Einstellungen);
+    /// nil = nirgends (Katalog, Bilder, Beispiel).
+    var kanalMerker: KanalMerker?
     /// Echte Zahlen der Übersicht (Follower, Aufrufe je Tag); nil, solange es keine gibt.
     private(set) var echteUebersicht: UebersichtZahlen?
     /// Was Start zeigt: alle Plattformen zusammen oder eine (der Filter, gilt für die ganze Seite).
@@ -147,6 +150,8 @@ final class AppZustand {
     var drehWunsch: Kennung?
     /// Auftrag OP: „Stück dazufilmen“ auf der Seite eines Videos mit Plan: wie `drehWunsch`, aber jede Aufnahme wird ein neues Stück.
     var dazufilmenWunsch: Kennung?
+    /// Auftrag WG: „Schneiden“ (oder „Ansehen“ ohne Link) auf der Seite eines Videos: dieselbe Film-Seite, gleich im Schnitt.
+    var schnittWunsch: Kennung?
 
     init(daten: AppDaten, festesJetzt: Zeitpunkt? = nil, mitBeispielZahlen: Bool = false) {
         self.daten = daten
@@ -317,6 +322,7 @@ final class AppZustand {
     func waehleKanal(_ id: Kennung) {
         guard kanaele.contains(where: { $0.id == id }) else { return }
         setzeKanal(id)
+        kanalMerker?.merken(id)
     }
 
     private func setzeKanal(_ id: Kennung?) {
@@ -328,12 +334,18 @@ final class AppZustand {
         hervorhebung = nil
     }
 
-    /// Setzt neue Daten und rechnet den Bestand neu. Der gewählte Kanal bleibt, solange es ihn noch gibt.
+    /// Setzt neue Daten und rechnet den Bestand neu. Der gewählte Kanal bleibt, solange es ihn noch gibt; sonst kommt der zuletzt
+    /// selbst gewählte (Auftrag WG, Kern `KanalWahl`), sonst der erste.
     func uebernehmen(_ neu: AppDaten) {
+        uebernehmen(neu, bestand: Protokoll.arbeit("Bestand rechnen") { neu.bestand })
+    }
+
+    /// Auftrag WG: Setzt neue Daten mit ihrem schon gerechneten Bestand (der Abgleich rechnet ihn abseits des Haupt-Fadens).
+    func uebernehmen(_ neu: AppDaten, bestand neuerBestand: Bestand) {
         daten = neu
-        bestand = neu.bestand
+        bestand = neuerBestand
         if gewaehlterKanal == nil {
-            setzeKanal(kanaele.first?.id)
+            setzeKanal(KanalWahl.waehle(kanaele: neu.kanaele, jetzt: gewaehlteKanalId, gemerkt: kanalMerker?.lesen()))
         }
     }
 
@@ -583,6 +595,19 @@ enum VerlaufWert: String, CaseIterable, Sendable {
     }
 }
 
+/// Auftrag WG: wo der zuletzt selbst gewählte Kanal steht (Regel im Kern: `KanalWahl`).
+struct KanalMerker {
+    var lesen: @MainActor () -> Kennung?
+    var merken: @MainActor (Kennung) -> Void
+
+    /// Auf dem iPhone: in den Einstellungen der App (der Rundgang leert sie beim frischen Start mit).
+    static var geraet: KanalMerker {
+        KanalMerker(
+            lesen: { KanalWahl.lesen(UserDefaults.standard.string(forKey: KanalWahl.speicherSchluessel)) },
+            merken: { UserDefaults.standard.set($0.text, forKey: KanalWahl.speicherSchluessel) })
+    }
+}
+
 /// Welches Format gerade hervorgehoben ist (langes Drücken auf ein Video). `formatId` nil = „Einzeln“.
 struct Hervorhebung: Equatable, Sendable {
     let formatId: Kennung?
@@ -593,6 +618,7 @@ extension AppZustand {
     /// erst die Anmeldung, dann bei jedem Start zuerst die gespeicherten Daten.
     static func geraet(umgebung: AnmeldeUmgebung = .geraet) -> AppZustand {
         let zustand = AppZustand(daten: .leer)
+        zustand.kanalMerker = .geraet
         zustand.anmeldung = AnmeldeZustand(umgebung: umgebung, app: zustand)
         zustand.geraete = GeraeteDienst()
         return zustand

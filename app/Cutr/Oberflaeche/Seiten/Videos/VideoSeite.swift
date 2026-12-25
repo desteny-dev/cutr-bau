@@ -7,13 +7,15 @@ import DrehKern
 /// (Kapitel → Szenen → Abschnitte, mit einer Zeile Text je Szene; sie zeigt, was gedreht ist); online folgen die Beschreibung des
 /// Posts und die Hook-Kurve. „Gedreht x von y“ und die Timeline kommen aus einer Zählung im Kern (`SzenenZaehlung`).
 /// D10: Vom Plan zeigt die Seite nur Gliederung und Thema; ein Tipp auf die Plan-Karte öffnet die Plan-Seite. Ohne Plan steht
-/// dort der Eingang „Plan erstellen“. Sobald etwas gedreht ist, führt „Schneiden“ zur Schnitt-Seite (D11). Die Seite ist die Mitte: Plan, Drehen und Schneiden
-/// sind je eine eigene Seite, und jede führt hierher zurück.
-/// Die Seite rechnet nichts: Alle Angaben und Texte kommen aus dem Kern (`VideoSeiteInhalt`, `SchneidenEinstieg`).
+/// groß „Planen“. Auftrag WG: Der große Knopf ist immer der nächste sinnvolle Schritt (planen, drehen, schneiden, ansehen); Drehen,
+/// Schneiden und der Plan bleiben darunter erreichbar. „Schneiden“ öffnet die Film-Seite gleich im Schnitt. Die Seite ist die Mitte:
+/// Plan und Film-Seite führen hierher zurück.
+/// Die Seite rechnet nichts: Alle Angaben, Knöpfe und Texte kommen aus dem Kern (`VideoSeiteInhalt`, `VideoKnoepfe`).
 /// Die Leiste mit den Tabs steht auch hier (G2, A10: auf allen Ebenen eines Tabs; Kern: `TabLeiste`).
 struct VideoSeite: View {
     @Environment(AppZustand.self) private var zustand
     @Environment(\.dismiss) private var zurueck
+    @Environment(\.openURL) private var oeffneAdresse
     let videoId: Kennung
     /// Öffnet eine Seite tiefer (Plan, Plan erstellen, Schneiden) im Stapel des Tabs.
     let oeffne: (Ziel) -> Void
@@ -51,12 +53,10 @@ struct VideoSeite: View {
         if let vorschlag = Losfilmen.titelVorschlag(video: video, plan: plan) {
             titelVorschlagKarte(video, vorschlag: vorschlag)
         }
-        // Auftrag E01: „Drehen“ führt zur Dreh-Seite (die echte Dreh-Steuerung kommt mit E04). Ein Video, das online ist, wird nicht gedreht.
+        // Auftrag WG: Groß steht der nächste sinnvolle Schritt (planen, drehen, schneiden, ansehen); Drehen, Schneiden und der Plan
+        // bleiben darunter immer erreichbar (Kern: `VideoKnoepfe`).
+        knoepfe(inhalt.knoepfe)
         if inhalt.karte != .zahlen {
-            Knopf(DrehEinstieg.knopf, symbol: "video") {
-                zustand.drehWunsch = videoId
-            }
-            .accessibilityIdentifier(Bedienkennung.videoSeite("drehen"))
             // Auftrag OP: In ein Video mit Plan ein Stück dazufilmen (jede Aufnahme wird ein neues Stück hinter dem Plan).
             if Losfilmen.dazuMoeglich(plan: plan) {
                 Knopf(Losfilmen.dazuKnopf, symbol: "plus.rectangle.on.rectangle", art: .neben) {
@@ -75,19 +75,15 @@ struct VideoSeite: View {
                 .accessibilityIdentifier(Bedienkennung.videoSeite("plan"))
             }
         }
-        if SchneidenEinstieg.sichtbar(zaehlung: inhalt.timeline?.zaehlung) {
-            schneidenKarte
+        // Takes gibt es, sobald man schneiden kann.
+        if inhalt.knoepfe.haupt == .schneiden || inhalt.knoepfe.neben.contains(.schneiden) {
             takesKarte
         }
         if let beschreibung = inhalt.beschreibung {
             Karte { VideoBeschreibungBlock(beschreibung: beschreibung) }
         }
-        // Geplant ohne Plan (oder ohne Szenen): statt „Fehlt“ der Eingang, der den Plan anlegt (leere Stellen sind Eingänge).
-        if inhalt.karte == .plan, inhalt.timeline == nil {
-            Eingang("Plan erstellen", kennung: Bedienkennung.videoSeite("plan_erstellen")) {
-                oeffne(.planErstellen(videoId))
-            }
-        } else if !inhalt.fehlend.isEmpty, inhalt.timeline == nil {
+        // Geplant ohne Plan (oder ohne Szenen) führt der Knopf „Planen“ zum Plan; „Fehlt“ steht nur beim Material.
+        if inhalt.karte != .plan, !inhalt.fehlend.isEmpty, inhalt.timeline == nil {
             // Die Timeline zeigt selbst, was noch fehlt; „Fehlt“ steht nur, wo es keine Timeline gibt (Material).
             Karte { VideoFehltBlock(titel: inhalt.fehlend, warnt: inhalt.karte == .material) }
         }
@@ -189,18 +185,43 @@ struct VideoSeite: View {
         }
     }
 
-    // MARK: - Schneiden (D11: die Schnitt-Seite)
+    // MARK: - Knöpfe (Auftrag WG)
 
-    private var schneidenKarte: some View {
-        Karte {
-            Taste(haptik: .leicht, stil: .zeile, aktion: { oeffne(.schneiden(videoId)) }) {
-                Zeile(SchneidenEinstieg.titel, unten: {
-                    Nebentext(SchnittText.einstieg)
-                }, hinten: {
-                    ZeilenPfeil()
-                })
+    /// Der große Knopf und darunter die kleinen in einer Reihe. Welche es gibt, sagt der Kern; hier wird nur verdrahtet.
+    @ViewBuilder
+    private func knoepfe(_ knoepfe: VideoKnoepfe) -> some View {
+        if let haupt = knoepfe.haupt {
+            Knopf(haupt.titel, symbol: haupt.symbol) {
+                tippe(haupt, adresse: knoepfe.adresse)
             }
-            .accessibilityIdentifier(Bedienkennung.videoSeite("schneiden"))
+            .accessibilityIdentifier(Bedienkennung.videoSeite(haupt.kennungTeil))
+        }
+        if !knoepfe.neben.isEmpty {
+            HStack(spacing: Abstand.normal) {
+                ForEach(knoepfe.neben, id: \.self) { knopf in
+                    Knopf(knopf.titel, art: .neben, kompakt: true) {
+                        tippe(knopf, adresse: knoepfe.adresse)
+                    }
+                    .accessibilityIdentifier(Bedienkennung.videoSeite(knopf.kennungTeil))
+                }
+            }
+        }
+    }
+
+    /// Plan und Plan erstellen öffnen ihre Seite; Drehen und Schneiden die Film-Seite (Schneiden gleich im Schnitt);
+    /// Ansehen den Post, ohne Link den Schnitt.
+    private func tippe(_ knopf: VideoKnopf, adresse: String?) {
+        switch knopf {
+        case .planErstellen: oeffne(.planErstellen(videoId))
+        case .plan: oeffne(.plan(videoId))
+        case .drehen: zustand.drehWunsch = videoId
+        case .schneiden: zustand.schnittWunsch = videoId
+        case .ansehen:
+            if let adresse, let ziel = URL(string: adresse) {
+                oeffneAdresse(ziel)
+            } else {
+                zustand.schnittWunsch = videoId
+            }
         }
     }
 

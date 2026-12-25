@@ -21,7 +21,9 @@ public struct SchnittBeispiel: Sendable {
     /// - Parameter mitLuecke: Die Aufnahme von Stück 3 liegt nicht auf diesem iPhone (die Dateien des mittleren Drehs fehlen).
     /// - Parameter leer: Das Video ist angelegt und geplant, aber noch nichts gedreht.
     /// - Parameter einIPhone: Gedreht nur mit dem Regie-iPhone (Kamera D): keine Kamera B, kein Kamera-Wechsel.
-    public static func bauen(mitLuecke: Bool = false, leer: Bool = false, einIPhone: Bool = false) -> SchnittBeispiel {
+    /// - Parameter kurz: Auftrag WG: ein kurzer Film – nur der Einstieg (Stück 1 bis 3) in einem Dreh, zusammen wenige Sekunden,
+    ///   das erste Stück sehr kurz (Rundgang Build 16: kurze Stücke trafen nicht).
+    public static func bauen(mitLuecke: Bool = false, leer: Bool = false, einIPhone: Bool = false, kurz: Bool = false) -> SchnittBeispiel {
         let t1 = Teil(titel: "Begrüßung", art: .sprechen, text: ["Hallo, heute bauen wir einen Tisch."])
         let t2 = Teil(titel: "Das Werkzeug", art: .sprechen, text: ["Das braucht ihr dafür."])
         let t3 = Teil(titel: "Das Holz", art: .sprechen, text: ["Einen Tisch aus altem Holz."])
@@ -29,13 +31,14 @@ public struct SchnittBeispiel: Sendable {
         let t5 = Teil(titel: "Pressen", art: .sprechen, text: ["Dünn auftragen, dann pressen."])
         let t6 = Teil(titel: "Trocknen", art: .sprechen, text: ["Über Nacht trocknen lassen."])
         let videoId = Kennung()
-        let plan = Plan(videoId: videoId, abschnitte: [
-            Abschnitt(titel: "Einstieg", farbe: 1, zielDauerMs: 20_000, teile: [t1, t2, t3]),
+        let einstieg = Abschnitt(titel: "Einstieg", farbe: 1, zielDauerMs: 20_000, teile: [t1, t2, t3])
+        let plan = Plan(videoId: videoId, abschnitte: kurz ? [einstieg] : [
+            einstieg,
             Abschnitt(titel: "Bau", farbe: 2, zielDauerMs: 20_000, teile: [t4, t5, t6]),
         ])
         let video = Video(id: videoId, kanalId: Kennung(), titel: titel, zielLaengeMs: zielMs, stilleAuslassen: true,
                           angelegtAm: Zeitpunkt(millisekunden: 0))
-        let teile = [t1, t2, t3, t4, t5, t6].map { $0.id }
+        let teile = (kurz ? [t1, t2, t3] : [t1, t2, t3, t4, t5, t6]).map { $0.id }
         let regie = Kennung()
         let gD = Geraet(id: regie, name: "Regie", rolle: .regie, buchstabe: .d)
         let gB = Geraet(name: "Kamera B", rolle: .kamera, buchstabe: .b)
@@ -49,7 +52,14 @@ public struct SchnittBeispiel: Sendable {
         struct Lage { var von: Int; var bis: Int; var pause: (Int, Int)? = nil }
         struct Stueck { var teil: Teil; var takes: [Lage]; var bester: Int }
         struct DrehLage { var stuecke: [Stueck]; var ende: Int }
-        let drehLagen = [
+        let kurzLagen = [
+            DrehLage(stuecke: [
+                Stueck(teil: t1, takes: [Lage(von: 1_000, bis: 2_200)], bester: 0),
+                Stueck(teil: t2, takes: [Lage(von: 3_000, bis: 6_000)], bester: 0),
+                Stueck(teil: t3, takes: [Lage(von: 7_000, bis: 9_000)], bester: 0),
+            ], ende: 10_000),
+        ]
+        let langLagen = [
             DrehLage(stuecke: [
                 Stueck(teil: t1, takes: [Lage(von: 1_000, bis: 6_000)], bester: 0),
                 Stueck(teil: t2, takes: [Lage(von: 8_000, bis: 14_200), Lage(von: 16_000, bis: 21_800), Lage(von: 23_000, bis: 28_400)],
@@ -62,6 +72,7 @@ public struct SchnittBeispiel: Sendable {
                 Stueck(teil: t6, takes: [Lage(von: 30_000, bis: 36_800, pause: (2_200, 5_400))], bester: 0),
             ], ende: 38_000),
         ]
+        let drehLagen = kurz ? kurzLagen : langLagen
 
         var drehs: [DrehMitEreignissen] = []
         var clips: [Clip] = []

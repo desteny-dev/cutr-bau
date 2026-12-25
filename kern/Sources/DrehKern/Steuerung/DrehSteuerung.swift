@@ -45,7 +45,12 @@ public actor DrehSteuerung {
     private var countdown: (endeUhrMs: Int, art: DrehEingabe, start: DynamischerStart?)?
     /// Die Kamera wird gerade gestartet oder gestoppt: andere Befehle warten nicht, sie gehen nicht.
     private var kameraArbeit = false
+    /// WG: Die Kamera startet gerade (nur in `beginnen`).
+    private var kameraStartet = false
     private var hinweisText: String?
+    /// WG: Ein Abbruch der Kamera (Anruf, Sperren, andere App), der kam, während die Kamera gerade startete. Er wird nicht
+    /// verworfen, sondern gilt, sobald der Start durch ist: Sonst liefe die Aufnahme weiter, obwohl die Kamera schon aus ist.
+    private var abbruchWartet: KameraAbbruch?
     private var speicherWarnung: String?
     private var clips: [KameraClip] = []
     private var abbruchAufgabe: Task<Void, Never>?
@@ -622,6 +627,10 @@ public actor DrehSteuerung {
     /// nennt den Grund. Ohne offene Aufnahme passiert nichts.
     @discardableResult
     public func kameraAbbruch(_ grund: KameraAbbruch) async -> [Ereignis] {
+        if kameraArbeit, kameraStartet {
+            abbruchWartet = grund
+            return []
+        }
         guard ablauf.aufnahmeOffen, !kameraArbeit else { return [] }
         var neu = ablauf.offeneAufnahmeBeenden(nichtFruehrerAlsMs: ablauf.dreh.art == .dynamisch ? letztesWortEndeMs() : 0)
         hinweisText = SteuerungsSaetze.abbruch(grund)
@@ -697,7 +706,12 @@ public actor DrehSteuerung {
         guard let c = countdown else { return [] }
         countdown = nil
         kameraArbeit = true
-        defer { kameraArbeit = false }
+        kameraStartet = true
+        abbruchWartet = nil
+        defer {
+            kameraArbeit = false
+            kameraStartet = false
+        }
         let ersterStart = nullUhrMs == nil
         if ersterStart { nullUhrMs = uhrMs() }
         let t = ersterStart ? 0 : jetztMs()
@@ -740,6 +754,12 @@ public actor DrehSteuerung {
         await festhalten(neu)
         // G1 (A1): Die Kamera läuft, die Aufnahme ist offen: ab hier gehen die Knöpfe wieder, auch während der Zuhörer startet.
         kameraArbeit = false
+        kameraStartet = false
+        // WG: Kam beim Starten ein Abbruch, endet die Aufnahme jetzt; was bis dahin aufgenommen ist, bleibt.
+        if let grund = abbruchWartet {
+            abbruchWartet = nil
+            return neu + (await kameraAbbruch(grund))
+        }
         await zuhoerenStarten(lauf: lauf)
         return neu
     }

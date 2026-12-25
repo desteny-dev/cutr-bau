@@ -80,7 +80,11 @@ final class AbgleichTakt {
     private func woerterVormerken() async {
         let drehs = await dienst.drehsMitEreignissen().filter { $0.dreh.art == .dynamisch }
         guard !drehs.isEmpty else { return }
-        let material = TakeQuelle.material(drehs: drehs, geraete: [])
+        // Auftrag WG: Das Material liest die Clips und Transkripte aller Drehs aus Dateien; das geschieht abseits des Haupt-Fadens.
+        let ordner = AufnahmeAusruestung.ordner()
+        let material = await Task.detached(priority: .utility) {
+            TakeQuelle.material(drehs: drehs, geraete: [], ordner: ordner)
+        }.value
         _ = try? await dienst.woerterAnhaengen(clips: material.clips, transkripte: material.transkripte)
     }
 

@@ -127,6 +127,11 @@ public final class AufnahmeAblage: @unchecked Sendable {
         return try? Kodierung.lesen(Pegel.self, aus: daten)
     }
 
+    /// Auftrag WG: Die Namen der Dateien im Film-Ordner (leer, wenn er nicht lesbar ist). Liest die Platte: nicht auf dem Haupt-Faden.
+    public func filmDateien() -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: filmOrdner.path)) ?? []
+    }
+
     /// Die Drehs, von denen es Aufnahmen gibt.
     public func drehs() throws -> [Kennung] {
         let namen = try FileManager.default.contentsOfDirectory(atPath: drehOrdner.path)

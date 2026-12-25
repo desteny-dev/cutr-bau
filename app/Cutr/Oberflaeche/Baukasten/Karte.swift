@@ -80,6 +80,9 @@ struct Karte<Inhalt: View>: View {
                 .strokeBorder(Farbe.kartenKante.wert, lineWidth: Mass.haarlinie)
                 .allowsHitTesting(false)
         }
+        // Auftrag WG: Die Karte ist ein Behälter mit eigenen Elementen. Eine Kennung an der Karte gilt dann nur ihr, nicht jedem
+        // Kind (sonst hießen Kopf, Eck-Knopf und Zeilen wie die Karte).
+        .accessibilityElement(children: .contain)
     }
 }
 

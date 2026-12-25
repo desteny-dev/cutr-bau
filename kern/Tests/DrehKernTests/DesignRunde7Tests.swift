@@ -13,14 +13,14 @@ struct DesignRunde7Tests {
             video: BestandHilfen.video("Stand"), stand: stand, bildStand: bild, teileMitBrauchbaremTake: [])
     }
 
-    /// Welcher Knopf zu der Stufe gehört, die in der Leiste „dran“ ist.
+    /// Welcher Knopf zu der Stufe gehört, die in der Leiste „dran“ ist (Auftrag WG: planen, drehen, schneiden, ansehen).
     static func erwarteteHandlung(dran: VerlaufStufe?, bild: BildStand) -> VideoHandlung? {
-        guard let dran else { return nil }
+        guard let dran else { return .ansehen }
         switch dran {
-        case .geplant, .gedreht: return .drehen
-        case .imSchnitt: return .uebergabe
-        case .fertig: return .posten
-        case .online: return bild == .wartet ? nil : .posten
+        case .geplant: return .planen
+        case .gedreht: return .drehen
+        case .imSchnitt, .fertig: return .schneiden
+        case .online: return .ansehen
         }
     }
 
@@ -53,23 +53,23 @@ struct DesignRunde7Tests {
         }
     }
 
-    @Test("Gedreht mit Datei: Fertig ist erreicht, der Knopf heißt Posten; wartet ein Post, gibt es keinen")
+    @Test("Gedreht mit Datei: Fertig ist erreicht, der Knopf heißt Ansehen, auch wenn ein Post wartet")
     func gedrehtMitDatei() {
         let fertig = Self.bestand(.gedreht, .fertig)
         #expect(VideoVerlauf.erreichteStufe(bestand: fertig) == .fertig)
-        #expect(VideoVerlauf.handlung(bestand: fertig) == .posten)
+        #expect(VideoVerlauf.handlung(bestand: fertig) == .ansehen)
         let wartet = Self.bestand(.gedreht, .wartet)
-        #expect(VideoVerlauf.handlung(bestand: wartet) == nil)
+        #expect(VideoVerlauf.handlung(bestand: wartet) == .ansehen)
     }
 
-    @Test("Ein Short aus einem anderen Video mit Datei: Fertig, der Knopf heißt Posten (er wird nicht eigens gedreht)")
+    @Test("Ein Short aus einem anderen Video mit Datei: Fertig, der Knopf heißt Ansehen (er wird nicht eigens gedreht)")
     func shortMitDatei() {
         let lang = BestandHilfen.video("Lang")
         let kurz = BestandHilfen.video("Kurz", art: .short, originalId: lang.id)
         let eintrag = VideoBestand(
             video: kurz, stand: .idee, bildStand: .fertig, teileMitBrauchbaremTake: [])
         #expect(VideoVerlauf.erreichteStufe(bestand: eintrag) == .fertig)
-        #expect(VideoVerlauf.handlung(bestand: eintrag) == .posten)
+        #expect(VideoVerlauf.handlung(bestand: eintrag) == .ansehen)
     }
 
     // MARK: Geplant: Länge aus Text und Tempo

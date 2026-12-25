@@ -1,4 +1,5 @@
 import Foundation
+import DrehKern
 
 /// Das Technik-Protokoll: was Kamera, Erkennung und Oberfläche auf dem echten iPhone tun, mit Uhrzeit. Nur Technik (Winkel, Maße,
 /// Dauern, Fehler), nie Bild, Ton, Text oder gehörte Wörter. Es liegt nur auf dem iPhone, bis der Nutzer es selbst teilt
@@ -10,14 +11,33 @@ final class Protokoll: @unchecked Sendable {
 
     /// Ab dieser Größe fällt die ältere Hälfte weg.
     private static let hoechstensBytes = 400_000
-    /// So lange darf der Haupt-Faden stehen, ohne dass es im Protokoll steht (ms).
-    private static let hauptFadenGrenzeMs = 400
 
     let datei: URL
     private let warteschlange = DispatchQueue(label: "cutr.protokoll", qos: .utility)
     private var waechter: DispatchSourceTimer?
     /// Nur auf `warteschlange`: Uhr, zu der der Haupt-Faden zuletzt gefragt wurde; nil = er hat geantwortet.
     private var gefragtUm: Int?
+    /// Nur auf `warteschlange`: was bei der Frage galt, und die Arbeiten, die der Wächter während des Wartens auf dem Haupt-Faden sah.
+    private var beiFrage: Umstand?
+    private var gesehen: [String] = []
+
+    /// Auftrag WG: was gerade um den Haupt-Faden herum gilt. Der Haupt-Faden schreibt, der Wächter liest; nur unter `schloss`.
+    private let schloss = NSLock()
+    private var jetzt = Umstand()
+
+    private struct Umstand {
+        /// Der Tab (oder ein Stand wie „anmelden“), die Seiten darüber und der Modus der Film-Seite (nil = zu).
+        var ort: String?
+        var tiefe: [String] = []
+        var film: String?
+        var bedienung: String?
+        var bedienungUm: Int?
+        /// Benannte Arbeiten, die gerade auf dem Haupt-Faden laufen (innen zuletzt).
+        var arbeiten: [String] = []
+        var aktiv = true
+        /// Wie oft die App „aktiv“ verlassen hat (Hintergrund, Frage des Systems).
+        var verlassen = 0
+    }
 
     private init() {
         let ordner = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
@@ -37,6 +57,51 @@ final class Protokoll: @unchecked Sendable {
     /// Eine Zeile; darf von überall gerufen werden und wartet auf nichts.
     static func schreib(_ bereich: String, _ text: String) {
         geteilt.zeile(bereich, text)
+    }
+
+    /// Auftrag WG: Die Seite, die gerade offen ist: der Tab und die Seiten darüber (`Stillstand.seite`). Steht der Haupt-Faden still,
+    /// nennt die Zeile sie.
+    static func seite(ort: String, tiefe: [String] = []) {
+        geteilt.schloss.withLock {
+            geteilt.jetzt.ort = ort
+            geteilt.jetzt.tiefe = tiefe
+        }
+    }
+
+    /// Auftrag WG: Die Film-Seite ist in diesem Modus offen („dreh“, „schnitt“); nil = zu.
+    static func film(_ modus: String?) {
+        geteilt.schloss.withLock { geteilt.jetzt.film = modus }
+    }
+
+    /// Auftrag WG: Die letzte Bedienung („Tipp bei 120,640“, „Knopf start“), mit der Uhr, zu der sie ankam.
+    static func bedienung(_ text: String) {
+        let um = GeraetWerte.uhrMs()
+        geteilt.schloss.withLock {
+            geteilt.jetzt.bedienung = text
+            geteilt.jetzt.bedienungUm = um
+        }
+    }
+
+    /// Auftrag WG: Ist die App aktiv (vorn, ohne Frage des Systems darüber)? Zeit, in der sie es nicht war, zählt nicht als Stillstand.
+    static func aktiv(_ ja: Bool) {
+        geteilt.schloss.withLock {
+            if geteilt.jetzt.aktiv, !ja { geteilt.jetzt.verlassen += 1 }
+            geteilt.jetzt.aktiv = ja
+        }
+    }
+
+    /// Auftrag WG: Eine benannte Arbeit auf dem Haupt-Faden. Steht er während ihr still, nennt die Zeile sie; dauert sie selbst länger
+    /// als `Stillstand.arbeitGrenzeMs`, bekommt sie eine eigene Zeile („[arbeit] Bestand rechnen 230 ms“).
+    @discardableResult
+    static func arbeit<T>(_ name: String, _ tun: () throws -> T) rethrows -> T {
+        let start = GeraetWerte.uhrMs()
+        geteilt.schloss.withLock { geteilt.jetzt.arbeiten.append(name) }
+        defer {
+            geteilt.schloss.withLock { _ = geteilt.jetzt.arbeiten.popLast() }
+            let dauer = GeraetWerte.uhrMs() - start
+            if dauer > Stillstand.arbeitGrenzeMs { schreib("arbeit", "\(name) \(dauer) ms") }
+        }
+        return try tun()
     }
 
     /// Beim Start der App: eine Kopfzeile mit Gerät und Version, danach der Wächter für den Haupt-Faden.
@@ -87,18 +152,36 @@ final class Protokoll: @unchecked Sendable {
         }
     }
 
+    /// Nur auf `warteschlange`. Antwortet der Haupt-Faden noch nicht, merkt sich der Wächter, welche benannte Arbeit gerade auf ihm
+    /// läuft. Die Zeile nennt die Seite und die letzte Bedienung vom Ende des Stillstands: Ein Tipp, den der Haupt-Faden noch annahm,
+    /// bevor er stehen blieb, ist so dabei.
     private func hauptFadenFragen() {
-        guard gefragtUm == nil else { return }
+        let umstand = schloss.withLock { jetzt }
+        if gefragtUm != nil {
+            if let oben = umstand.arbeiten.last { gesehen.append(oben) }
+            return
+        }
         let um = GeraetWerte.uhrMs()
         gefragtUm = um
+        beiFrage = umstand
+        gesehen = umstand.arbeiten.last.map { [$0] } ?? []
         DispatchQueue.main.async { [self] in
             warteschlange.async { [self] in
                 let dauer = GeraetWerte.uhrMs() - um
+                let danach = schloss.withLock { jetzt }
+                let vorher = beiFrage ?? danach
+                let zeile = Stillstand.zeile(dauerMs: dauer, umstand: StillstandUmstand(
+                    seite: danach.ort.map { Stillstand.seite(ort: $0, tiefe: danach.tiefe, film: danach.film) },
+                    bedienung: danach.bedienung,
+                    bedienungVorMs: danach.bedienungUm.map { um - $0 },
+                    arbeiten: Stillstand.gesehen(gesehen),
+                    nichtAktiv: Stillstand.nichtAktiv(
+                        aktivBeiFrage: vorher.aktiv, aktivBeiAntwort: danach.aktiv,
+                        verlassenBeiFrage: vorher.verlassen, verlassenBeiAntwort: danach.verlassen)))
                 gefragtUm = nil
-                // Über einer Minute war die App im Hintergrund, nicht blockiert.
-                if dauer > Self.hauptFadenGrenzeMs, dauer < 60_000 {
-                    anhaengen(Date(), "haupt-faden", "stand \(dauer) ms")
-                }
+                beiFrage = nil
+                gesehen = []
+                if let zeile { anhaengen(Date(), "haupt-faden", zeile) }
             }
         }
     }

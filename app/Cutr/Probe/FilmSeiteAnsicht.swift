@@ -404,6 +404,7 @@ struct FilmSeitenAnsicht: View {
                     }
                 }
                 .transition(.opacity)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(Bedienkennung.film("info_offen"))
             }
         }
@@ -460,13 +461,21 @@ struct FilmSeitenAnsicht: View {
     /// Ein Griff zwischen zwei Zonen: ein kleiner Strich, 44 pt Tippfläche. Ziehen verschiebt die Grenze und schiebt, wenn der
     /// Nachbar am kleinsten ist, den nächsten Griff mit (Nachtrag 1); zurückziehen stellt alles wieder her.
     private func griff(_ art: FilmZonen.Griff, zonen: FilmZonen, mitText: Bool) -> some View {
-        Capsule()
+        // Auftrag WG: Der Griff über der Timeline ragt nur nach oben, damit die Kapitel-Zeile antippbar bleibt (Kern).
+        let ueber = FilmZonen.tippUeberstand(
+            art, mitText: mitText, tipp: Double(Mass.tippMin), luecke: Double(Mass.aufnahmeGriffLuecke))
+        let oben = CGFloat(ueber.oben)
+        let unten = CGFloat(ueber.unten)
+        return Capsule()
             .fill(Farbe.nebentext.wert)
             .frame(width: Mass.aufnahmeGriffStrich.width, height: Mass.aufnahmeGriffStrich.height)
             .frame(maxWidth: .infinity)
-            .frame(height: Mass.tippMin)
+            .frame(height: Mass.aufnahmeGriffLuecke)
+            .padding(.top, oben)
+            .padding(.bottom, unten)
             .contentShape(Rectangle())
-            .padding(.vertical, -(Mass.tippMin - Mass.aufnahmeGriffLuecke) / 2)
+            .padding(.top, -oben)
+            .padding(.bottom, -unten)
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { wert in
@@ -503,6 +512,8 @@ struct FilmSeitenAnsicht: View {
             bildInhalt
                 // RG3: Die Kennung nur am Bild, nicht an den Knöpfen darauf. An einem Behälter überschreibt sie die Kennungen aller
                 // Kinder (Mac-Lauf: vorn/hinten, Kamera-Zeichen und Stichworte hießen „film_bild“, der Rundgang fand sie nicht).
+                // Auftrag WG: Auch im Bild selbst liegen Teile mit eigener Kennung (Titelkarte): ein Behälter, vor_push prüft das.
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(Bedienkennung.film("bild"))
             bildEcken
         }
@@ -566,7 +577,7 @@ struct FilmSeitenAnsicht: View {
                 Spacer(minLength: 0)
                 HStack(alignment: .bottom) {
                     if !mitPlan, stand.modus == .dreh {
-                        bildKnopf("pencil", vorlesen: "Stichworte", stelle: "stichworte") {
+                        bildKnopf("list.bullet", vorlesen: "Stichworte", stelle: "stichworte") {
                             stichwortText = stichworte.joined(separator: "\n")
                             blatt = .stichworte
                         }
@@ -690,6 +701,7 @@ struct FilmSeitenAnsicht: View {
         }
         .padding(Abstand.normal)
         .background(Farbe.karte.wert, in: Rundung.rund(Radius.kachelBild))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Bedienkennung.film("problem"))
     }
 
@@ -737,6 +749,8 @@ struct FilmSeitenAnsicht: View {
             .accessibilityLabel("Text einstellen")
             .accessibilityIdentifier(Bedienkennung.film("aa"))
         }
+        // Auftrag WG (Rundgang Build 16): ohne `.contain` hieß „Aa“ wie seine Umgebung, „film_text“.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Bedienkennung.film("text"))
     }
 

@@ -66,13 +66,17 @@ extension AnmeldeUmgebung {
             adresseMerken: { _ in },
             email: { UserDefaults.standard.string(forKey: AnmeldeUmgebung.emailSchluessel) },
             emailMerken: { UserDefaults.standard.set($0, forKey: AnmeldeUmgebung.emailSchluessel) },
-            dienstBauen: { _ in
-                let vorbereiten = ProcessInfo.processInfo.arguments.contains(RundgangStart.vorbereitetSchalter)
-                let netz = RundgangNetz(sitzung: Sitzung(dienst: RundgangStart.sitzungDienst), vorbereiten: vorbereiten)
-                return try AbgleichDienst(speicher: try DateiSpeicher(), netz: netz)
-            },
-            hatNetz: { true }
+            dienstBauen: { _ in try AnmeldeUmgebung.rundgangDienst() },
+            hatNetz: { true },
+            dienstAbseits: { _ in try AnmeldeUmgebung.rundgangDienst() }
         )
+    }
+
+    /// Auftrag WG: wie auf dem iPhone abseits des Haupt-Fadens gebaut (`dienstAbseits`), damit der Rundgang dasselbe misst.
+    private static func rundgangDienst() throws -> AbgleichDienst {
+        let vorbereiten = ProcessInfo.processInfo.arguments.contains(RundgangStart.vorbereitetSchalter)
+        let netz = RundgangNetz(sitzung: Sitzung(dienst: RundgangStart.sitzungDienst), vorbereiten: vorbereiten)
+        return try AbgleichDienst(speicher: try DateiSpeicher(), netz: netz)
     }
 }
 #endif

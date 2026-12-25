@@ -87,19 +87,39 @@ struct SLTests {
         #expect(nurTag.tag == 2)
     }
 
-    @Test("Platz: zu wenig – eine Zeile „+ n weitere“, das jüngste ohne Termin bleibt sichtbar")
+    @Test("Platz: zu wenig – „+ n weitere“ im Kopf „Ohne Termin“, das jüngste ohne Termin bleibt sichtbar")
     func teilungKnapp() {
         let h = DrehFlaeche.zeilenHoehe
         let kopf = 30.0
+        // Auftrag WG: drei Plätze, alle für Videos (vorher ging einer an die Zeile „+ n weitere“).
         let knapp = DrehFlaeche.teilung(frei: h * 3 + kopf, tag: 5, ohneTermin: 3, vorne: 0, kopf: kopf)
         #expect(knapp.ohneTermin == 1)
-        #expect(knapp.tag == 1)
-        #expect(knapp.tag + knapp.ohneTermin + knapp.weitere == 8)
+        #expect(knapp.tag == 2)
+        #expect(knapp.weitere == 5)
+        #expect(knapp.weitereImKopf)
+        #expect(!knapp.weitereZeile)
         // Wenig auf dem Tag: der Platz geht an die übrigen ohne Termin.
         let wenigTag = DrehFlaeche.teilung(frei: h * 4 + kopf, tag: 1, ohneTermin: 5, vorne: 0, kopf: kopf)
         #expect(wenigTag.tag == 1)
-        #expect(wenigTag.ohneTermin == 2)
-        #expect(wenigTag.weitere == 3)
+        #expect(wenigTag.ohneTermin == 3)
+        #expect(wenigTag.weitere == 2)
+    }
+
+    @Test("WG: Platz wie im Katalog dreh_ohne_termin – ein Video am Tag, fünf ohne Termin, gut drei Zeilen frei: zwei ohne Termin")
+    func teilungWieImKatalog() {
+        let h = DrehFlaeche.zeilenHoehe
+        let kopf = 32.0
+        let teilung = DrehFlaeche.teilung(frei: h * 3 + kopf + 34, tag: 1, ohneTermin: 5, vorne: 0, kopf: kopf)
+        #expect(teilung == DrehFlaeche.TagesTeilung(tag: 1, ohneTermin: 2, weitere: 3, weitereImKopf: true))
+    }
+
+    @Test("WG: Ohne Videos ohne Termin gibt es keinen Kopf; „+ n weitere“ ist dann die letzte Zeile")
+    func teilungOhneKopf() {
+        let h = DrehFlaeche.zeilenHoehe
+        let teilung = DrehFlaeche.teilung(frei: h * 3, tag: 5, ohneTermin: 0, vorne: 0, kopf: 30)
+        #expect(teilung == DrehFlaeche.TagesTeilung(tag: 2, ohneTermin: 0, weitere: 3))
+        #expect(teilung.weitereZeile)
+        #expect(!teilung.kopf)
     }
 
     @Test("Platz: Ein leerer Tag kostet die Zeile davor (Eingang), die Videos ohne Termin stehen darunter")
@@ -110,8 +130,9 @@ struct SLTests {
         let leer = DrehFlaeche.teilung(frei: vorne + kopf + h * 2, tag: 0, ohneTermin: 2, vorne: vorne, kopf: kopf)
         #expect(leer == DrehFlaeche.TagesTeilung(tag: 0, ohneTermin: 2, weitere: 0))
         let zuKlein = DrehFlaeche.teilung(frei: vorne + kopf + h * 2, tag: 0, ohneTermin: 4, vorne: vorne, kopf: kopf)
-        #expect(zuKlein.ohneTermin == 1)
-        #expect(zuKlein.weitere == 3)
+        #expect(zuKlein.ohneTermin == 2)
+        #expect(zuKlein.weitere == 2)
+        #expect(zuKlein.weitereImKopf)
     }
 }
 

@@ -30,7 +30,7 @@ struct DesignRunde5Tests {
         #expect(liste.filter(\.istDran).count == 1)
     }
 
-    @Test("Ein Video ohne Plan: nichts erreicht, Geplant ist dran, ohne Zeiten; der Knopf heißt Drehen")
+    @Test("Ein Video ohne Plan: nichts erreicht, Geplant ist dran, ohne Zeiten; der Knopf heißt Planen (Auftrag WG)")
     func nurEineIdee() throws {
         let video = H.video("Idee")
         let eintrag = try #require(Self.bestand(video))
@@ -38,7 +38,7 @@ struct DesignRunde5Tests {
         #expect(liste.allSatisfy { !$0.erreicht })
         #expect(liste.first?.istDran == true)
         #expect(liste.allSatisfy { $0.zeit == nil && $0.zeitText == nil })
-        #expect(VideoVerlauf.handlung(bestand: eintrag) == .drehen)
+        #expect(VideoVerlauf.handlung(bestand: eintrag) == .planen)
     }
 
     @Test("Drei Teile, einer gedreht: Geplant erreicht mit Tag, Gedreht ist dran mit „x von y Teilen“")
@@ -77,7 +77,7 @@ struct DesignRunde5Tests {
         #expect(gedreht.zusatz == erwartetZusatz)
     }
 
-    @Test("Alles gedreht: Gedreht erreicht mit dem Tag des Drehs, Im Schnitt ist dran, der Knopf heißt Übergabe")
+    @Test("Alles gedreht: Gedreht erreicht mit dem Tag des Drehs, Im Schnitt ist dran, der Knopf heißt Schneiden")
     func alleGedreht() throws {
         let video = H.video("Alles")
         let hook = H.sprechen("Hook")
@@ -94,7 +94,7 @@ struct DesignRunde5Tests {
         #expect(gedreht.zeit == drehZeit)
         #expect(gedreht.zusatz == erwartetZusatz)
         #expect(schnitt.istDran)
-        #expect(VideoVerlauf.handlung(bestand: eintrag) == .uebergabe)
+        #expect(VideoVerlauf.handlung(bestand: eintrag) == .schneiden)
     }
 
     @Test("Ein Dreh eines anderen Videos gibt dem Schritt „Gedreht“ keinen Tag")
@@ -113,7 +113,7 @@ struct DesignRunde5Tests {
         #expect(gedreht.zeit == nil)
     }
 
-    @Test("Übergeben: Im Schnitt erreicht mit dem Tag der Übergabe; der Knopf heißt Posten")
+    @Test("Übergeben: Im Schnitt erreicht mit dem Tag der Übergabe; der Knopf heißt weiter Schneiden")
     func uebergeben() throws {
         var video = H.video("Übergeben")
         let tag = Zeitpunkt(millisekunden: 1_799_000_000_000)
@@ -125,10 +125,10 @@ struct DesignRunde5Tests {
         #expect(schnitt.zeit == tag)
         #expect(schnitt.zeitText == Zahlen.zeitText(tag, jetzt: Self.jetzt))
         #expect(liste.first { $0.stufe == .fertig }?.istDran == true)
-        #expect(VideoVerlauf.handlung(bestand: eintrag) == .posten)
+        #expect(VideoVerlauf.handlung(bestand: eintrag) == .schneiden)
     }
 
-    @Test("Eine fertige Datei: Fertig erreicht, der Knopf heißt Posten; wartet ein Post, gibt es keinen Knopf")
+    @Test("Eine fertige Datei: Fertig erreicht, der Knopf heißt Ansehen, auch wenn ein Post wartet")
     func fertigUndWartet() throws {
         var video = H.video("Datei")
         video.zumSchnittUebergebenAm = Zeitpunkt(millisekunden: 1_799_000_000_000)
@@ -136,15 +136,15 @@ struct DesignRunde5Tests {
         let fertig = try #require(Self.bestand(video, blaetter: [blatt]))
         #expect(fertig.bildStand == .fertig)
         #expect(Self.schritte(fertig).first { $0.stufe == .fertig }?.erreicht == true)
-        #expect(VideoVerlauf.handlung(bestand: fertig) == .posten)
+        #expect(VideoVerlauf.handlung(bestand: fertig) == .ansehen)
 
         let lauf = H.lauf(video, .wartetAufPC)
         let wartet = try #require(Self.bestand(video, blaetter: [blatt], laeufe: [lauf]))
         #expect(wartet.bildStand == .wartet)
-        #expect(VideoVerlauf.handlung(bestand: wartet) == nil)
+        #expect(VideoVerlauf.handlung(bestand: wartet) == .ansehen)
     }
 
-    @Test("Online: alle Schritte erreicht, keiner dran, der Tag ist der erste Post, kein Knopf")
+    @Test("Online: alle Schritte erreicht, keiner dran, der Tag ist der erste Post, der Knopf heißt Ansehen")
     func online() throws {
         let post = K.post(.youtube, "2026-12-01T10:00:00.000Z")
         let spaeter = K.post(.instagram, "2026-12-03T10:00:00.000Z")
@@ -155,14 +155,14 @@ struct DesignRunde5Tests {
         #expect(liste.allSatisfy { $0.erreicht })
         #expect(liste.allSatisfy { !$0.istDran })
         #expect(liste.last?.zeit == post.zeit)
-        #expect(VideoVerlauf.handlung(bestand: eintrag) == nil)
+        #expect(VideoVerlauf.handlung(bestand: eintrag) == .ansehen)
     }
 
-    @Test("Ein Video, das aus einem anderen stammt, hat als Knopf gleich Posten")
+    @Test("Ein Video, das aus einem anderen stammt und keine eigene Datei hat, hat keinen großen Knopf")
     func ausAnderemVideo() throws {
         let video = H.video("Short")
         let eintrag = try #require(Self.bestand(video))
-        #expect(VideoVerlauf.handlung(bestand: eintrag, stammtAusAnderemVideo: true) == .posten)
+        #expect(VideoVerlauf.handlung(bestand: eintrag, stammtAusAnderemVideo: true) == nil)
     }
 
     // MARK: Zahlen je Post

@@ -112,11 +112,39 @@ struct Geruest: View {
         (pfade[ort] ?? []).isEmpty
     }
 
+    /// Auftrag WG: Wo man gerade ist, für das Protokoll: der Tab (oder die Anmeldung) und die Seiten darüber. Die Namen sind die der
+    /// Fälle von `Ziel`; Werte darin (Kennungen) lässt der Kern weg (`Stillstand.seite`). Die Film-Seite meldet sich selbst.
+    private var protokollSeite: ProtokollSeite {
+        if zustand.geraete.rolle == .kamera { return ProtokollSeite(ort: "kamera", tiefe: []) }
+        switch zustand.anmeldung?.phase ?? .app {
+        case .start:
+            return ProtokollSeite(ort: "start", tiefe: [])
+        case .anmelden:
+            return ProtokollSeite(ort: "anmelden", tiefe: [String(describing: zustand.anmeldung?.schritt ?? .email)])
+        case .app:
+            var tiefe = (pfade[ort] ?? []).map { String(describing: $0) }
+            if let blatt = zustand.anlegeBlatt { tiefe.append(String(describing: blatt)) }
+            if kanalOffen { tiefe.append("kanalwahl") }
+            return ProtokollSeite(ort: ort.rawValue, tiefe: tiefe)
+        }
+    }
+
     /// Wurzel der App (Auftrag VA1): erst die Anmeldung, wenn es kein Konto gibt, sonst gleich die App mit den gespeicherten Daten.
     /// Ohne `zustand.anmeldung` (Beispiel-Modus, Bilder) gibt es nie eine Anmeldung.
     var body: some View {
         wurzel
             .tint(Farbe.akzent.wert)
+            // Auftrag WG: Steht der Haupt-Faden still, nennt das Protokoll die Seite, die letzte Berührung und ob die App aktiv war.
+            .background(BedienSpur())
+            .onChange(of: protokollSeite, initial: true) { _, neu in
+                Protokoll.seite(ort: neu.ort, tiefe: neu.tiefe)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                Protokoll.aktiv(false)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                Protokoll.aktiv(true)
+            }
             .task { await zustand.anmeldung?.starten() }
             .task { await zustand.geraete.appStart() }
             // Auftrag E05: Nach dem Wechsel der Rolle steht hier eine andere Wurzel; der Hinweis „Rückgängig“ hängt darum hier.
@@ -265,6 +293,12 @@ struct Geruest: View {
             zustand.dazufilmenWunsch = nil
             geheZumDreh(neu, dazu: true)
         }
+        // Auftrag WG: „Schneiden“ öffnet die Film-Seite direkt im Schnitt.
+        .onChange(of: zustand.schnittWunsch) { _, neu in
+            guard let neu else { return }
+            zustand.schnittWunsch = nil
+            geheZumDreh(neu, schnitt: true)
+        }
         .bestaetigung(
             istOffen: $hindernisOffen, titel: DrehEinstieg.knopf, text: drehHindernis?.satz ?? "",
             bestaetigenTitel: drehHindernis?.knopf ?? "", kennung: Bedienkennung.drehTab("hindernis"),
@@ -294,7 +328,8 @@ struct Geruest: View {
     /// Wechselt in den Tab Dreh und zeigt dort den Tag des Videos (Kern: `DrehEinstieg.tag`). E04: Mit Konto und Plan geht
     /// darüber gleich die Dreh-Seite des Videos auf (im Beispiel-Modus gibt es keinen Aufnahme-Dienst, dort bleibt der Tab).
     /// Auftrag OP: `dazu` – jede Aufnahme wird ein neues Stück (`DrehLauf.machen(dazu:)`).
-    private func geheZumDreh(_ videoId: Kennung, dazu: Bool = false) {
+    /// Auftrag WG: `schnitt` – die Film-Seite geht gleich im Schnitt auf.
+    private func geheZumDreh(_ videoId: Kennung, dazu: Bool = false, schnitt: Bool = false) {
         if let video = zustand.daten.videos.first(where: { $0.id == videoId }) {
             zustand.waehle(drehTag: DrehEinstieg.tag(video: video, heute: zustand.heute))
         }
@@ -303,6 +338,7 @@ struct Geruest: View {
         guard drehLauf == nil else { return }
         if let lauf = DrehLauf.machen(videoId: videoId, zustand: zustand, dazu: dazu) {
             lauf.schliessen = { drehLauf = nil }
+            if schnitt { lauf.modusWechseln(.schnitt) }
             drehLauf = lauf
         } else if let hindernis = DrehEinstieg.hindernis(
             angemeldet: zustand.anmeldung?.takt != nil,

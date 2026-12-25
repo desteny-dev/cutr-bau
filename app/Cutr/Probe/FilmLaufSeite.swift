@@ -11,12 +11,14 @@ struct FilmLaufSeite: View {
     /// Blatt über dem Dreh (Auftrag FP2: Takes öffnen und schließen lässt den Dreh offen).
     var oeffne: (Ziel) -> Void = { _ in }
     @Environment(\.openURL) private var oeffneAdresse
+    @Environment(\.scenePhase) private var szene
     @State private var takesOffen = false
 
     var body: some View {
         Group {
-            if let eingabe = lauf.eingabe {
-                let stand = FilmSeite.bauen(eingabe)
+            // Auftrag WG: Beides wird bei jedem Zeichnen gerechnet; dauert es lange, steht es im Protokoll (`Protokoll.arbeit`).
+            if let eingabe = Protokoll.arbeit("Film-Eingabe", { lauf.eingabe }) {
+                let stand = Protokoll.arbeit("Film-Seite bauen") { FilmSeite.bauen(eingabe) }
                 FilmSeitenAnsicht(
                     stand: stand, mitPlan: lauf.mitPlan, kamera: AnyView(kamerabild), film: filmbild,
                     textModus: lauf.textModus, schriftStufe: lauf.schriftStufe, stichworte: lauf.freiStichworte,
@@ -33,6 +35,17 @@ struct FilmLaufSeite: View {
             }
         }
         .task { await lauf.oeffnen() }
+        // Auftrag WG: Das Protokoll weiß, dass die Film-Seite offen ist und in welchem Modus (für Zeilen zu einem Stillstand).
+        .onChange(of: lauf.sitzung.modus, initial: true) { _, neu in Protokoll.film(neu.rawValue) }
+        .onDisappear { Protokoll.film(nil) }
+        // Auftrag WG: App-Wechsel, Sperren, Anruf: Das bis dahin Gedrehte wird gesichert (mit der Frist, die iOS dafür gibt).
+        .onChange(of: szene) { _, neu in
+            guard neu == .background else { return }
+            let frist = UIApplication.shared.beginBackgroundTask(withName: "Aufnahme sichern")
+            lauf.hintergrund {
+                if frist != .invalid { UIApplication.shared.endBackgroundTask(frist) }
+            }
+        }
         // Auftrag FP2: Nach dem Löschen eines Stücks steht kurz „Rückgängig“ da.
         .rueckgaengigHinweis(Binding(get: { lauf.loeschHinweis }, set: { lauf.loeschHinweis = $0 })) { _ in
             lauf.stueckZurueckholen()

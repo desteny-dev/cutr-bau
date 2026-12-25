@@ -95,7 +95,7 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
                     }
                     let ohne = zustand.drehOhneTermin
                     if !ohne.isEmpty {
-                        ohneTerminKopf
+                        ohneTerminKopf(weitere: 0)
                         ForEach(ohne, id: \.video.id) { eintrag in
                             DrehVideoZeile(eintrag: eintrag) {
                                 tagOffen = false
@@ -278,7 +278,8 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
                             vorne: liste.isEmpty ? Double(vorneHoehe(spaeter: spaeter)) : 0, kopf: Double(Mass.drehOhneKopf))
                         zeilen(
                             tag: Array(liste.prefix(teilung.tag)), tagLeer: liste.isEmpty,
-                            ohne: Array(ohne.prefix(teilung.ohneTermin)), spaeter: spaeter, weitere: teilung.weitere)
+                            ohne: Array(ohne.prefix(teilung.ohneTermin)), spaeter: spaeter, weitere: teilung.weitere,
+                            weitereImKopf: teilung.weitereImKopf)
                     }
                     .padding(.bottom, Abstand.mittel)
             } else {
@@ -307,8 +308,11 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
     }
 
     /// Die Zeilen: die des Tags (leer: Eingang bzw. „Nichts“ in fester Höhe), dann Kopf „Ohne Termin“ mit seinen Zeilen, zuletzt
-    /// „+ 2 weitere“ (öffnet alle). Wie viele Zeilen je Teil, rechnet der Kern (`DrehFlaeche.teilung`).
-    private func zeilen(tag: [DrehEintrag], tagLeer: Bool, ohne: [DrehEintrag], spaeter: Bool, weitere: Int) -> some View {
+    /// „+ 2 weitere“ (öffnet alle). Wie viele Zeilen je Teil, rechnet der Kern (`DrehFlaeche.teilung`); Auftrag WG: steht der Kopf
+    /// „Ohne Termin“, steht „+ 2 weitere“ rechts in ihm statt in einer eigenen Zeile.
+    private func zeilen(
+        tag: [DrehEintrag], tagLeer: Bool, ohne: [DrehEintrag], spaeter: Bool, weitere: Int, weitereImKopf: Bool = false
+    ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if tagLeer {
                 leererTag(spaeter: spaeter)
@@ -321,12 +325,12 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
                 DrehVideoZeile(eintrag: eintrag, knapp: true) { oeffne(.video(eintrag.video.id)) }
             }
             if !ohne.isEmpty {
-                ohneTerminKopf
+                ohneTerminKopf(weitere: weitereImKopf ? weitere : 0)
                 ForEach(ohne, id: \.video.id) { eintrag in
                     DrehVideoZeile(eintrag: eintrag, knapp: true) { oeffne(.video(eintrag.video.id)) }
                 }
             }
-            if let text = DrehFlaeche.weitereText(weitere) {
+            if !weitereImKopf, let text = DrehFlaeche.weitereText(weitere) {
                 Taste(haptik: .leicht, stil: .zeile, aktion: { tagOffen = true }) {
                     HStack(spacing: Abstand.normal) {
                         Text(text)
@@ -346,14 +350,32 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
         }
     }
 
-    /// Der Kopf über den Videos ohne Termin (Wort aus dem Kern).
-    private var ohneTerminKopf: some View {
-        Beschriftung(DrehFlaeche.ohneTerminKopf)
-            .frame(maxWidth: .infinity, alignment: .bottomLeading)
-            .frame(height: Mass.drehOhneKopf, alignment: .bottomLeading)
-            .padding(.horizontal, Abstand.rand)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier(Bedienkennung.drehTab("ohne_termin"))
+    /// Der Kopf über den Videos ohne Termin (Wort aus dem Kern); rechts „+ 2 weitere“, wenn nicht alle Videos Platz haben
+    /// (Auftrag WG, öffnet alle wie die Zeile).
+    private func ohneTerminKopf(weitere: Int) -> some View {
+        HStack(alignment: .lastTextBaseline, spacing: Abstand.normal) {
+            Beschriftung(DrehFlaeche.ohneTerminKopf)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier(Bedienkennung.drehTab("ohne_termin"))
+            Spacer(minLength: Abstand.mittel)
+            if let text = DrehFlaeche.weitereText(weitere) {
+                Taste(haptik: .leicht, aktion: { tagOffen = true }) {
+                    HStack(spacing: Abstand.klein) {
+                        Text(text)
+                            .font(Schrift.chip.font)
+                            .foregroundStyle(Farbe.akzent.wert)
+                            .lineLimit(1)
+                        ZeilenPfeil()
+                    }
+                    .frame(minHeight: Mass.drehOhneKopf, alignment: .bottom)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier(Bedienkennung.drehTab("tag_weitere"))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .bottomLeading)
+        .frame(height: Mass.drehOhneKopf, alignment: .bottomLeading)
+        .padding(.horizontal, Abstand.rand)
     }
 
     // MARK: - Unten fest

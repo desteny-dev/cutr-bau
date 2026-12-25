@@ -161,6 +161,9 @@ struct AnmeldeUmgebung {
     var dienstBauen: @MainActor (URL) throws -> AbgleichDienst
     /// Hat das iPhone gerade Netz? Nur um „kein Netz“ von „Adresse falsch“ zu unterscheiden.
     var hatNetz: @MainActor () -> Bool
+    /// Auftrag WG: Derselbe Abgleich, aber abseits des Haupt-Fadens gebaut (er liest beim Bauen jede gespeicherte Datei; beim Start
+    /// stand der Haupt-Faden dafür still). nil = `dienstBauen` auf dem Haupt-Faden (Tests).
+    var dienstAbseits: (@Sendable (URL) throws -> AbgleichDienst)? = nil
 
     static let emailSchluessel = "cutr.konto_email"
 
@@ -171,12 +174,16 @@ struct AnmeldeUmgebung {
             adresseMerken: { ServerAdresse.setzen($0) },
             email: { UserDefaults.standard.string(forKey: AnmeldeUmgebung.emailSchluessel) },
             emailMerken: { UserDefaults.standard.set($0, forKey: AnmeldeUmgebung.emailSchluessel) },
-            dienstBauen: { adresse in
-                let netz = ServerNetz(adresse: adresse, sitzung: Sitzung())
-                return try AbgleichDienst(speicher: try DateiSpeicher(), netz: netz)
-            },
-            hatNetz: { NetzWaechter.gemeinsam.hatNetz }
+            dienstBauen: { adresse in try AnmeldeUmgebung.geraetDienst(adresse) },
+            hatNetz: { NetzWaechter.gemeinsam.hatNetz },
+            dienstAbseits: { adresse in try AnmeldeUmgebung.geraetDienst(adresse) }
         )
+    }
+
+    /// Der Abgleich auf dem iPhone: Speicher der App, Sitzung im Schlüsselbund, Netz zur Adresse.
+    private static func geraetDienst(_ adresse: URL) throws -> AbgleichDienst {
+        let netz = ServerNetz(adresse: adresse, sitzung: Sitzung())
+        return try AbgleichDienst(speicher: try DateiSpeicher(), netz: netz)
     }
 
     /// Für die Bilder: nichts wird gemerkt, nichts gebaut.
@@ -257,6 +264,10 @@ final class AnmeldeZustand {
     @ObservationIgnored private var dienst: AbgleichDienst?
     @ObservationIgnored private(set) var takt: AbgleichTakt?
     @ObservationIgnored private var trennenAufgaben: [String: Task<Void, Never>] = [:]
+    /// Auftrag WG: Nummer der zuletzt begonnenen und der zuletzt gezeigten Übernahme. Die Daten werden abseits gerechnet; kommt eine
+    /// ältere Übernahme nach einer neueren an, bleibt die neuere stehen (sie hat die späteren Daten gelesen).
+    @ObservationIgnored private var uebernahmeBegonnen = 0
+    @ObservationIgnored private var uebernahmeGezeigt = 0
 
     init(umgebung: AnmeldeUmgebung = .geraet, app: AppZustand? = nil) {
         self.umgebung = umgebung
@@ -316,7 +327,7 @@ final class AnmeldeZustand {
         }
         serverText = ServerAdresseText.anzeige(adresse)
         do {
-            try dienstEinrichten(adresse)
+            try await dienstEinrichtenAbseits(adresse)
         } catch {
             zeigeAnmelden(schritt: .server, fehler: AnmeldeFehler(AnmeldeSaetze.allgemein))
             return
@@ -470,17 +481,26 @@ final class AnmeldeZustand {
         }
     }
 
+    /// Auftrag WG: Die Daten und ihr Bestand werden abseits des Haupt-Fadens gerechnet (der Bestand spielt die Ereignisse jedes
+    /// Drehs durch); auf dem Haupt-Faden wird nur noch übernommen.
     private func datenUebernehmen() async {
         guard let dienst else { return }
+        uebernahmeBegonnen &+= 1
+        let nummer = uebernahmeBegonnen
         let dokumente = await dienst.dokumente
         let abgelehnt = await dienst.nichtUebernommen
         let drehs = await dienst.drehsMitEreignissen()
         let auftraege = await dienst.auftraege
         wartend = await dienst.wartend.count
-        app?.uebernehmen(
-            AppDaten.aus(
-                dokumente: dokumente, nutzer: Nutzer(email: kontoEmail ?? ""), abgelehnt: abgelehnt, auftraege: auftraege,
-                drehs: drehs))
+        let nutzer = Nutzer(email: kontoEmail ?? "")
+        let neu = await Task.detached(priority: .userInitiated) {
+            let daten = AppDaten.aus(
+                dokumente: dokumente, nutzer: nutzer, abgelehnt: abgelehnt, auftraege: auftraege, drehs: drehs)
+            return GerechneteDaten(daten: daten, bestand: daten.bestand)
+        }.value
+        guard nummer > uebernahmeGezeigt else { return }
+        uebernahmeGezeigt = nummer
+        app?.uebernehmen(neu.daten, bestand: neu.bestand)
     }
 
     // MARK: Schritte (Auftrag VA2)
@@ -761,6 +781,16 @@ final class AnmeldeZustand {
         serverAdresse = adresse
     }
 
+    /// Auftrag WG: wie `dienstEinrichten`, aber gebaut abseits des Haupt-Fadens, wo die Umgebung das kann.
+    private func dienstEinrichtenAbseits(_ adresse: URL) async throws {
+        guard let abseits = umgebung.dienstAbseits else {
+            try dienstEinrichten(adresse)
+            return
+        }
+        dienst = try await Task.detached(priority: .userInitiated) { try abseits(adresse) }.value
+        serverAdresse = adresse
+    }
+
     private func zeigeAnmelden(schritt neu: AnmeldeSchritt, fehler neuer: AnmeldeFehler? = nil) {
         phase = .anmelden
         schritt = neu
@@ -783,4 +813,10 @@ final class AnmeldeZustand {
     private func loescheFehler() {
         if fehler != nil { fehler = nil }
     }
+}
+
+/// Auftrag WG: Daten mit ihrem Bestand, abseits des Haupt-Fadens gerechnet.
+private struct GerechneteDaten: Sendable {
+    let daten: AppDaten
+    let bestand: Bestand
 }

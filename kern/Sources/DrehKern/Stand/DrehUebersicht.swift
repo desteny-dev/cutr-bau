@@ -755,7 +755,7 @@ extension AlsNaechstes {
         switch schritt {
         case .planen: return "noch nicht geplant"
         case .drehen: return stand == .teilsGedreht ? "erst teilweise gedreht" : "noch nicht gedreht"
-        case .uebergabe: return "gedreht, noch nicht übergeben"
+        case .schneiden: return "gedreht, noch nicht geschnitten"
         case .online: return "noch nicht online"
         case .zuordnen: return "wartet aufs Zuordnen"
         }

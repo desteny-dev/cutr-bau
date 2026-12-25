@@ -226,7 +226,7 @@ struct VideoSeiteInhaltTests {
 
     // MARK: Material
 
-    @Test("Material-Karte: Takes, Gewählt, Übergabe und Termin; ohne Drehs „–“")
+    @Test("Material-Karte: Takes, Gewählt, Termin und Format; ohne Drehs „–“; keine Übergabe mehr (Auftrag WG)")
     func materialKarte() {
         var video = BestandHilfen.video("Schnitt")
         video.zumSchnittUebergebenAm = Self.jetzt
@@ -236,20 +236,20 @@ struct VideoSeiteInhaltTests {
         let bestand = Self.bestand(video, stand: .imSchnitt, bild: .imSchnitt, brauchbar: [a.id, b.id])
         let inhalt = Self.inhalt(bestand, plan: plan)
         #expect(inhalt.karte == .material)
-        #expect(inhalt.fakten.map { $0.titel } == ["Takes", "Gewählt", "Übergabe", "Termin"])
+        #expect(inhalt.fakten.map { $0.titel } == ["Takes", "Gewählt", "Termin", "Format"])
         #expect(Self.wert(inhalt, "Takes") == ZahlenText.fehlt)
         let anzahl = VideoVerlauf.zuDrehendeTeile(plan: plan, video: video).count
         #expect(Self.wert(inhalt, "Gewählt") == "\(anzahl) von \(anzahl)")
-        #expect(Self.wert(inhalt, "Übergabe") == Zahlen.zeitText(Self.jetzt, jetzt: Self.jetzt))
         #expect(Self.wert(inhalt, "Termin") == ZahlenText.fehlt)
+        #expect(Self.wert(inhalt, "Format") == "Dreh-Tagebuch")
         #expect(inhalt.fehlend.isEmpty)
     }
 
-    @Test("Material-Karte ohne Übergabe: „–“")
+    @Test("Material-Karte ohne Übergabe: keine Kachel, die nach einer Übergabe fragt")
     func materialOhneUebergabe() {
         let video = BestandHilfen.video("Gedreht")
         let inhalt = Self.inhalt(Self.bestand(video, stand: .gedreht, bild: .geplant))
         #expect(inhalt.karte == .material)
-        #expect(Self.wert(inhalt, "Übergabe") == ZahlenText.fehlt)
+        #expect(Self.wert(inhalt, "Übergabe") == nil)
     }
 }

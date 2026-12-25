@@ -140,7 +140,7 @@ struct UebersichtTests {
         #expect(NaechsterSchritt.nach(stand: .idee) == .planen)
         #expect(NaechsterSchritt.nach(stand: .geplant) == .drehen)
         #expect(NaechsterSchritt.nach(stand: .teilsGedreht) == .drehen)
-        #expect(NaechsterSchritt.nach(stand: .gedreht) == .uebergabe)
+        #expect(NaechsterSchritt.nach(stand: .gedreht) == .schneiden)
         #expect(NaechsterSchritt.nach(stand: .imSchnitt) == .online)
         #expect(NaechsterSchritt.nach(stand: .online) == nil)
         // Ein Short stammt aus einem Langvideo: Er wird nur noch online eingetragen.

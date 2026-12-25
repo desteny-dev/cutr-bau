@@ -148,9 +148,11 @@ public enum DrehFlaeche {
 
     /// Auftrag SL: Unter dem gewählten Tag stehen immer auch die Videos ohne Termin (`DrehUebersicht.ohneTermin`), damit der Tab
     /// zeigt, woran man weiterarbeiten kann. Von oben: die Videos des Tags (oder, ist der Tag leer, eine Zeile davor: der Eingang
-    /// bzw. „Nichts geplant“, Höhe `vorne`), dann der Kopf „Ohne Termin“ (Höhe `kopf`) mit seinen Zeilen. Passt nicht alles, wird
-    /// die letzte Zeile zu „+ n weitere“ (eine einzige für beide Teile). Gibt es Videos ohne Termin, bleibt mindestens das jüngste
-    /// sichtbar, sobald überhaupt eine Zeile passt; der Rest geht an den Tag, dann an die übrigen ohne Termin.
+    /// bzw. „Nichts geplant“, Höhe `vorne`), dann der Kopf „Ohne Termin“ (Höhe `kopf`) mit seinen Zeilen. Passt nicht alles, steht
+    /// „+ n weitere“ (eins für beide Teile): Auftrag WG: rechts im Kopf „Ohne Termin“, sobald der steht – vorher kostete es eine
+    /// eigene Zeile, und der Tab zeigte ein einziges Video ohne Termin über einer leeren Fläche. Ohne Kopf wird die letzte Zeile zu
+    /// „+ n weitere“. Gibt es Videos ohne Termin, bleibt mindestens das jüngste sichtbar, sobald überhaupt eine Zeile passt; der
+    /// Rest geht an den Tag, dann an die übrigen ohne Termin.
     /// - Parameters:
     ///   - frei: freie Höhe (pt).
     ///   - tag: Videos des Tags.
@@ -166,6 +168,13 @@ public enum DrehFlaeche {
         var plaetze = max(0, Int(rest / zeilenHoehe))
         if tag + ohne <= plaetze {
             return TagesTeilung(tag: tag, ohneTermin: ohne, weitere: 0)
+        }
+        if ohne > 0, plaetze > 0 {
+            // „+ n weitere“ im Kopf „Ohne Termin“: alle Plätze bleiben für Videos.
+            let zeigeTag = min(tag, plaetze - 1)
+            let zeigeOhne = min(ohne, plaetze - zeigeTag)
+            return TagesTeilung(
+                tag: zeigeTag, ohneTermin: zeigeOhne, weitere: tag + ohne - zeigeTag - zeigeOhne, weitereImKopf: true)
         }
         // Die letzte Zeile wird zu „+ n weitere“.
         plaetze = max(0, plaetze - 1)
@@ -183,13 +192,18 @@ public enum DrehFlaeche {
         public var ohneTermin: Int
         /// Nicht gezeigte Videos (beide Teile zusammen); > 0 = die Zeile „+ n weitere“ steht.
         public var weitere: Int
+        /// Auftrag WG: „+ n weitere“ steht rechts im Kopf „Ohne Termin“ statt in einer eigenen letzten Zeile.
+        public var weitereImKopf: Bool
         /// Der Kopf „Ohne Termin“ steht, sobald eine Zeile ohne Termin steht.
         public var kopf: Bool { ohneTermin > 0 }
+        /// Die eigene letzte Zeile „+ n weitere“ steht.
+        public var weitereZeile: Bool { weitere > 0 && !weitereImKopf }
 
-        public init(tag: Int, ohneTermin: Int, weitere: Int) {
+        public init(tag: Int, ohneTermin: Int, weitere: Int, weitereImKopf: Bool = false) {
             self.tag = tag
             self.ohneTermin = ohneTermin
             self.weitere = weitere
+            self.weitereImKopf = weitereImKopf
         }
     }
 }

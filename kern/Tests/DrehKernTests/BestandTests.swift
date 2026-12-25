@@ -133,7 +133,7 @@ struct BestandTests {
         let weiter = AlsNaechstes.eintraege(
             videos: [video], plaene: [plan], heute: H.heute,
             teileMitBrauchbaremTake: eintrag?.teileMitBrauchbaremTake ?? [])
-        #expect(weiter.first?.schritt == .uebergabe)
+        #expect(weiter.first?.schritt == .schneiden)
     }
 
     @Test("(b) Nur ein B-Roll-Teil gedreht: Im Schnitt")

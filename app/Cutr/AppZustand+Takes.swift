@@ -9,9 +9,12 @@ extension AppZustand {
         guard let plan = plan(von: video) else { return nil }
         let drehs = daten.drehs.filter { $0.dreh.videoId == video.id }
         let dokument = schnitt(von: video)
-        let material = TakeQuelle.material(
-            drehs: drehs, geraete: geraete.gemerkteGeraete(),
-            hauptKamera: dokument?.hauptKamera ?? .d, tonGeraet: dokument?.tonGeraet ?? .d)
+        // Auftrag WG: liest Clips und Transkripte aus Dateien; dauert es lange, steht es im Protokoll.
+        let material = Protokoll.arbeit("Takes lesen") {
+            TakeQuelle.material(
+                drehs: drehs, geraete: geraete.gemerkteGeraete(),
+                hauptKamera: dokument?.hauptKamera ?? .d, tonGeraet: dokument?.tonGeraet ?? .d)
+        }
         return TakeLage(plan: plan, tempo: gewaehlterKanal?.tempoWoerterProMinute, drehs: drehs, material: material)
     }
 

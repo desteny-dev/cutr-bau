@@ -9,19 +9,19 @@ enum KatalogVideoSeite {
     @MainActor
     static var eintraege: [KatalogEintrag] {
         [
-            eintrag("video_seite_geplant", seite: "Video-Seite", zustand: "geplant, Video im Querformat: Bild breit, nichts abgehakt außer Geplant; D12: Plan nur Gliederung (ohne Text), jeder Punkt mit Ring, Bild parallel zur Karte gerundet", modus: .dunkel) {
+            eintrag("video_seite_geplant", seite: "Video-Seite", zustand: "geplant, Video im Querformat: groß „Drehen“; Bild breit, nichts abgehakt außer Geplant; D12: Plan nur Gliederung (ohne Text), jeder Punkt mit Ring, Bild parallel zur Karte gerundet", modus: .dunkel) {
                 Geruest(ort: .videos, pfad: [.video(geplantesVideo(quer: true))])
             },
-            eintrag("video_seite_plan_teils", seite: "Video-Seite", zustand: "im Dreh: Plan als Liste (nur Gliederung und Thema, Pfeil öffnet den Plan), gedreht ✓, als Nächstes gerahmt, offen; darunter Schneiden", modus: .dunkel) {
+            eintrag("video_seite_plan_teils", seite: "Video-Seite", zustand: "im Dreh: Plan als Liste (nur Gliederung und Thema, Pfeil öffnet den Plan), gedreht ✓, als Nächstes gerahmt, offen; WG: groß „Drehen“, darunter „Schneiden“", modus: .dunkel) {
                 Geruest(ort: .videos, pfad: [.video(teilsGedrehtesVideo())])
             },
             eintrag("video_seite_geplant_hoch", seite: "Video-Seite", zustand: "geplant, Short im Hochformat: Bild schmal neben dem Titel", modus: .dunkel) {
                 Geruest(ort: .videos, pfad: [.video(geplantesVideo(quer: false))])
             },
-            eintrag("video_seite_online", seite: "Video-Seite", zustand: "online: Aufrufe, Likes, Kommentare, Geteilt, Hook-Kurve", modus: .dunkel) {
+            eintrag("video_seite_online", seite: "Video-Seite", zustand: "online: groß „Ansehen“, darunter Drehen, Schneiden, Plan; Aufrufe, Likes, Kommentare, Geteilt, Hook-Kurve", modus: .dunkel) {
                 Geruest(ort: .videos, pfad: [.video(videoKennung(.zahlen))])
             },
-            eintrag("video_seite_gedreht", seite: "Video-Seite", zustand: "im Schnitt: Takes, Gewählt, Übergabe, Termin", modus: .dunkel) {
+            eintrag("video_seite_gedreht", seite: "Video-Seite", zustand: "WG: im Schnitt: groß „Schneiden“ (öffnet die Film-Seite im Schnitt), darunter Drehen und Plan; Takes, Gewählt, Termin, Format – keine Übergabe", modus: .dunkel) {
                 Geruest(ort: .videos, pfad: [.video(videoKennung(.material))])
             },
             eintrag("video_seite_online_leer", seite: "Video-Seite", zustand: "online ohne Zahlen: überall „–“", modus: .dunkel) {
@@ -30,7 +30,7 @@ enum KatalogVideoSeite {
             eintrag("video_seite_online_hell", seite: "Video-Seite", zustand: "online, hell", modus: .hell) {
                 Geruest(ort: .videos, pfad: [.video(videoKennung(.zahlen))])
             },
-            eintrag("video_seite_ohne_plan", seite: "Video-Seite", zustand: "geplant ohne Plan: Eingang „Plan erstellen“ statt der Plan-Karte", modus: .dunkel) {
+            eintrag("video_seite_ohne_plan", seite: "Video-Seite", zustand: "geplant ohne Plan: WG: groß „Planen“ (öffnet „Plan erstellen“), darunter Drehen", modus: .dunkel) {
                 Geruest(ort: .videos, pfad: [.video(geplantesVideo(quer: true))]).environment(ohnePlan(geplantesVideo(quer: true)))
             },
             eintrag("plan_seite", seite: "Plan", zustand: "PE: großer Plan zum Anfassen: Kapitel als Kopfzeilen, jedes Stück eine Zeile mit Text, Angaben-Symbolen und Griff; gedreht ✓; unten die leere Zeile zum Weiterschreiben", modus: .dunkel) {
