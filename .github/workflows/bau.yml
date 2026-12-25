@@ -124,7 +124,7 @@ jobs:
   rundgang_ersatz:
     name: Rundgang (Intel, Ersatz)
     needs: rundgang
-    if: ${{ always() && inputs.rundgang && needs.rundgang.result == 'failure' && needs.rundgang.outputs.gestartet != 'ja' }}
+    if: ${{ always() && inputs.rundgang && needs.rundgang.result != 'success' && needs.rundgang.outputs.gestartet != 'ja' }}
     runs-on: macos-26-intel
     timeout-minutes: 110
     env:

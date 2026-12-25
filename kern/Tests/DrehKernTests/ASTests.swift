@@ -305,15 +305,17 @@ struct ASTests {
         stand.vorhandeneDateien = Set(stand.clips.map { $0.dateiname })
         let ganz = FilmBau.bauen(plan: stand.plan, drehs: stand.drehs, clips: stand.clips, vorhandeneDateien: stand.vorhandeneDateien)
         #expect(ganz.film.fehlende.isEmpty)
-        #expect(SchnittLader.befund(stand, film: ganz.film) == nil)
+        #expect(SchnittLader.befund(stand, film: ganz.film, rohschnitt: ganz.rohschnitt) == nil)
         stand.vorhandeneDateien = []
         let leer = FilmBau.bauen(plan: stand.plan, drehs: stand.drehs, clips: stand.clips, vorhandeneDateien: [])
         #expect(!leer.film.fehlende.isEmpty)
-        let befund = try #require(SchnittLader.befund(stand, film: leer.film))
+        let befund = try #require(SchnittLader.befund(stand, film: leer.film, rohschnitt: leer.rohschnitt))
         let erster = try #require(stand.clips.first)
         #expect(befund.contains(erster.dateiname))
         #expect(befund.contains("Datei fehlt"))
         #expect(befund.contains("Regie"))
+        #expect(befund.contains("Stück 1: Take "))
+        #expect(befund.contains("Datei nicht da (" + erster.dateiname + ")"))
     }
 }
 

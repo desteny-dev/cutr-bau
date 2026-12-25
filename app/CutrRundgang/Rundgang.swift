@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 
 /// Der Rundgang (Aufträge RG, RG2): bedient die echte App im Simulator wie ein Mensch. Leerer Speicher, kein echter Server
@@ -278,10 +279,11 @@ final class Rundgang: XCTestCase {
         }
         try schritt("Schnitt wie vor dem Neustart") {
             let erwartet = schnittVorNeustart
-            _ = warte(10) { self.schnittMerkmale() == erwartet }
+            _ = warte(10) { Self.schnittGleich(vorher: erwartet, jetzt: self.schnittMerkmale()) }
             let jetzt = schnittMerkmale()
             vermerk = jetzt.joined(separator: "; ")
-            if jetzt != erwartet {
+            if jetzt != erwartet { vermerk = "vorher " + erwartet.joined(separator: "; ") + ", jetzt " + vermerk }
+            if !Self.schnittGleich(vorher: erwartet, jetzt: jetzt) {
                 throw RundgangFehler(
                     gesucht: "Schnitt wie vorher: " + erwartet.joined(separator: "; "),
                     stattdessen: jetzt.joined(separator: "; "))
@@ -1330,6 +1332,26 @@ final class Rundgang: XCTestCase {
         return merkmale
     }
 
+    /// Auftrag AF: Ist der Schnitt derselbe? Vorgelesen werden nur die Stücke, die die Timeline gerade zeichnet; je nach Rollstand
+    /// fehlt eines am Ende (Lauf gh26: vorher zwei, nachher drei Stücke, beide Male 7 s Film). Gleich heißt darum: dieselbe Zeit des
+    /// Films, dieselben Stücke, soweit beide Listen reichen, und was die längere mehr hat, füllt genau die Zeit auf, die der
+    /// kürzeren zum Film fehlte. Ein wirklich neues Stück macht den Film länger und bleibt rot.
+    static func schnittGleich(vorher: [String], jetzt: [String]) -> Bool {
+        if vorher == jetzt { return true }
+        guard let film = vorher.last, film.hasPrefix("Film "), film == jetzt.last,
+              let filmSekunden = Int(film.dropFirst(5).prefix { $0.isNumber }) else { return false }
+        let a = Array(vorher.dropLast())
+        let b = Array(jetzt.dropLast())
+        let kurz = a.count < b.count ? a : b
+        let lang = a.count < b.count ? b : a
+        guard !kurz.isEmpty, kurz.count < lang.count, Array(lang.prefix(kurz.count)) == kurz else { return false }
+        let summeKurz = kurz.reduce(0) { $0 + (zeitenIn($1).first ?? 0) }
+        let summeLang = lang.reduce(0) { $0 + (zeitenIn($1).first ?? 0) }
+        // Jedes Stück und der Film sind auf ganze Sekunden gerundet (`DauerText.uhr`), also je höchstens eine halbe Sekunde daneben.
+        let rest = abs(filmSekunden - summeLang)
+        return rest * 2 <= lang.count + 1 && rest < abs(filmSekunden - summeKurz)
+    }
+
     private func gesamtSekunden() -> Int? {
         Self.zeitenIn(wert(RundgangZiele.schnittFilm)).last
     }
@@ -1420,6 +1442,8 @@ final class Rundgang: XCTestCase {
     /// Auftrag SI: tippt „Film sichern“ oben rechts, wartet auf „In Fotos ansehen“ und prüft die Länge: Der Wert der Karte nennt,
     /// wie lang der Film in Fotos ist und wie lang er im Schnitt war („In Fotos N ms, im Schnitt M ms“). Beide müssen bis auf
     /// `fotosSpielraumMs` gleich sein, und die Schnitt-Länge muss zur Zeit über der Timeline passen (die zeigt nur ganze Sekunden).
+    /// Auftrag AF: Darf Cutr Fotos nicht lesen, steht dort „Datei N ms, im Schnitt M ms“. Dann misst der Test den Film selbst nach:
+    /// die neue Datei im Fotos-Ordner des Simulators (`filmImFotosOrdner`). Findet er sie nicht, gilt die Datei, die nach Fotos ging.
     private func filmSichern() throws {
         let start = Date()
         // Steht noch die Karte von einem früheren Sichern, erst schließen: sonst gälte ihr „In Fotos ansehen“ als neues Ergebnis.
@@ -1435,23 +1459,50 @@ final class Rundgang: XCTestCase {
             throw RundgangFehler(gesucht: RundgangZiele.filmInFotos.beschreibung, stattdessen: sichtbar())
         }
         let sekunden = Int(Date().timeIntervalSince(start))
-        let laengen = Self.zahlenVorMs(wert(RundgangZiele.filmInFotos))
-        // „Datei …“ statt „In Fotos …“: Cutr durfte Fotos nicht lesen (ci.sh erteilt „photos“); dann ist es nicht die Länge in Fotos.
-        guard laengen.count == 2, wert(RundgangZiele.filmInFotos).hasPrefix("In Fotos ") else {
+        let angabe = wert(RundgangZiele.filmInFotos)
+        let laengen = Self.zahlenVorMs(angabe)
+        guard laengen.count == 2 else {
             throw RundgangFehler(
-                gesucht: "„In Fotos N ms, im Schnitt M ms“ an „In Fotos ansehen“",
-                stattdessen: "„\(wert(RundgangZiele.filmInFotos))“")
+                gesucht: "„In Fotos N ms, im Schnitt M ms“ an „In Fotos ansehen“", stattdessen: "„\(angabe)“")
         }
-        let inFotos = laengen[0]
+        var gesichert = laengen[0]
+        var quelle = "aus Fotos gelesen"
+        if !angabe.hasPrefix("In Fotos ") {
+            if let gemessen = Self.filmImFotosOrdner(neuerAls: start) {
+                gesichert = gemessen
+                quelle = "im Fotos-Ordner nachgemessen"
+            } else {
+                quelle = "Länge der Datei, die nach Fotos ging; Cutr darf Fotos hier nicht lesen"
+            }
+        }
         let imSchnitt = laengen[1]
-        vermerk = "Film nach \(sekunden) s in Fotos: \(inFotos) ms, im Schnitt \(imSchnitt) ms"
+        vermerk = "Film nach \(sekunden) s in Fotos: \(gesichert) ms (\(quelle)), im Schnitt \(imSchnitt) ms"
             + (filmSekunden.map { ", Timeline \($0) s." } ?? ".")
-        if abs(inFotos - imSchnitt) > Self.fotosSpielraumMs {
+        if abs(gesichert - imSchnitt) > Self.fotosSpielraumMs {
             throw RundgangFehler(gesucht: "Film in Fotos so lang wie im Schnitt", stattdessen: vermerk)
         }
         if let filmSekunden, abs(imSchnitt - filmSekunden * 1000) > Self.timelineSpielraumMs {
             throw RundgangFehler(gesucht: "Länge im Schnitt passend zur Zeit über der Timeline", stattdessen: vermerk)
         }
+    }
+
+    /// Auftrag AF: die Länge (ms) des neuesten Films, der seit `start` in den Fotos-Ordner des Simulators kam (`RUNDGANG_FOTOS`,
+    /// gesetzt von ci.sh). nil, wenn der Ordner nicht bekannt ist oder kein neuer Film darin liegt.
+    static func filmImFotosOrdner(neuerAls start: Date) -> Int? {
+        let pfad = ProcessInfo.processInfo.environment["RUNDGANG_FOTOS"] ?? ""
+        guard !pfad.isEmpty, let liste = FileManager.default.enumerator(
+            at: URL(fileURLWithPath: pfad), includingPropertiesForKeys: [.creationDateKey, .contentModificationDateKey]) else { return nil }
+        var neueste: (datei: URL, zeit: Date)?
+        while let datei = liste.nextObject() as? URL {
+            guard ["mov", "mp4", "m4v"].contains(datei.pathExtension.lowercased()),
+                  let werte = try? datei.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey]) else { continue }
+            let zeit = max(werte.creationDate ?? .distantPast, werte.contentModificationDate ?? .distantPast)
+            if zeit >= start, zeit > (neueste?.zeit ?? .distantPast) { neueste = (datei, zeit) }
+        }
+        guard let neueste else { return nil }
+        let dauer = AVURLAsset(url: neueste.datei).duration.seconds
+        guard dauer.isFinite, dauer > 0 else { return nil }
+        return Int((dauer * 1000).rounded())
     }
 
     /// Gleich wie `GesichertLaenge.spielraumMs` im Kern (den dieses Ziel nicht einbindet).

@@ -41,6 +41,10 @@ public struct Clip: Codable, Hashable, Sendable {
     public var abgleich: ClipAbgleich?
     /// Format 3 (PF1): um wie viele ms der Abgleich den Clip gegen seine Uhr-Zeit verschoben hat (darf negativ sein); nil = nicht verschoben.
     public var versatzMs: Int?
+    /// Auftrag AF: zu welcher Aufnahme des Drehs diese Datei gehört: die Kennung des Ereignisses `aufnahme_start`, das beim Start der
+    /// Kamera geschrieben wurde. Das ist die feste Zuordnung (`DrehZeit`); nil = Eintrag aus einem älteren Build oder Clip einer
+    /// anderen Kamera (dann gilt wie bisher die Nummer im Dateinamen).
+    public var aufnahmeId: Kennung?
     /// Felder, die dieser Kern nicht kennt (PF1): bleiben beim Speichern unverändert erhalten.
     public var unbekannteFelder: [String: JSONWert] = [:]
 
@@ -59,7 +63,8 @@ public struct Clip: Codable, Hashable, Sendable {
         vorschauDateiname: String? = nil,
         ortId: Kennung? = nil,
         abgleich: ClipAbgleich? = nil,
-        versatzMs: Int? = nil
+        versatzMs: Int? = nil,
+        aufnahmeId: Kennung? = nil
     ) {
         self.id = id
         self.schemaVersion = schemaVersion
@@ -76,6 +81,7 @@ public struct Clip: Codable, Hashable, Sendable {
         self.ortId = ortId
         self.abgleich = abgleich
         self.versatzMs = versatzMs
+        self.aufnahmeId = aufnahmeId
     }
 
     enum CodingKeys: String, CodingKey, CaseIterable {
@@ -94,6 +100,7 @@ public struct Clip: Codable, Hashable, Sendable {
         case ortId = "ort_id"
         case abgleich
         case versatzMs = "versatz_ms"
+        case aufnahmeId = "aufnahme_id"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -113,6 +120,7 @@ public struct Clip: Codable, Hashable, Sendable {
         ortId = try c.lesenOptional(CodingKeys.ortId)
         abgleich = try c.lesenOptional(CodingKeys.abgleich)
         versatzMs = try c.lesenOptional(CodingKeys.versatzMs)
+        aufnahmeId = try c.lesenOptional(CodingKeys.aufnahmeId)
         unbekannteFelder = try c.unbekannte(ausser: CodingKeys.namen)
     }
 
@@ -133,15 +141,19 @@ public struct Clip: Codable, Hashable, Sendable {
         try c.schreibenOptional(ortId, CodingKeys.ortId)
         try c.schreibenOptional(abgleich, CodingKeys.abgleich)
         try c.schreibenOptional(versatzMs, CodingKeys.versatzMs)
+        try c.schreibenOptional(aufnahmeId, CodingKeys.aufnahmeId)
         try c.schreibenUnbekannte(unbekannteFelder, ausser: CodingKeys.namen)
     }
 }
 
 extension Clip {
     /// Auftrag E03: der Eintrag zu einer fertigen Aufnahme (`Kamera.stoppen`): Name der Datei, Uhrzeit des ersten Bildes, Dauer,
-    /// Bildrate. `startDrehMs` bleibt leer: Es kommt aus der Dreh-Zeit (`DrehZeit`, `RegieAblauf.eigenerClip`), nie von hier.
-    public init(id: Kennung = Kennung(), drehId: Kennung, geraetId: Kennung, aufnahme: KameraClip, ziel: ClipZiel = .video) {
+    /// Bildrate. `startDrehMs` bleibt leer: Es kommt von der Uhr des Drehs (`DrehSteuerung.clipZeitSenke`, `RegieAblauf.eigenerClip`)
+    /// oder beim Lesen aus den Ereignissen (`DrehZeit`), nie von hier. `aufnahmeId`: die Aufnahme, zu der die Datei gehört.
+    public init(id: Kennung = Kennung(), drehId: Kennung, geraetId: Kennung, aufnahme: KameraClip, ziel: ClipZiel = .video,
+                aufnahmeId: Kennung? = nil) {
         self.init(id: id, drehId: drehId, geraetId: geraetId, dateiname: aufnahme.datei.lastPathComponent,
-                  start: aufnahme.start, dauerMs: aufnahme.dauerMs, bildrate: aufnahme.bildrate, ziel: ziel)
+                  start: aufnahme.start, dauerMs: aufnahme.dauerMs, bildrate: aufnahme.bildrate, ziel: ziel,
+                  aufnahmeId: aufnahmeId)
     }
 }

@@ -25,7 +25,10 @@ public struct RegieStueck: Hashable, Sendable {
 /// rechnet dieselbe Funktion (`stelle`).
 ///
 /// Clips der Regie ohne `startDrehMs` (alte Drehs, vor FK3A) bekommen es hier aus den Ereignissen: Beginn der
-/// Aufnahme mit derselben Nummer (`TakeAbleitung`). Kamera-Clips ohne `startDrehMs` zählen nicht.
+/// Aufnahme, zu der sie gehören (`TakeAbleitung`). Kamera-Clips ohne `startDrehMs` zählen nicht.
+///
+/// **Welche Datei zu welcher Aufnahme gehört** (Auftrag AF), steht am Clip: `Clip.aufnahmeId` ist die Kennung des Ereignisses
+/// `aufnahme_start`. Nur Clips ohne diese Angabe (ältere Builds) werden wie bisher über die Nummer im Dateinamen zugeordnet.
 public struct DrehZeit: Sendable {
     /// Kennung, die zu keinem Gerät gehört (wenn es keine Regie gibt).
     public static let niemand = Kennung(UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)))
@@ -41,6 +44,8 @@ public struct DrehZeit: Sendable {
     public let clips: [Clip]
     /// Die Video-Clips der Regie.
     public let regieClips: [Clip]
+    /// Der Clip der Regie je Nummer der Aufnahme (die Zuordnung von oben).
+    private let regieJeNummer: [Int: Clip]
 
     /// - Parameters:
     ///   - ereignisse: Ereignisse des Drehs (wie in der Datei).
@@ -51,19 +56,33 @@ public struct DrehZeit: Sendable {
                 start: Zeitpunkt? = nil) {
         let regie = regieId ?? TakeAbleitung.regieGeraet(ereignisse) ?? uhren?.regieId ?? DrehZeit.niemand
         var anfang: [Int: Int] = [:]
+        var nummerJeStart: [Kennung: Int] = [:]
         for bereich in TakeAbleitung.clips(TakeAbleitung.gueltig(ereignisse)) {
             anfang[bereich.nummer] = bereich.startMs
+            if let id = bereich.startId { nummerJeStart[id] = bereich.nummer }
         }
         var eigene: [Clip] = []
-        for var clip in clips where clip.drehId == drehId && clip.ziel == .video {
-            if clip.geraetId == regie, clip.startDrehMs == nil,
-               let nummer = Clipname.nummer(dateiname: clip.dateiname), let start = anfang[nummer] {
-                clip.startDrehMs = start
-                clip.uhrGenauigkeitMs = 0
+        var fest: [Int: Clip] = [:]
+        var nachName: [Int: Clip] = [:]
+        for var clip in clips.sorted(by: { $0.dateiname < $1.dateiname }) where clip.drehId == drehId && clip.ziel == .video {
+            if clip.geraetId == regie {
+                let nummer: Int?
+                if let id = clip.aufnahmeId { nummer = nummerJeStart[id] } else { nummer = Clipname.nummer(dateiname: clip.dateiname) }
+                if clip.startDrehMs == nil, let nummer, let start = anfang[nummer] {
+                    clip.startDrehMs = start
+                    clip.uhrGenauigkeitMs = 0
+                }
+                if let nummer {
+                    if clip.aufnahmeId != nil {
+                        if fest[nummer] == nil { fest[nummer] = clip }
+                    } else if nachName[nummer] == nil {
+                        nachName[nummer] = clip
+                    }
+                }
             }
             eigene.append(clip)
         }
-        eigene.sort { $0.dateiname < $1.dateiname }
+        self.regieJeNummer = fest.merging(nachName) { mitAngabe, _ in mitAngabe }
         self.drehId = drehId
         self.start = start
         self.regieId = regie
@@ -97,10 +116,18 @@ public struct DrehZeit: Sendable {
         clips.first { $0.id == id }
     }
 
-    /// Der Clip der Regie mit dieser Nummer im Dreh (Nummer im Dateinamen = Nummer des Clips im Dreh; Auftrag AS: auch
-    /// `Clip_001.mov` aus älteren Builds, `Clipname.nummer`).
+    /// Der Clip der Regie zur Aufnahme mit dieser Nummer im Dreh (`Take.clip`): der, der es selbst sagt (`Clip.aufnahmeId`), sonst
+    /// der mit der Nummer im Dateinamen (ältere Builds; Auftrag AS: auch `Clip_001.mov`, `Clipname.nummer`).
     public func regieClip(nummer: Int) -> Clip? {
-        regieClips.first { Clipname.nummer(dateiname: $0.dateiname) == nummer }
+        regieJeNummer[nummer]
+    }
+
+    /// Auftrag AF: Wo der Take in seiner eigenen Datei liegt (so viel davon, wie die Datei hat); nil = die Regie hat keine Datei zu
+    /// dieser Aufnahme, oder der Take liegt ganz außerhalb.
+    public func regieTeil(take: Take) -> ClipStueck? {
+        guard let clip = regieClip(nummer: take.clip) else { return nil }
+        guard let stueck = stelle(clip: clip, vonMs: take.vonMs, bisMs: take.bisMs).stueck, stueck.dauerImClipMs > 0 else { return nil }
+        return stueck
     }
 
     // MARK: Stelle im Clip

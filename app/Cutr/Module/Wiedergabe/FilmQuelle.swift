@@ -19,7 +19,7 @@ struct FilmQuelle: Sendable {
         guard let ablage = try? AufnahmeAblage(ordner: ordner) else { return nil }
         var clips: [Clip] = []
         for dreh in drehs {
-            if let stand = try? ablage.laden(dreh: dreh.dreh.id, sprache: ablageSprache) {
+            if let stand = try? ablage.laden(dreh, sprache: ablageSprache) {
                 clips.append(contentsOf: stand.clips)
             }
         }

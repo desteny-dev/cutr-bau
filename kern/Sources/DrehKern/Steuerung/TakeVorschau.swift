@@ -246,23 +246,22 @@ extension TakeLage {
     func kameraZeile(_ take: Take) -> KameraZeile {
         let geraete = laufendeGeraete
         guard !geraete.isEmpty, let zeit = zeiten[take.drehId] else { return .leer }
-        let von = take.vonMs
-        let bis = take.bisMs
         func ganz(_ b: KameraBuchstabe) -> (geraet: Geraet, stueck: ClipStueck)? {
-            Kamerawahl.geraetDasGanzHat(b, in: geraete, zeit: zeit, vonMs: von, bisMs: bis)
+            Kamerawahl.geraetDasGanzHat(b, in: geraete, zeit: zeit, take: take)
         }
+        let teil = Kamerawahl.dateiDesTakes(take, in: geraete, zeit: zeit)
         var hand: KameraBuchstabe?
         if let id = take.takeId, let geraetId = handKamera[id],
            let g = geraete.first(where: { $0.id == geraetId }),
-           case .ganz = zeit.stelle(geraetId: g.id, vonMs: von, bisMs: bis) {
+           Kamerawahl.geraetDasGanzHat(g.buchstabe, in: [g], zeit: zeit, take: take) != nil {
             hand = g.buchstabe
         }
         let wunsch = knoten(take.teilId)?.kameraWunsch
         let wahl = Kamerawahl.waehlen(wunsch: wunsch, haupt: material.hauptKamera, tonGeraet: material.tonGeraet,
-                                      vonHand: hand, hat: { ganz($0) != nil })
+                                      vonHand: hand, teil: teil?.geraet.buchstabe, hat: { ganz($0) != nil })
         var eintraege: [KameraEintrag] = []
         for b in KameraBuchstabe.allCases where geraete.contains(where: { $0.buchstabe == b }) {
-            let treffer = ganz(b)
+            let treffer = ganz(b) ?? (wahl.nurTeil && wahl.kamera == b ? teil : nil)
             eintraege.append(KameraEintrag(
                 buchstabe: b, geraetId: treffer?.geraet.id, gilt: !wahl.keinBild && wahl.kamera == b,
                 plan: wunsch == b, fehlt: treffer == nil))

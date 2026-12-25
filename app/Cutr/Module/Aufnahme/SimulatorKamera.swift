@@ -6,6 +6,7 @@ import DrehKern
 
 /// Die Kamera im Simulator (Auftrag VG1): Der Simulator hat keine Kamera. Beim Aufnehmen wird das Test-Video
 /// (`testvideo.mp4`, aus `beispiele/testkamera/`) in den Ordner kopiert; alles andere macht die `TestKamera` des Kerns.
+/// Das Test-Video ist 30 s lang, länger als jede Aufnahme im Rundgang: So hat jede Stelle einer Aufnahme ihr Bild (Auftrag AF).
 actor SimulatorKamera: Kamera {
     private var ordner: URL
     private var innen: TestKamera

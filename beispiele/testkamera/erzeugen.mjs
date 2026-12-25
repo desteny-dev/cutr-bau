@@ -1,5 +1,5 @@
 // Erzeugt die erfundenen Beispiele für Auftrag VG1 (Probe am iPhone) in beispiele/testkamera/ mit ffmpeg:
-//   testvideo.mp4        Test-Video für die Simulator-Kamera (Vorschau, wird beim „Aufnehmen“ kopiert), 6 s, ohne Ton
+//   testvideo.mp4        Test-Video für die Simulator-Kamera (Vorschau, wird beim „Aufnehmen“ kopiert), 30 s, ohne Ton
 //   ergebnis/clip.mov    ein Durchgang wie ihn das iPhone liefert: 8 s, 25 Bilder/s, zwei Pieps (1 kHz, 0,2 s)
 //   ergebnis/ereignisse.jsonl, transkript.json, messung.json
 // Alles erfunden. Feste Kennungen (aus Namen abgeleitet): immer dasselbe Ergebnis.
@@ -32,8 +32,9 @@ function lauf(argumente) {
 const bild = (dauer) => ['-f', 'lavfi', '-i', `testsrc2=size=640x360:rate=25:duration=${dauer}`];
 const kodieren = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '32', '-pix_fmt', 'yuv420p'];
 
-// 1. Test-Video für den Simulator.
-lauf([...bild(6), ...kodieren, '-an', join(ordner, 'testvideo.mp4')]);
+// 1. Test-Video für den Simulator. Länger als jede Aufnahme im Rundgang: Eine echte Datei ist so lang wie gedreht; mit 6 s fehlte
+//    nach einem „Nochmal“ das Ende (Auftrag AF).
+lauf([...bild(30), ...kodieren, '-an', join(ordner, 'testvideo.mp4')]);
 
 // 2. Der Clip eines Durchgangs: Pieps bei 1,020 s und 7,035 s im Ton (das Gerät braucht etwas, bis der Piep im Ton steht).
 const PIEP_IM_TON_MS = [1020, 7035];

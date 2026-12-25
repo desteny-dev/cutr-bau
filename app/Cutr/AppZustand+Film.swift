@@ -21,11 +21,15 @@ extension AppZustand {
         let tempo = gewaehlterKanal?.tempoWoerterProMinute
         let modus = sprechArtVorgabe
         return await Task.detached(priority: .userInitiated) {
+            // Auftrag AF: Kein Stück ist länger als seine Datei: Anzeige und gesicherter Film sind so gleich lang.
+            var dateiMs: [String: Int] = [:]
+            if let ordner { dateiMs = await DateiLaengen.messen(SchnittLader.filmDateien(drehs: drehs, ordner: ordner)) }
             let bearbeitung = SchnittBearbeitung(SchnittLader.stand(
                 plan: plan, video: video, drehs: drehs, dokument: dokument, geraete: gemerkt, tempo: tempo,
-                vorgabeModus: modus, ordner: ordner))
-            // Auftrag AS: Fehlen Bilder, steht im Protokoll, welche Clip-Einträge und Dateien die App dabei sah.
-            if ordner != nil, let befund = SchnittLader.befund(bearbeitung.stand, film: bearbeitung.ansicht.film) {
+                vorgabeModus: modus, ordner: ordner, dateiMs: dateiMs))
+            // Auftrag AS und AF: Fehlen Bilder, steht im Protokoll je Stück der Grund, dazu die Clip-Einträge und Dateien.
+            let ansicht = bearbeitung.ansicht
+            if ordner != nil, let befund = SchnittLader.befund(bearbeitung.stand, film: ansicht.film, rohschnitt: ansicht.rohschnitt) {
                 Protokoll.schreib("schnitt", "Bilder fehlen: " + befund)
             }
             return bearbeitung

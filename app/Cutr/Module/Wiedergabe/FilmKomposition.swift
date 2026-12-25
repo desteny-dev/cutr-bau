@@ -96,32 +96,47 @@ enum FilmKomposition {
             let asset = AVURLAsset(url: ordner.appendingPathComponent(name))
             guard let spur = try? await asset.loadTracks(withMediaType: art).first,
                   let bereich = try? await spur.load(.timeRange) else { continue }
-            let sekunden = bereich.end.seconds
-            guard sekunden.isFinite, sekunden > 0 else { continue }
+            guard let ms = DateiLaengen.spurMs(bereich) else { continue }
             var drehung: CGAffineTransform?
             if art == .video { drehung = try? await spur.load(.preferredTransform) }
-            aus[name] = Datei(asset: asset, spur: spur, ms: Int((sekunden * 1000).rounded(.down)), drehung: drehung)
+            aus[name] = Datei(asset: asset, spur: spur, ms: ms, drehung: drehung)
         }
         return aus
     }
 
     /// Legt den Plan des Kerns in die Spur, Teil für Teil hintereinander. Geht eine Stelle nicht hinein, bleibt sie leer (so lang
     /// wie vorgesehen), damit alles danach an seiner Stelle bleibt. Gibt die Drehung der ersten Datei mit Bild zurück.
+    /// Auftrag AF: Eine leere Stelle ganz am Ende nimmt AVFoundation nicht an (der Film wäre kürzer als angezeigt). In der Bild-Spur
+    /// steht dort das letzte Bild still, so lang wie vorgesehen.
     private static func einlegen(_ plan: [SpurTeil], dateien: [String: Datei], in spur: AVMutableCompositionTrack) -> CGAffineTransform? {
         var drehung: CGAffineTransform?
-        for teil in plan {
+        var letzte: DateiStelle?
+        for (nummer, teil) in plan.enumerated() {
             let stelle = CMTimeRange(start: zeit(teil.anMs), duration: zeit(teil.dauerMs))
             if case .datei(let quelle, let anMs) = teil, let datei = dateien[quelle.dateiname] {
                 let bereich = CMTimeRange(start: zeit(quelle.vonMs), duration: zeit(quelle.dauerMs))
                 if (try? spur.insertTimeRange(bereich, of: datei.spur, at: zeit(anMs))) != nil {
                     if drehung == nil { drehung = datei.drehung }
+                    letzte = quelle
                     continue
                 }
                 Protokoll.schreib("film", "Stelle ging nicht in die Spur: \(quelle.dateiname) ab \(quelle.vonMs) ms, \(quelle.dauerMs) ms")
             }
+            if nummer == plan.count - 1, spur.mediaType == .video, let letzte, let datei = dateien[letzte.dateiname],
+               standbild(datei, nach: letzte, an: stelle, in: spur) { continue }
             spur.insertEmptyTimeRange(stelle)
         }
         return drehung
+    }
+
+    /// Das letzte Bild einer Stelle, gedehnt auf die Länge von `an`. false = ging nicht.
+    private static func standbild(_ datei: Datei, nach letzte: DateiStelle, an: CMTimeRange, in spur: AVMutableCompositionTrack) -> Bool {
+        let bildMs = min(40, letzte.dauerMs)
+        let bereich = CMTimeRange(start: zeit(letzte.bisMs - bildMs), duration: zeit(bildMs))
+        guard bildMs > 0, (try? spur.insertTimeRange(bereich, of: datei.spur, at: an.start)) != nil else { return false }
+        spur.scaleTimeRange(CMTimeRange(start: an.start, duration: zeit(bildMs)), toDuration: an.duration)
+        Protokoll.schreib("film", "Am Ende fehlt Bild: letztes Bild steht \(Int((an.duration.seconds * 1000).rounded())) ms")
+        return true
     }
 
     /// Das Bild mit Blenden: jedes Bild wird so dunkel, wie der Kern an dieser Stelle sagt. AVFoundation ruft den Block auf

@@ -28,7 +28,7 @@ final class FilmSicherer {
     /// Datei, die nach Fotos ging) und so lang war er im Schnitt.
     private(set) var gesichertMs: Int?
     private(set) var gesichertFilmMs: Int?
-    /// Kommt `gesichertMs` aus Fotos (sonst aus der Datei, weil Cutr Fotos nicht lesen darf)? Der Rundgang verlangt Fotos.
+    /// Kommt `gesichertMs` aus Fotos (sonst aus der Datei, weil Cutr Fotos nicht lesen darf)? Dann misst der Rundgang selbst nach.
     private(set) var gesichertAusFotos = false
     /// Der Film, den „Film sichern“ sichert: derselbe, den der Schnitt zeigt (`SchnittArbeit` setzt ihn bei jeder Änderung).
     private(set) var quelle: FilmQuelle = .leer

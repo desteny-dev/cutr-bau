@@ -95,7 +95,10 @@ struct AufnahmeTests {
         #expect(clip.geraetId == geraetId)
         #expect(clip.dauerMs == ersterFilm.dauerMs)
         #expect(clip.start == ersterFilm.start)
-        #expect(clip.startDrehMs == nil)
+        // Auftrag AF: Der Clip weiß, zu welcher Aufnahme er gehört und wo in der Dreh-Zeit sein erstes Bild liegt.
+        let ersterStart = try #require(ereignisseVorher.first(where: { $0.art == .aufnahmeStart }))
+        #expect(clip.aufnahmeId == ersterStart.id)
+        #expect(clip.startDrehMs == ersterStart.zeitMs)
         // Zwei Transkripte: das des fertigen Clips (mit seiner Kennung) und das des Clips, der beim Absturz lief.
         #expect(stand.transkripte.count == 2)
         #expect(stand.transkripte.first?.clipId == clip.id)

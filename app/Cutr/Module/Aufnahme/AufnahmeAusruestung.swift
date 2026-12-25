@@ -66,7 +66,7 @@ struct AufnahmeAusruestung {
         kamera.tonEmpfaengerSetzen { puffer in einlass.einspeisen(puffer) }
         kamera.beginnMelderSetzen { einlass.aufnahmeBeganUm($0) }
         let dienst = AufnahmeDienst(ablage: ablage, kamera: kamera, zuhoerer: zuhoerer, abgleich: abgleich,
-                                    geraetId: geraetId())
+                                    geraetId: geraetId(), dateiLaenge: { await DateiLaengen.messen($0) })
         return AufnahmeAusruestung(
             dienst: dienst,
             zuhoerer: zuhoerer,
@@ -88,7 +88,7 @@ struct AufnahmeAusruestung {
         let woerter = ProbeText.simulatorWoerter(saetze: ProbeText.ausPaket(.deutsch))
         let zuhoerer = TestZuhoerer(woerter: woerter, echtzeit: true)
         let dienst = AufnahmeDienst(ablage: ablage, kamera: kamera, zuhoerer: zuhoerer, abgleich: abgleich,
-                                    geraetId: geraetId())
+                                    geraetId: geraetId(), dateiLaenge: { await DateiLaengen.messen($0) })
         return AufnahmeAusruestung(
             dienst: dienst,
             zuhoerer: zuhoerer,

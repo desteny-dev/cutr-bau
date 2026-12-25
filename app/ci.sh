@@ -370,7 +370,8 @@ case "${1:-}" in
     xcrun simctl keychain "$UDID" reset || true
     xcrun simctl install "$UDID" "$APP"
     # (Eine Kamera-Frage kennt simctl privacy nicht; der Simulator fragt danach auch nicht.)
-    for recht in microphone photos photos-add; do
+    # Auftrag AF: „photos“ (lesen und schreiben) zuletzt; Versuch, falls „photos-add“ (nur hinzufügen) es wieder einschränkt.
+    for recht in microphone photos-add photos; do
       xcrun simctl privacy "$UDID" grant "$recht" "$BUNDLE_ID" || echo "WARNUNG: Recht $recht nicht erteilt"
     done
     # RG2 (Nachtrag 2): Zeiten misst die App selbst (Protokoll, Zeilen „[zeit]“ und „[haupt-faden]“).
@@ -384,6 +385,8 @@ case "${1:-}" in
     FRIST=$(( GRENZE - (SECONDS - SCHRITT_START) - 90 ))
     if [ "$FRIST" -lt 120 ]; then FRIST=120; fi
     export TEST_RUNNER_RUNDGANG_ORDNER="$RUNDGANG"
+    # Auftrag AF: Darf die App Fotos trotzdem nicht lesen, misst der Test den gesicherten Film in diesem Ordner selbst nach.
+    export TEST_RUNNER_RUNDGANG_FOTOS="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Media/DCIM"
     export TEST_RUNNER_RUNDGANG_FRIST="$FRIST"
     echo "Rundgang: Frist $FRIST s, Grenze des Schritts $((GRENZE / 60)) min"
     # Auftrag AS: Marke für „neuer als der Start“: Absturzberichte dieses Laufs werden danach eingesammelt.

@@ -196,7 +196,7 @@ struct RohschnittRechner {
                 let wunsch = PlanErbe.kamera(in: e.plan, stelle: ErbeStelle(kapitel: abschnitt, szene: teil)).wert
                 var vonHand: KameraBuchstabe?
                 if let k = kor.kamera {
-                    if let b = k.kamera, deckt(b, vonMs: take.vonMs, bisMs: take.bisMs, zeit: zeit) != nil {
+                    if let b = k.kamera, deckt(b, take, zeit) != nil {
                         vonHand = b
                     } else {
                         ueberspringen(k, k.kamera == nil ? .verwaist : .keinBild)
@@ -205,16 +205,22 @@ struct RohschnittRechner {
                 let wuensche = take.takeId.flatMap { kameraWuensche[$0] } ?? []
                 if kor.kamera == nil, let geraetId = KameraSpur.ganzerTake(wuensche),
                    let b = e.geraete.first(where: { $0.id == geraetId })?.buchstabe,
-                   deckt(b, vonMs: take.vonMs, bisMs: take.bisMs, zeit: zeit) != nil {
+                   deckt(b, take, zeit) != nil {
                     vonHand = b
                 }
+                let teilTreffer = Kamerawahl.dateiDesTakes(take, in: e.geraete, zeit: zeit).map { Treffer(geraet: $0.geraet, stueck: $0.stueck) }
                 let kamerawahl = Kamerawahl.waehlen(
                     wunsch: wunsch, haupt: e.hauptKamera, tonGeraet: e.tonGeraet, vonHand: vonHand,
-                    hat: { deckt($0, vonMs: take.vonMs, bisMs: take.bisMs, zeit: zeit) != nil })
+                    teil: teilTreffer?.geraet.buchstabe, hat: { deckt($0, take, zeit) != nil })
                 let buchstabe = kamerawahl.kamera
                 let grund = kamerawahl.grund
-                let bildTreffer = kamerawahl.keinBild ? nil : deckt(buchstabe, vonMs: take.vonMs, bisMs: take.bisMs, zeit: zeit)
-                let tonTreffer = deckt(e.tonGeraet, vonMs: take.vonMs, bisMs: take.bisMs, zeit: zeit)
+                var bildTreffer = kamerawahl.keinBild ? nil : deckt(buchstabe, take, zeit)
+                var tonTreffer = deckt(e.tonGeraet, take, zeit)
+                if kamerawahl.nurTeil {
+                    // Auftrag AF: Die Datei hat nicht den ganzen Take: zeigen, was sie hat (das Stück wird unten darauf gekürzt).
+                    bildTreffer = teilTreffer
+                    if tonTreffer == nil, kamerawahl.ton == e.tonGeraet { tonTreffer = teilTreffer }
+                }
 
                 // Das Stück: Take mit Zugabe, gekürzt auf den Clip der Regie, dann auf den Bild-Clip und den Ton-Clip
                 // (S23). Take-Zeiten sind Dreh-Zeit, nichts wird abgezogen.
@@ -229,7 +235,11 @@ struct RohschnittRechner {
                 // Die Hülle für Korrekturen von Hand: das Stück (Take mit Zugabe, auf die Clips gekürzt).
                 let huelleVon = von
                 let huelleBis = bis
-                if grund == .ersatz {
+                if kamerawahl.nurTeil {
+                    gruende.append(RohschnittGrund(
+                        art: .kamera, satz: "Die Aufnahme hat nur \(max(bis - von, 0)) von \(take.bisMs - take.vonMs) ms des Takes."))
+                }
+                if grund == .ersatz, !kamerawahl.nurTeil {
                     if kamerawahl.keinBild {
                         gruende.append(RohschnittGrund(art: .keinBild, satz: "Keine Kamera hat den ganzen Take aufgenommen."))
                     } else {
@@ -260,8 +270,8 @@ struct RohschnittRechner {
                 var bildStelle: StelleImClip?
                 for b in KameraBuchstabe.allCases {
                     for g in geraete[b] ?? [] {
-                        let stelle = zeit.stelle(geraetId: g.id, vonMs: von, bisMs: bis)
                         let gewaehlt = g.id == bildTreffer?.geraet.id
+                        let stelle = Self.stelle(gewaehlt ? bildTreffer : nil, geraet: g, zeit: zeit, vonMs: von, bisMs: bis)
                         var stueck: ClipStueck?
                         if case .ganz(let s) = stelle { stueck = s } else if gewaehlt { stueck = stelle.stueck }
                         guard let s = stueck else { continue }
@@ -275,7 +285,7 @@ struct RohschnittRechner {
                 // Ton
                 var ton: StelleImClip?
                 if let t = tonTreffer {
-                    let stelle = zeit.stelle(geraetId: t.geraet.id, vonMs: von, bisMs: bis)
+                    let stelle = Self.stelle(t, geraet: t.geraet, zeit: zeit, vonMs: von, bisMs: bis)
                     ton = Self.stelleImClip(stelle.stueck ?? t.stueck, t.geraet)
                 } else if kamerawahl.tonErsatz, let b = bildStelle {
                     ton = b
@@ -540,10 +550,17 @@ struct RohschnittRechner {
         return (take.vonMs - Rohschnitt.zugabeMs, take.bisMs + Rohschnitt.zugabeMs)
     }
 
-    /// Das erste Gerät mit diesem Buchstaben, das den Bereich ganz aufgenommen hat.
-    func deckt(_ buchstabe: KameraBuchstabe, vonMs: Int, bisMs: Int, zeit: DrehZeit) -> Treffer? {
-        Kamerawahl.geraetDasGanzHat(buchstabe, in: geraete[buchstabe] ?? [], zeit: zeit, vonMs: vonMs, bisMs: bisMs)
+    /// Das erste Gerät mit diesem Buchstaben, das den Take ganz aufgenommen hat.
+    func deckt(_ buchstabe: KameraBuchstabe, _ take: Take, _ zeit: DrehZeit) -> Treffer? {
+        Kamerawahl.geraetDasGanzHat(buchstabe, in: geraete[buchstabe] ?? [], zeit: zeit, take: take)
             .map { Treffer(geraet: $0.geraet, stueck: $0.stueck) }
+    }
+
+    /// Wo ein Bereich in den Dateien eines Geräts liegt. Steht die Datei schon fest (`treffer`), zählt nur sie (Auftrag AF): Nach
+    /// einem Neustart kann eine andere Datei desselben Geräts dieselbe Dreh-Zeit überdecken.
+    static func stelle(_ treffer: Treffer?, geraet: Geraet, zeit: DrehZeit, vonMs: Int, bisMs: Int) -> ClipStelle {
+        if let t = treffer, let clip = zeit.clip(id: t.stueck.clipId) { return zeit.stelle(clip: clip, vonMs: vonMs, bisMs: bisMs) }
+        return zeit.stelle(geraetId: geraet.id, vonMs: vonMs, bisMs: bisMs)
     }
 
     static func stelleImClip(_ s: ClipStueck, _ g: Geraet) -> StelleImClip {

@@ -43,15 +43,16 @@ enum DrehErkennung {
     /// Nach einem Absturz (dynamischer Dreh): beendet die offene Aufnahme und trägt das Ergebnis jeder Aufnahme nach, zu der noch keines
     /// steht. `woerterJeClip`: die Wörter je Aufnahme (Nummer ab 1), Zeit ab Anfang der Aufnahme.
     /// Die offene Aufnahme endet frühestens beim letzten Wort + `Erkennung.randMs`: Was nach dem letzten Knopf noch gesprochen wurde,
-    /// gehört dazu und ginge sonst verloren. Gibt alle neuen Ereignisse zurück, in der Reihenfolge, in der sie entstanden.
+    /// gehört dazu und ginge sonst verloren. `filmEndeMs` (Auftrag AF): das Ende ihrer Datei (Dreh-Zeit), wenn bekannt; auch ohne ein
+    /// Wort ist bis dahin gefilmt. Gibt alle neuen Ereignisse zurück, in der Reihenfolge, in der sie entstanden.
     static func nachholen(_ ablauf: inout DrehAblauf, plan: Plan, modus: DrehTextModus, sprache: String,
-                          woerterJeClip: [Int: [Wort]]) -> [Ereignis] {
+                          woerterJeClip: [Int: [Wort]], filmEndeMs: Int = 0) -> [Ereignis] {
         var neu: [Ereignis] = []
         if ablauf.aufnahmeOffen || ablauf.zustand == .laeuft {
             let clips = TakeAbleitung.clips(TakeAbleitung.gueltig(ablauf.ereignisse))
-            var fruehestens = 0
+            var fruehestens = filmEndeMs
             if let letzter = clips.last, let letztes = (woerterJeClip[letzter.nummer] ?? []).map({ $0.bisMs }).max() {
-                fruehestens = letzter.startMs + letztes + Erkennung.randMs
+                fruehestens = max(fruehestens, letzter.startMs + letztes + Erkennung.randMs)
             }
             neu += ablauf.offeneAufnahmeBeenden(nichtFruehrerAlsMs: fruehestens)
         }

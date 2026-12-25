@@ -340,27 +340,42 @@ public enum TakeAbleitung {
         var nummer: Int
         var startMs: Int
         var endeMs: Int
+        /// Die Kennung des Ereignisses `aufnahme_start` (`Clip.aufnahmeId` zeigt darauf); nil = Ersatz-Bereich ohne Ereignis.
+        var startId: Kennung? = nil
     }
 
     /// Die Clips aus den gültigen Ereignissen (`gueltig`). Ein Clip ohne Ende endet am nächsten Aufnahme-Start
     /// oder am letzten Ereignis der Aufnahme.
+    /// Auftrag AF: Nach einem Neustart beginnt die nächste Aufnahme in derselben Millisekunde, in der die letzte endete. Kommen die beiden
+    /// Ereignisse vertauscht an (Abgleich), gehört das Ende zur Aufnahme davor; sonst wäre die neue 0 ms lang und nirgends zu sehen.
     static func clips(_ gueltig: [Ereignis]) -> [ClipBereich] {
         let letzte = letzteAufnahmeMs(gueltig)
         var clips: [ClipBereich] = []
-        var offen: Int?
+        var offen: Ereignis?
+        // Die Aufnahme davor hat ihr Ende noch nicht gesehen, der Start der offenen hat sie geschlossen.
+        var davorOhneEnde = false
+        func schliessen(bis endeMs: Int) {
+            guard let o = offen else { return }
+            clips.append(ClipBereich(nummer: clips.count + 1, startMs: o.zeitMs, endeMs: endeMs, startId: o.id))
+        }
         for e in gueltig {
             switch e.art {
             case .aufnahmeStart:
-                if let o = offen { clips.append(ClipBereich(nummer: clips.count + 1, startMs: o, endeMs: e.zeitMs)) }
-                offen = e.zeitMs
+                davorOhneEnde = offen != nil
+                schliessen(bis: e.zeitMs)
+                offen = e
             case .aufnahmeEnde:
-                if let o = offen { clips.append(ClipBereich(nummer: clips.count + 1, startMs: o, endeMs: e.zeitMs)) }
+                if davorOhneEnde, offen?.zeitMs == e.zeitMs {
+                    davorOhneEnde = false
+                    continue
+                }
+                schliessen(bis: e.zeitMs)
                 offen = nil
             default:
                 break
             }
         }
-        if let o = offen { clips.append(ClipBereich(nummer: clips.count + 1, startMs: o, endeMs: max(o, letzte))) }
+        if let o = offen { schliessen(bis: max(o.zeitMs, letzte)) }
         return clips
     }
 

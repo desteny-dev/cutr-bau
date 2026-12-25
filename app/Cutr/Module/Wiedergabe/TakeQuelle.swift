@@ -16,7 +16,7 @@ enum TakeQuelle {
         var transkripte: [Transkript] = []
         if let ablage = try? AufnahmeAblage(ordner: ordner) {
             for dreh in drehs {
-                if let stand = try? ablage.laden(dreh: dreh.dreh.id, sprache: ablageSprache) {
+                if let stand = try? ablage.laden(dreh, sprache: ablageSprache) {
                     clips.append(contentsOf: stand.clips)
                     transkripte.append(contentsOf: stand.transkripte)
                 }

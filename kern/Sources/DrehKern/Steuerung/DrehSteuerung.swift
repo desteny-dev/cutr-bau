@@ -19,6 +19,8 @@ public actor DrehSteuerung {
     /// eines, auch ohne gehörte Wörter. Die App legt es in die Transkript-Datei; `clipId` ersetzt sie durch die
     /// Kennung des Clips, den sie angelegt hat.
     public typealias TranskriptSenke = @Sendable (Transkript) async -> Void
+    /// Auftrag AF: Nimmt zu einem Clip, der gerade endete, die Dreh-Zeit seines ersten Bildes entgegen (kommt nach `Kamera.stoppen`).
+    public typealias ClipZeitSenke = @Sendable (KameraClip, Int) async -> Void
 
     /// Die Uhr im Betrieb: Millisekunden seit Start des Geräts, gleichmäßig.
     public static let echteUhr: @Sendable () -> Int = {
@@ -32,6 +34,7 @@ public actor DrehSteuerung {
     private let uhrMs: @Sendable () -> Int
     private let senke: Senke?
     private let transkriptSenke: TranskriptSenke?
+    private let clipZeitSenke: ClipZeitSenke?
     /// Nummer jedes Teils zum Anzeigen, in der Reihenfolge von `ablauf.teile` (Stelle im ganzen Plan ab 1).
     private var teilNummern: [Int]
 
@@ -97,12 +100,14 @@ public actor DrehSteuerung {
     ///   - transkripte: die Transkripte der Clips, die schon fertig waren (nur nach einem Neustart); das erste gehört
     ///     zum ersten Clip, das zweite zum zweiten usw.
     ///   - transkriptSenke: bekommt das Transkript jedes Clips, wenn er endet.
+    ///   - clipZeitSenke: bekommt zu jedem Clip die Dreh-Zeit seines ersten Bildes, wenn die Kamera sie kennt (Auftrag AF).
     public init(ablauf: DrehAblauf, plan: Plan, kamera: any Kamera, zuhoerer: any Zuhoerer,
                 einstellungen: SteuerungsEinstellungen = SteuerungsEinstellungen(),
                 uhrMs: @escaping @Sendable () -> Int = DrehSteuerung.echteUhr,
                 senke: Senke? = nil, nullUhrMs: Int? = nil, hinweis: String? = nil,
-                transkripte: [Transkript] = [], transkriptSenke: TranskriptSenke? = nil) {
+                transkripte: [Transkript] = [], transkriptSenke: TranskriptSenke? = nil, clipZeitSenke: ClipZeitSenke? = nil) {
         self.hinweisText = hinweis
+        self.clipZeitSenke = clipZeitSenke
         self.transkriptSenke = transkriptSenke
         self.erkennungAn = einstellungen.erkennung
         self.woerterJeClip = Self.woerterNachClip(transkripte)
@@ -125,11 +130,13 @@ public actor DrehSteuerung {
                            textModus: DrehTextModus = .ablesen, bisherigeTakes: [Kennung: Int] = [:],
                            einstellungen: SteuerungsEinstellungen = SteuerungsEinstellungen(),
                            uhrMs: @escaping @Sendable () -> Int = DrehSteuerung.echteUhr,
-                           senke: Senke? = nil, transkriptSenke: TranskriptSenke? = nil) -> DrehSteuerung {
+                           senke: Senke? = nil, transkriptSenke: TranskriptSenke? = nil,
+                           clipZeitSenke: ClipZeitSenke? = nil) -> DrehSteuerung {
         let ablauf = DrehAblauf(dreh: dreh, plan: plan, geraetId: geraetId, textModus: textModus,
                                 bisherigeTakes: bisherigeTakes)
         return DrehSteuerung(ablauf: ablauf, plan: plan, kamera: kamera, zuhoerer: zuhoerer,
-                             einstellungen: einstellungen, uhrMs: uhrMs, senke: senke, transkriptSenke: transkriptSenke)
+                             einstellungen: einstellungen, uhrMs: uhrMs, senke: senke, transkriptSenke: transkriptSenke,
+                             clipZeitSenke: clipZeitSenke)
     }
 
     /// Nach App-Ende oder Absturz: stellt den Stand aus dem Dreh und seinen Ereignissen her (`DrehAblauf.wiederherstellen`)
@@ -140,13 +147,16 @@ public actor DrehSteuerung {
     /// `transkripte`: die Transkripte der fertigen Clips, in der Reihenfolge der Clips (Auftrag VK7). „In einem durch“,
     /// das fertig war, bekommt daraus seine Vorschläge wieder: neu gerechnet, nicht gespeichert. Fehlen die Transkripte,
     /// kommen die Vorschläge nur aus den Knöpfen (`ohne_stimme`).
+    /// `filmEndeMs` (Auftrag AF): Dreh-Zeit, zu der die Datei der offenen Aufnahme endet, wenn bekannt (nur dynamischer Dreh): Bis
+    /// dahin ist wirklich gefilmt.
     public static func wiederaufnehmen(dreh: Dreh, plan: Plan, geraetId: Kennung, ereignisse: [Ereignis],
                                        kamera: any Kamera, zuhoerer: any Zuhoerer,
                                        textModus: DrehTextModus = .ablesen, bisherigeTakes: [Kennung: Int] = [:],
                                        einstellungen: SteuerungsEinstellungen = SteuerungsEinstellungen(),
                                        uhrMs: @escaping @Sendable () -> Int = DrehSteuerung.echteUhr,
                                        senke: Senke? = nil, transkripte: [Transkript] = [],
-                                       transkriptSenke: TranskriptSenke? = nil)
+                                       transkriptSenke: TranskriptSenke? = nil, clipZeitSenke: ClipZeitSenke? = nil,
+                                       filmEndeMs: Int = 0)
         -> (steuerung: DrehSteuerung, neueEreignisse: [Ereignis]) {
         var ablauf = DrehAblauf.wiederherstellen(dreh: dreh, plan: plan, geraetId: geraetId, ereignisse: ereignisse,
                                                  textModus: textModus, bisherigeTakes: bisherigeTakes)
@@ -154,7 +164,7 @@ public actor DrehSteuerung {
         if ablauf.dreh.art == .dynamisch {
             // Dynamischer Dreh (DA10): die offene Aufnahme endet nach dem letzten Wort, und jede Aufnahme ohne Ergebnis bekommt es nachgetragen.
             neu = DrehErkennung.nachholen(&ablauf, plan: plan, modus: textModus, sprache: einstellungen.sprache,
-                                          woerterJeClip: Self.woerterNachClip(transkripte))
+                                          woerterJeClip: Self.woerterNachClip(transkripte), filmEndeMs: filmEndeMs)
         } else {
             neu = ablauf.offeneAufnahmeBeenden()
         }
@@ -165,7 +175,8 @@ public actor DrehSteuerung {
         let steuerung = DrehSteuerung(ablauf: ablauf, plan: plan, kamera: kamera, zuhoerer: zuhoerer,
                                       einstellungen: einstellungen, uhrMs: uhrMs, senke: senke, nullUhrMs: null,
                                       hinweis: neu.isEmpty ? nil : SteuerungsSaetze.neuGestartet,
-                                      transkripte: transkripte, transkriptSenke: transkriptSenke)
+                                      transkripte: transkripte, transkriptSenke: transkriptSenke,
+                                      clipZeitSenke: clipZeitSenke)
         return (steuerung, neu)
     }
 
@@ -625,6 +636,8 @@ public actor DrehSteuerung {
     /// Die Kamera meldet, dass die Aufnahme von selbst endete (Anruf, Speicher voll, Hitze, Hintergrund). Die Aufnahme
     /// endet am letzten Ereignis, der Clip bleibt, der Dreh geht in Pause (im Nachlauf bleibt er fertig), `hinweis`
     /// nennt den Grund. Ohne offene Aufnahme passiert nichts.
+    /// Auftrag AF: Im dynamischen Dreh (Losfilmen) endet sie dort, wo der Film endet. Am letzten Tipp oder Wort wäre ein stummes Stück
+    /// 0 ms lang und nach einem App-Wechsel nirgends mehr zu sehen, obwohl die Datei da ist.
     @discardableResult
     public func kameraAbbruch(_ grund: KameraAbbruch) async -> [Ereignis] {
         if kameraArbeit, kameraStartet {
@@ -632,11 +645,21 @@ public actor DrehSteuerung {
             return []
         }
         guard ablauf.aufnahmeOffen, !kameraArbeit else { return [] }
-        var neu = ablauf.offeneAufnahmeBeenden(nichtFruehrerAlsMs: ablauf.dreh.art == .dynamisch ? letztesWortEndeMs() : 0)
         hinweisText = SteuerungsSaetze.abbruch(grund)
         speicherWarnung = nil
+        guard ablauf.dreh.art == .dynamisch else {
+            let neu = ablauf.offeneAufnahmeBeenden()
+            await festhalten(neu)
+            await kameraAnhalten()
+            return neu
+        }
+        // Erst die Kamera: Nur ihr Film sagt, wie lange wirklich aufgenommen wurde (die Uhr läuft weiter, wenn die App schläft).
+        let wortEnde = letztesWortEndeMs()
+        let beginn = clipStartMs
+        let film = await kameraAnhalten()
+        let filmEnde = film.map { min(jetztMs(), (clipStartImDreh($0) ?? beginn) + $0.dauerMs) } ?? 0
+        var neu = ablauf.offeneAufnahmeBeenden(nichtFruehrerAlsMs: max(wortEnde, filmEnde))
         await festhalten(neu)
-        await kameraAnhalten()
         neu += await endDurchgang(nach: neu)
         return neu
     }
@@ -820,21 +843,39 @@ public actor DrehSteuerung {
     }
 
     /// Zuhörer und Kamera stoppen; der Clip kommt in die Liste. Ein Fehler hier ändert den Dreh nicht (die Ereignisse
-    /// stehen schon), `hinweis` sagt es.
-    private func kameraAnhalten() async {
+    /// stehen schon), `hinweis` sagt es. Gibt den Clip zurück; nil, wenn es keinen gibt.
+    @discardableResult
+    private func kameraAnhalten() async -> KameraClip? {
         kameraArbeit = true
         defer { kameraArbeit = false }
         zuhoererAngehalten = true
         zuhoerAufgabe = nil
         // Erst die Kamera (24.12.): Der Film endet beim Tipp, nicht erst, wenn die Erkennung ihre letzten Wörter fertig hat.
+        var film: KameraClip?
         do {
-            clips.append(try await kamera.stoppen())
+            let clip = try await kamera.stoppen()
+            film = clip
+            clips.append(clip)
+            if let start = clipStartImDreh(clip) { await clipZeitSenke?(clip, start) }
         } catch {
             if hinweisText == nil { hinweisText = SteuerungsSaetze.clipNichtBeendet }
         }
         await zuhoerer.stoppen()
         await transkriptAbgeben()
         vorschlaegeSetzen()
+        return film
+    }
+
+    /// Auftrag AF: So spät nach dem Tipp darf das erste Bild höchstens kommen; ein größerer Abstand ist eine andere Uhr.
+    static let erstesBildSpaetestensMs = 10_000
+
+    /// Auftrag AF: Die Dreh-Zeit des ersten Bildes. `aufnahme_start` steht beim Tipp, die Kamera braucht danach noch einen Moment;
+    /// ohne diese Zeit läge jeder Schnitt um diesen Moment daneben. nil, wenn die Kamera es nicht weiß oder die Zeit nicht zum
+    /// Aufnahme-Start passt (dann gilt der Aufnahme-Start, `DrehZeit`).
+    private func clipStartImDreh(_ clip: KameraClip) -> Int? {
+        guard clip.erstesBildMs != 0, let null = nullUhrMs else { return nil }
+        let start = clip.erstesBildMs - null
+        return (clipStartMs...(clipStartMs + Self.erstesBildSpaetestensMs)).contains(start) ? start : nil
     }
 
     /// Das Transkript des Clips, der gerade endete (alle gehörten Wörter, Zeit ab Anfang des Clips), geht an die Senke.
