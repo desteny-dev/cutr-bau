@@ -283,6 +283,15 @@ enum SeitenKatalog {
             eintrag("dreh_tag_leer", seite: "Dreh", zustand: "D10: leerer Tag in der Zukunft: die freie Fläche ist der Eingang „Video für diesen Tag“", modus: .dunkel) {
                 Geruest(ort: .dreh).environment(beispiel { $0.waehle(drehTag: $0.heute.plus(tage: 60)) })
             },
+            eintrag("dreh_ohne_termin", seite: "Dreh", zustand: "SL: der Tag mit seinen Videos, darunter der Kopf „Ohne Termin“ mit den offenen Videos ohne Tag, das zuletzt benutzte zuerst („Shop questions“, vor zwei Stunden gedreht); der Kalender bleibt", modus: .dunkel) {
+                Geruest(ort: .dreh).environment(mitOhneTermin())
+            },
+            eintrag("dreh_ohne_termin_hell", seite: "Dreh", zustand: "Videos ohne Termin neben denen des Tags, hell", modus: .hell) {
+                Geruest(ort: .dreh).environment(mitOhneTermin())
+            },
+            eintrag("dreh_nur_ohne_termin", seite: "Dreh", zustand: "SL: kein Video hat einen Termin: der Tag ist leer, darunter „Ohne Termin“ mit drei offenen Videos, das zuletzt benutzte zuerst", modus: .dunkel) {
+                Geruest(ort: .dreh).environment(mitOhneTermin(nurOhneTermin: true))
+            },
             eintrag("dreh_gross", seite: "Dreh", zustand: "größte Schrift", modus: .dunkel) {
                 Geruest(ort: .dreh).dynamicTypeSize(.accessibility3)
             },
@@ -422,6 +431,37 @@ enum SeitenKatalog {
         let zustand = AppZustand(daten: daten, festesJetzt: BeispielDaten.jetzt, mitBeispielZahlen: false)
         einstellen(zustand)
         return zustand
+    }
+
+    /// Auftrag SL: Die Beispiel-Daten mit drei erfundenen offenen Videos ohne Termin; „Shop questions“ wurde vor zwei Stunden
+    /// gedreht und steht darum unter „Ohne Termin“ zuerst. Mit `nurOhneTermin` sind es nur diese drei (kein Video hat einen
+    /// Termin). Feste Kennungen, damit die Reihenfolge in jedem Bild gleich ist.
+    @MainActor
+    private static func mitOhneTermin(nurOhneTermin: Bool = false) -> AppZustand {
+        let basis = BeispielDaten.laden(bundle: .main)
+        var daten = nurOhneTermin
+            ? AppDaten(nutzer: basis.nutzer, kanaele: basis.kanaele, formate: basis.formate, videos: [], plaene: [])
+            : basis
+        let kanalId = basis.videos.first?.kanalId ?? Kennung()
+        let formatId = basis.formate.first?.id
+        let jetzt = BeispielDaten.jetzt.millisekunden
+        let tag = 86_400_000
+        let titel = ["Sanding the edges", "Melting the scrap", "Shop questions"]
+        for (stelle, name) in titel.enumerated() {
+            let kennung = Kennung(text: "e7a0b1c2-0000-4000-8000-5" + String(stelle) + "0000000000") ?? Kennung()
+            daten.videos.append(Video(
+                id: kennung, kanalId: kanalId, formatId: formatId, titel: name, art: .short,
+                angelegtAm: Zeitpunkt(millisekunden: jetzt - (stelle + 3) * tag)))
+            guard stelle == titel.count - 1 else { continue }
+            let start = Zeitpunkt(millisekunden: jetzt - 2 * 3_600_000)
+            daten.drehs.append(DrehMitEreignissen(
+                dreh: Dreh(
+                    id: Kennung(text: "e7a0b1c2-0000-4000-8000-590000000000") ?? Kennung(), videoId: kennung, nummer: 1,
+                    art: .inEinemDurch, teilIds: [], start: start,
+                    ende: Zeitpunkt(millisekunden: start.millisekunden + 300_000)),
+                ereignisse: []))
+        }
+        return AppZustand(daten: daten, festesJetzt: BeispielDaten.jetzt, mitBeispielZahlen: !nurOhneTermin)
     }
 
     /// Das Format mit den meisten Videos der Beispiel-Daten (für das Bild der Format-Seite).

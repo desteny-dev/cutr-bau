@@ -24,6 +24,9 @@ enum KatalogD11 {
                 let b = SchnittBeispiel.bauen()
                 seite(arbeit(b, auswahl: .stueck(b.teile[1]), zeigerMs: mitte(b, 1)))
             },
+            eintrag("schnitt_stueck_lang", seite: schnitt, zustand: "SL: nah herangezoomt ist Stück 2 breiter als der Bildschirm; gewählt rückt der Ausschnitt so, dass beide Kanten mit Griff zu sehen sind (Kern SchnittAusschnitt.passend)", modus: .dunkel) {
+                seite(langesStueck())
+            },
             eintrag("schnitt_kante", seite: schnitt, zustand: "die rechte Kante von Stück 2 wird gezogen, 1,2 s nach links: das große Bild zeigt das Bild an der Kante, darüber „Ende · 1,2 s kürzer“", modus: .dunkel) {
                 let b = SchnittBeispiel.bauen()
                 let a = arbeit(b, auswahl: .stueck(b.teile[1]), zeigerMs: mitte(b, 1))
@@ -133,6 +136,21 @@ enum KatalogD11 {
             bearbeitung: bearbeitung, spieler: FilmSpieler(still: bearbeitung.ansicht.film, positionMs: zeigerMs),
             filmOrdner: nil, speichern: { _, _ in }, uhr: { SchnittBeispiel.jetzt(0) }, sicherer: sicherer)
         a.auswahl = auswahl
+        return a
+    }
+
+    /// Auftrag SL: Stück 2 nah herangezoomt (breiter als jeder Bildschirm), der Zeiger an seinem Anfang, dann gewählt wie mit
+    /// einem Tipp: Der Ausschnitt rückt, bis beide Kanten mit Griff zu sehen sind. Breite: die kleinste Bild-Breite (375) ohne
+    /// den Seitenrand, damit es auf jedem Gerät passt.
+    @MainActor
+    private static func langesStueck() -> SchnittArbeit {
+        let b = SchnittBeispiel.bauen()
+        let a = arbeit(b, zeigerMs: anfang(b, 1))
+        a.massstab = SchnittMassstab(punkteJeSekunde: 240)
+        a.waehle(.stueck(b.teile[1]))
+        if let neu = a.passenderAusschnitt(breite: 375 - 2 * Double(Abstand.seite), rand: Double(SchnittTimeline.randAbstand)) {
+            a.zeige(neu)
+        }
         return a
     }
 

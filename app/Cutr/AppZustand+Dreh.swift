@@ -48,6 +48,19 @@ extension AppZustand {
         DrehUebersicht.eintraege(am: drehBezug, in: drehEintraege)
     }
 
+    /// Auftrag SL: die offenen Videos ohne Termin, das zuletzt benutzte zuerst (Regel im Kern: `DrehUebersicht.ohneTermin`).
+    var drehOhneTermin: [DrehEintrag] {
+        var staende: [Kennung: Stand] = [:]
+        var bildStaende: [Kennung: BildStand] = [:]
+        for video in videos where video.termin == nil && video.posts.isEmpty {
+            staende[video.id] = stand(von: video)
+            bildStaende[video.id] = bildStand(von: video)
+        }
+        return DrehUebersicht.ohneTermin(
+            videos: videos, staende: staende, bildStaende: bildStaende, formate: formate, drehs: daten.drehs.map(\.dreh),
+            heute: heute)
+    }
+
     /// Die Videos, die als Nächstes dran sind, das dringendste zuerst, jedes mit Schritt und Grund (der Kern wählt und begründet).
     /// Wie bisher ohne die Takes (die Seite hat sie nie übergeben); leer, wenn nichts offen ist.
     var naechstesMitGrund: [NaechstesVideo] {

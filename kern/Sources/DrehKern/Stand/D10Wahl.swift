@@ -142,4 +142,54 @@ public enum DrehFlaeche {
     public static func weitereText(_ weitere: Int) -> String? {
         weitere > 0 ? "+ " + String(weitere) + " weitere" : nil
     }
+
+    /// Auftrag SL: der Kopf über den Videos ohne Termin.
+    public static let ohneTerminKopf = "Ohne Termin"
+
+    /// Auftrag SL: Unter dem gewählten Tag stehen immer auch die Videos ohne Termin (`DrehUebersicht.ohneTermin`), damit der Tab
+    /// zeigt, woran man weiterarbeiten kann. Von oben: die Videos des Tags (oder, ist der Tag leer, eine Zeile davor: der Eingang
+    /// bzw. „Nichts geplant“, Höhe `vorne`), dann der Kopf „Ohne Termin“ (Höhe `kopf`) mit seinen Zeilen. Passt nicht alles, wird
+    /// die letzte Zeile zu „+ n weitere“ (eine einzige für beide Teile). Gibt es Videos ohne Termin, bleibt mindestens das jüngste
+    /// sichtbar, sobald überhaupt eine Zeile passt; der Rest geht an den Tag, dann an die übrigen ohne Termin.
+    /// - Parameters:
+    ///   - frei: freie Höhe (pt).
+    ///   - tag: Videos des Tags.
+    ///   - ohneTermin: Videos ohne Termin.
+    ///   - vorne: Höhe der Zeile vor allem anderen, wenn der Tag leer ist (0 = keine).
+    ///   - kopf: Höhe des Kopfs „Ohne Termin“.
+    public static func teilung(frei: Double, tag: Int, ohneTermin: Int, vorne: Double, kopf: Double) -> TagesTeilung {
+        let tag = max(0, tag)
+        let ohne = max(0, ohneTermin)
+        var rest = frei
+        if tag == 0 { rest -= max(0, vorne) }
+        if ohne > 0 { rest -= max(0, kopf) }
+        var plaetze = max(0, Int(rest / zeilenHoehe))
+        if tag + ohne <= plaetze {
+            return TagesTeilung(tag: tag, ohneTermin: ohne, weitere: 0)
+        }
+        // Die letzte Zeile wird zu „+ n weitere“.
+        plaetze = max(0, plaetze - 1)
+        let ohneMindestens = min(ohne, min(1, plaetze))
+        let zeigeTag = min(tag, plaetze - ohneMindestens)
+        let zeigeOhne = min(ohne, plaetze - zeigeTag)
+        return TagesTeilung(tag: zeigeTag, ohneTermin: zeigeOhne, weitere: tag + ohne - zeigeTag - zeigeOhne)
+    }
+
+    /// Wie viele Zeilen jeder Teil zeigt und wie viele weitere es gibt (`teilung`).
+    public struct TagesTeilung: Hashable, Sendable {
+        /// Zeilen des Tags.
+        public var tag: Int
+        /// Zeilen ohne Termin.
+        public var ohneTermin: Int
+        /// Nicht gezeigte Videos (beide Teile zusammen); > 0 = die Zeile „+ n weitere“ steht.
+        public var weitere: Int
+        /// Der Kopf „Ohne Termin“ steht, sobald eine Zeile ohne Termin steht.
+        public var kopf: Bool { ohneTermin > 0 }
+
+        public init(tag: Int, ohneTermin: Int, weitere: Int) {
+            self.tag = tag
+            self.ohneTermin = ohneTermin
+            self.weitere = weitere
+        }
+    }
 }

@@ -670,10 +670,12 @@ final class DrehLauf {
     /// Auftrag FP2: der Maßstab der Timeline (zwei Finger); er wird gemerkt und gilt auch im Schnitt.
     func massstabSetzen(_ massstab: SchnittMassstab) { merkerAendern { $0.massstab = massstab } }
 
-    /// Ohne Plan: „Neu“ – zurück zur Kamera, das nächste Stück kommt ans Ende.
+    /// Ohne Plan: „Neu“ – zurück zur Kamera, das nächste Stück kommt ans Ende (Auftrag SL: auch die Sitzung wählt keins mehr, damit
+    /// der Zeiger am Ende bei „Neu“ steht, Kern `FilmSeite.reihe`).
     func neuesStueck() {
         wiedergabeBeenden()
         stueckWaehlen(nil)
+        sitzung.stueckWaehlen(nil)
         sitzung.zurKamera()
     }
 
@@ -1100,17 +1102,10 @@ final class DrehLauf {
     }
 
     /// Auftrag FP2: ein Knopf am gewählten Stück (Kern `FilmStueckKnopf`; „Umbenennen“ fragt die Seite erst nach dem Namen).
+    /// Abspielen und Nochmal stehen nur in der Leiste (Auftrag SL).
     func stueckKnopf(_ knopf: FilmStueckKnopf) {
         guard let id = sitzung.stueck ?? gewaehltesStueck else { return }
         switch knopf {
-        case .abspielen:
-            abspielen()
-        case .nochmal:
-            // Dasselbe Stück noch einmal: ein neuer Take, das Stück bleibt an seiner Stelle (Kern: `Losfilmen.befehl`).
-            wiedergabeBeenden()
-            stueckWaehlen(id)
-            sitzung.zurKamera()
-            self.knopf(.nochmal, spanne: .neu)
         case .umbenennen:
             break
         case .loeschen:

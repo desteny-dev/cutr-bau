@@ -270,6 +270,10 @@ public struct FilmReihe: Hashable, Sendable {
     public var spanneBisMs: Int?
     /// Wo der Zeiger steht (während der Aufnahme folgt er der Stimme).
     public var zeigerMs: Int
+    /// Auftrag SL: Ohne Plan steht „Neu“ am Ende der Reihe wie ein leeres Stück (ab `gesamtMs`); nicht während der Aufnahme.
+    public var neu: Bool = false
+    /// „Neu“ ist gewählt: Die nächste Aufnahme kommt ans Ende (Live-Bild, kein Stück gewählt; der Zeiger steht dann bei `gesamtMs`).
+    public var neuGewaehlt: Bool = false
 
     public var istLeer: Bool { zeilen.allSatisfy { $0.isEmpty } }
 
@@ -340,16 +344,15 @@ public struct FilmLosReihe: Hashable, Sendable {
 }
 
 /// Was ein gewähltes Stück ohne Plan an Knöpfen zeigt (wie am iPhone: antippen wählt, die Knöpfe stehen darunter).
+/// Auftrag SL: Jede Möglichkeit gibt es genau einmal. Antippen setzt den Zeiger an den Anfang des Stücks und wählt es; „Abspielen“
+/// und „Nochmal“ der Leiste (`FilmLeiste`) spielen ab dem Zeiger bzw. filmen das gewählte Stück neu. Darum stehen am Stück nur die
+/// Knöpfe, die es sonst nirgends gibt.
 public enum FilmStueckKnopf: String, Hashable, Sendable, CaseIterable {
-    case abspielen
-    case nochmal
     case umbenennen
     case loeschen
 
     public var wort: String {
         switch self {
-        case .abspielen: return "Abspielen"
-        case .nochmal: return "Nochmal"
         case .umbenennen: return "Umbenennen"
         case .loeschen: return "Löschen"
         }
@@ -650,7 +653,8 @@ public enum FilmSeite {
                 ? min(max(0, e.sitzung.zeigerMs), ende)
                 : (e.sitzung.stueck.flatMap { lage.lage($0)?.bisMs } ?? ende)
             return FilmReihe(zeilen: zeile.isEmpty ? [] : [zeile], gesamtMs: ende, spanneVonMs: nil, spanneBisMs: nil,
-                             zeigerMs: zeigerMs)
+                             zeigerMs: zeigerMs, neu: !FilmLeiste.laeuft(e.phase),
+                             neuGewaehlt: !e.sitzung.siehtFilm && e.sitzung.stueck == nil)
         }
         let raster = spanne.raster
         var kapitelZeile: [FilmReiheStueck] = []

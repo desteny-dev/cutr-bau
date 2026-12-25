@@ -59,12 +59,17 @@ public struct InfoTake: Hashable, Sendable {
     public var text: String { "Take " + String(nummer) }
 
     /// Der Stand der Stelle in Worten (Nachtrag FP2, „eine Stelle, ein Stand“): Im Bild und bei der Aufnahme der Take; liegt noch
-    /// keiner, dasselbe Wort wie auf der Titelkarte (`Titelkarte.nochNichtGedreht`); sonst der Take der nächsten Aufnahme. Info-Zone
-    /// (zu und offen) und Titelkarte lesen ihn aus dieser einen Regel.
+    /// keiner, dasselbe Wort wie auf der Titelkarte (`Titelkarte.nochNichtGedreht`); sonst der Take der nächsten Aufnahme, ausdrücklich
+    /// als nächster („Als Nächstes Take 3“, Auftrag SL: Der Schnitt zeigt den Take im Film, etwa „Take 2“; ohne das Wort sah es nach einem
+    /// Widerspruch aus). Info-Zone (zu und offen) und Titelkarte lesen ihn aus dieser einen Regel.
     public var stand: String {
-        if imBild || aufnahme || vorhandene > 0 { return text }
+        if imBild || aufnahme { return text }
+        if vorhandene > 0 { return Self.naechsterVor + text }
         return Titelkarte.nochNichtGedreht
     }
+
+    /// Auftrag SL: so beginnt der Take der nächsten Aufnahme (ohne Doppelpunkt: der steht nur in Zeiten).
+    public static let naechsterVor = "Als Nächstes "
 }
 
 /// Was an dieser Stelle neu ist (Regel 6).

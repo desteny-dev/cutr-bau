@@ -35,6 +35,9 @@ struct DrehTimeline: View {
     @State private var zug: StueckZug?
     /// Wo der gezogene Griff beim Anfassen stand; nil = keiner.
     @State private var griffAnfangMs: Int?
+    /// Auftrag SL: die gemessene Breite und ob der Start-Maßstab schon gesetzt ist (einmal, sobald es einen Film gibt).
+    @State private var gemesseneBreite: CGFloat = 0
+    @State private var startGesetzt = false
 
     /// So lange hält man ein Stück, bevor es sich ziehen lässt.
     static let haltenSekunden = 0.35
@@ -51,6 +54,20 @@ struct DrehTimeline: View {
             massstab: massstab, zeigerMs: reihe.zeigerMs, gesperrt: zug != nil || griffAnfangMs != nil,
             springen: { aktionen.zeiger($0) }, zoomen: { aktionen.massstab($0) })
         .accessibilityElement(children: .contain)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { breite in
+            gemesseneBreite = breite
+            startMassstab()
+        })
+        .onChange(of: reihe.gesamtMs) { startMassstab() }
+    }
+
+    /// Auftrag SL: Zu Beginn zeigt die Timeline möglichst viel vom Film (Kern `SchnittMassstab.start`); danach zoomt nur der Nutzer.
+    private func startMassstab() {
+        guard !startGesetzt, gemesseneBreite > 0, reihe.gesamtMs > 0 else { return }
+        startGesetzt = true
+        let neu = SchnittMassstab.start(gemerkt: massstab, filmMs: reihe.gesamtMs, zeigerMs: reihe.zeigerMs,
+                                        breite: Double(gemesseneBreite), rand: Double(Self.weich))
+        if neu != massstab { aktionen.massstab(neu) }
     }
 
     private func inhalt(breite: CGFloat, hoehe: CGFloat) -> some View {
@@ -78,6 +95,10 @@ struct DrehTimeline: View {
                     .frame(width: breite, height: h, alignment: .topLeading)
                     .zIndex(zeile.contains { $0.id == aktuellerZug?.id } ? 1 : 0)
                 }
+            }
+            // Auftrag SL: „Neu“ am Ende der Reihe, wie ein leeres Stück (ohne Plan, Kern `FilmReihe.neu`).
+            if reihe.neu {
+                neuFlaeche(achse: achse, hoehe: hoehen.first ?? hoehe)
             }
             // 2. Die Auswahl: ein Rahmen über den ganzen gewählten Bereich, ein Griff an jedem Ende.
             if let von = reihe.spanneVonMs, let bis = reihe.spanneBisMs {
@@ -138,8 +159,9 @@ struct DrehTimeline: View {
         achse.x(s.vonMs) + (aktuellerZug?.id == s.id ? aktuellerZug?.um ?? 0 : 0)
     }
 
-    /// Eine Fläche: gedreht = in der Farbe des Kapitels (über seinem Bild durchscheinend), offen = zart. Ohne Plan trägt das gewählte
-    /// Stück den Rahmen der Auswahl; mit Plan liegt er über dem ganzen Bereich (`auswahl`).
+    /// Eine Fläche: gedreht = in der Farbe des Kapitels (über seinem Bild durchscheinend), offen = zart mit gestricheltem Rand
+    /// (Auftrag SL: ruhig, aber klar erkennbar; wie „fehlt“ in der Schnitt-Timeline). Ohne Plan trägt das gewählte Stück den Rahmen
+    /// der Auswahl; mit Plan liegt er über dem ganzen Bereich (`auswahl`).
     private func flaeche(_ s: FilmReiheStueck, achse: ZeitAchse, hoehe: CGFloat, mitBild: Bool) -> some View {
         let gezogen = aktuellerZug?.id == s.id
         let form = Rundung.rund(Radius.plakette)
@@ -150,6 +172,8 @@ struct DrehTimeline: View {
                 form.fill(farbe.opacity(mitBild ? Mass.filmFarbeUeberBild : 1))
             } else {
                 form.fill(farbe.opacity(Mass.filmOffenZart))
+                form.strokeBorder(Farbe.nebentext.wert.opacity(Mass.filmOffenRand),
+                                  style: StrokeStyle(lineWidth: Mass.gestrichelt, dash: [Mass.strich, Mass.strichLuecke]))
             }
             if ohneSpanne && (s.gewaehlt || gezogen) {
                 form.strokeBorder(Farbe.akzent.wert.opacity(zurueck ? Mass.filmZurueck : 1), lineWidth: Mass.auswahlRahmen)
@@ -171,6 +195,31 @@ struct DrehTimeline: View {
         .accessibilityAddTraits(s.gewaehlt ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { aktionen.antippen(s.id) }
         .accessibilityIdentifier(Bedienkennung.film("stueck"))
+    }
+
+    /// Auftrag SL: „Neu“ steht hinter dem letzten Stück wie ein leeres Stück: gestrichelt, mit Plus. Gewählt (die nächste Aufnahme
+    /// kommt ans Ende) trägt es den Rahmen der Auswahl wie ein Stück. Ein Tipp: zurück zur Kamera, das nächste Stück kommt ans Ende.
+    private func neuFlaeche(achse: ZeitAchse, hoehe: CGFloat) -> some View {
+        let form = Rundung.rund(Radius.plakette)
+        let gewaehlt = reihe.neuGewaehlt
+        return Taste(haptik: .auswahl, aktion: aktionen.neu) {
+            Label("Neu", systemImage: "plus")
+                .font(Schrift.plakette.font)
+                .foregroundStyle(Farbe.text.wert)
+                .lineLimit(1)
+                .frame(width: Mass.filmNeuBreite, height: hoehe)
+                .background(form.fill(Farbe.nebentext.wert.opacity(Mass.filmOffenZart)))
+                .overlay(
+                    form.strokeBorder(
+                        gewaehlt ? Farbe.akzent.wert : Farbe.nebentext.wert,
+                        style: StrokeStyle(lineWidth: gewaehlt ? Mass.auswahlRahmen : Mass.gestrichelt,
+                                           dash: gewaehlt ? [] : [Mass.strich, Mass.strichLuecke])))
+                .contentShape(Rectangle())
+        }
+        .offset(x: achse.x(reihe.gesamtMs) + Abstand.winzig)
+        .accessibilityLabel("Neues Stück")
+        .accessibilityAddTraits(gewaehlt ? .isSelected : [])
+        .accessibilityIdentifier(Bedienkennung.film("neu"))
     }
 
     /// Die Beschriftung: der Name, wenn er Platz hat, sonst die Nummer; ist auch die zu breit, nichts.

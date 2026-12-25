@@ -44,6 +44,14 @@ public enum SchnittAuswahl: Hashable, Sendable {
         }
     }
 
+    /// Auftrag SL: Was nach einem Tipp gewählt ist. Ein Tipp auf etwas (`ziel`) wählt es – auch wenn es schon gewählt ist, bleibt
+    /// es gewählt (früher hob der zweite Tipp die Wahl auf; ein Griff am Bildschirmrand, der ein Tipp aufs Stück wurde, ließ sie
+    /// so verschwinden). Ein Tipp ins Leere (`ziel` nil) hebt die Wahl auf. Schieben und Zoomen sind kein Tipp: Sie ändern die
+    /// Wahl nie.
+    public func nachTipp(auf ziel: SchnittAuswahl?) -> SchnittAuswahl {
+        ziel ?? .nichts
+    }
+
     /// Der Teil des gewählten Stücks (auch bei Schnittstelle und Pause: das Stück, zu dem sie gehören).
     public var teil: Kennung? {
         switch self {
@@ -323,4 +331,76 @@ public struct SchnittMassstab: Hashable, Sendable {
     }
 
     public static let bildStufen = [100, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000]
+
+    /// Auftrag SL: der Maßstab, mit dem die Timeline der Film-Seite beginnt – sie zeigt möglichst viel vom Film. Der Zeiger steht
+    /// fest in der Mitte; vom Zeiger aus muss der weitere Teil des Films (davor oder dahinter) in die halbe Breite passen, mit `rand`
+    /// Punkten zum Bildschirmrand. Passt er schon im gemerkten Maßstab, bleibt der (näher heran wird nie gezoomt); sonst wird
+    /// herausgezoomt, höchstens bis `kleinst`. Ohne Film bleibt der gemerkte.
+    public static func start(gemerkt: SchnittMassstab, filmMs: Int, zeigerMs: Int, breite: Double, rand: Double) -> SchnittMassstab {
+        let zeiger = min(max(zeigerMs, 0), max(filmMs, 0))
+        let weiter = max(zeiger, filmMs - zeiger)
+        let halb = breite / 2 - rand
+        guard weiter > 0, halb > 0 else { return gemerkt }
+        let passend = halb * 1_000 / Double(weiter)
+        return passend < gemerkt.punkteJeSekunde ? SchnittMassstab(punkteJeSekunde: passend) : gemerkt
+    }
+}
+
+/// Auftrag SL: was die Timeline zeigt – Maßstab und Zeiger (der Zeiger steht fest in der Mitte, `x(ms) = breite/2 + punkte(ms) −
+/// punkte(zeiger)`). Hier stehen die Regeln, wann und wie sich der Ausschnitt von selbst bewegt.
+public struct SchnittAusschnitt: Hashable, Sendable {
+    public var massstab: SchnittMassstab
+    public var zeigerMs: Int
+
+    public init(massstab: SchnittMassstab, zeigerMs: Int) {
+        self.massstab = massstab
+        self.zeigerMs = zeigerMs
+    }
+
+    /// Wo eine Stelle des Films auf dem Bildschirm steht.
+    public func x(_ ms: Int, breite: Double) -> Double {
+        breite / 2 + massstab.punkte(ms: ms) - massstab.punkte(ms: zeigerMs)
+    }
+
+    /// Der Ausschnitt, in dem die Strecke `vonMs`…`bisMs` (ein gewähltes Stück) ganz zu sehen ist, mit `rand` Punkten Abstand zu
+    /// beiden Bildschirmrändern (Platz für die Griffe). Steht sie schon so im Bild, bleibt alles, wie es ist. Passt sie im jetzigen
+    /// Maßstab, rückt nur der Zeiger, so wenig wie nötig. Sonst wird herausgezoomt, bis sie passt (höchstens bis
+    /// `SchnittMassstab.kleinst`), und der Zeiger steht in ihrer Mitte. Der Zeiger bleibt im Film (0…`filmMs`).
+    public func passend(vonMs: Int, bisMs: Int, breite: Double, rand: Double, filmMs: Int) -> SchnittAusschnitt {
+        let von = min(vonMs, bisMs)
+        let bis = max(vonMs, bisMs)
+        let platz = max(breite - 2 * rand, 1)
+        let halb = breite / 2 - rand
+        if x(von, breite: breite) >= rand && x(bis, breite: breite) <= breite - rand { return self }
+        var ergebnis = self
+        if massstab.punkte(ms: bis - von) <= platz {
+            if x(von, breite: breite) < rand {
+                ergebnis.zeigerMs = von + massstab.ms(punkte: halb)
+            } else {
+                ergebnis.zeigerMs = bis - massstab.ms(punkte: halb)
+            }
+        } else {
+            ergebnis.massstab = SchnittMassstab(punkteJeSekunde: platz * 1_000 / Double(max(bis - von, 1)))
+            ergebnis.zeigerMs = von + (bis - von) / 2
+        }
+        ergebnis.zeigerMs = min(max(ergebnis.zeigerMs, 0), max(filmMs, 0))
+        return ergebnis
+    }
+
+    /// Eine Kante wird gezogen und der Finger steht am Bildschirmrand: So schnell läuft der Film unter ihr weiter (Punkte je
+    /// Sekunde; negativ = nach links, also zu früheren Stellen). In der Mitte 0; im Streifen `rand` an einem Rand wächst es, je
+    /// näher der Finger am Rand ist, bis `randSchubGroesst` (ganz am Rand und darüber hinaus).
+    public static func randSchub(fingerX: Double, breite: Double, rand: Double) -> Double {
+        guard rand > 0, breite > 2 * rand else { return 0 }
+        if fingerX < rand {
+            return -randSchubGroesst * min(1, (rand - fingerX) / rand)
+        }
+        if fingerX > breite - rand {
+            return randSchubGroesst * min(1, (fingerX - (breite - rand)) / rand)
+        }
+        return 0
+    }
+
+    /// So schnell läuft der Film höchstens unter der Kante weiter (Punkte je Sekunde).
+    public static let randSchubGroesst = 360.0
 }

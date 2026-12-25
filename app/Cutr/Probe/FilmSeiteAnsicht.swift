@@ -764,8 +764,8 @@ struct FilmSeitenAnsicht: View {
         }
     }
 
-    /// Ohne Plan: oben die Knöpfe am gewählten Stück und „Neu“, darunter die Timeline der Stücke (antippen wählt, gedrückt halten
-    /// und ziehen verschiebt).
+    /// Ohne Plan: oben die Knöpfe am gewählten Stück (nur, was es sonst nirgends gibt: Umbenennen, Löschen), darunter die Timeline
+    /// der Stücke mit „Neu“ am Ende (antippen wählt, gedrückt halten und ziehen verschiebt).
     private var stueckReihe: some View {
         VStack(spacing: Abstand.klein) {
             HStack(spacing: Abstand.mittel) {
@@ -774,17 +774,6 @@ struct FilmSeitenAnsicht: View {
                                 kennung: Bedienkennung.film("stueck_" + knopf.rawValue)) { stueckKnopf(knopf) }
                 }
                 Spacer(minLength: 0)
-                Taste(haptik: .leicht, aktion: aktionen.neu) {
-                    Label("Neu", systemImage: "plus")
-                        .font(Schrift.beschriftung.font)
-                        .foregroundStyle(Farbe.text.wert)
-                        .padding(.horizontal, Abstand.normal)
-                        .frame(minHeight: Mass.tippMin)
-                        .overlay(
-                            Rundung.rund(Radius.plakette).strokeBorder(
-                                Farbe.nebentext.wert, style: StrokeStyle(lineWidth: Mass.gestrichelt, dash: [Mass.strich, Mass.strichLuecke])))
-                }
-                .accessibilityIdentifier(Bedienkennung.film("neu"))
             }
             .frame(height: Mass.knopfHoehe)
             .accessibilityElement(children: .contain)
@@ -808,8 +797,6 @@ struct FilmSeitenAnsicht: View {
 
     static func symbol(_ knopf: FilmStueckKnopf) -> String {
         switch knopf {
-        case .abspielen: return "play.fill"
-        case .nochmal: return "arrow.counterclockwise"
         case .umbenennen: return "pencil"
         case .loeschen: return "trash"
         }
@@ -1146,6 +1133,8 @@ extension Mass {
     static let filmAbschnittAnteil: CGFloat = 0.6
     /// Offenes zart, Gedrehtes in Farbe (über dem Bild durchscheinend).
     static let filmOffenZart: Double = 0.18
+    /// Auftrag SL: der gestrichelte Rand offener Stücke (Deckkraft auf `nebentext`), damit sie neben gedrehten klar zu sehen sind.
+    static let filmOffenRand: Double = 0.8
     static let filmFarbeUeberBild: Double = 0.35
     /// Darunter steht im Stück nichts (nicht einmal die Nummer).
     static let filmNummerAb: CGFloat = 18
@@ -1159,6 +1148,8 @@ extension Mass {
     static let filmSchnittTimeline: CGFloat = 120
     /// Auftrag FP2: die Timeline der Stücke ohne Plan (so hoch wie die Bilder der Schnitt-Timeline).
     static let filmLosTimeline: CGFloat = 56
+    /// Auftrag SL: „Neu“ am Ende der Reihe (so breit wie ein Stück, dessen Name gerade Platz hat).
+    static let filmNeuBreite: CGFloat = 72
     static let filmTakeKachel: CGFloat = 140
     /// Höhe eines fest gezeichneten Blatts (Katalog).
     static let filmBlattHoehe: CGFloat = 420

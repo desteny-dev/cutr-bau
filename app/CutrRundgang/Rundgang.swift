@@ -1148,6 +1148,17 @@ final class Rundgang: XCTestCase {
         let filmVorher = gesamtSekunden()
         try tippe(RundgangZiele.schnittStueck(laengste))
         let kante = try warteAuf(RundgangZiele.kanteEnde, frist: 5)
+        // Auftrag SL: Die App rückt das gewählte Stück selbst ins Bild (weich). Der Test schiebt und zoomt nicht, er wartet nur,
+        // bis die Kante greifbar ist und still steht (zwei gleiche Lesungen hintereinander).
+        var letzterRahmen = CGRect.null
+        let ruhig = warte(5) {
+            let rahmen = kante.frame
+            defer { letzterRahmen = rahmen }
+            return kante.isHittable && rahmen == letzterRahmen
+        }
+        if !ruhig {
+            throw RundgangFehler(gesucht: "die Kante am Ende greifbar im Bild", stattdessen: "Rahmen \(kante.frame)")
+        }
         let breite = finde(RundgangZiele.schnittStueck(laengste)).frame.width
         let strecke = max(20, breite * 0.4)
         let start = kante.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))

@@ -17,8 +17,9 @@ struct DrehAnfang: Equatable, Sendable {
 ///   darunter Woche als Streifen oder Monat; wechselt die Woche, blendet der Inhalt über;
 /// · D12: der geöffnete Tag in einer eigenen Karte unter dem Kalender (der Abstand zwischen den Karten trennt Wochentage und
 ///   Videos; kein ＋ mehr, dafür gibt es „Neues Video“): so viele Videos, wie Platz haben (Regel im Kern:
-///   `DrehFlaeche.tagesZeilen`); was nicht passt, steht als „+ 2 weitere“ in der letzten Zeile und öffnet ein Blatt mit allen
-///   Videos des Tags. Ein leerer Tag (heute oder später) ist selbst der Eingang „Video für diesen Tag“;
+///   `DrehFlaeche.teilung`); darunter (Auftrag SL) die offenen Videos ohne Termin, das zuletzt benutzte zuerst. Was nicht passt,
+///   steht als „+ 2 weitere“ in der letzten Zeile und öffnet ein Blatt mit allen. Ein leerer Tag (heute oder später) zeigt den
+///   Eingang „Video für diesen Tag“ (ganz ausgefüllt nur, wenn es auch nichts ohne Termin gibt);
 /// · unten fest (D12): „Neues Video“ · Geräte (Symbol); die Hör-Probe ist seit Auftrag FP2 nicht mehr in der App.
 /// Der Rhythmus steht seit D10 nur noch auf dem Dashboard; seitliches Wischen über den Kalender gibt es nicht mehr (die Pfeile
 /// blättern). Passt die Fläche nicht (Monat auf dem kleinen iPhone, größte Schrift), rollt dieselbe Fläche, statt etwas
@@ -90,6 +91,16 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
                         DrehVideoZeile(eintrag: eintrag) {
                             tagOffen = false
                             oeffne(.video(eintrag.video.id))
+                        }
+                    }
+                    let ohne = zustand.drehOhneTermin
+                    if !ohne.isEmpty {
+                        ohneTerminKopf
+                        ForEach(ohne, id: \.video.id) { eintrag in
+                            DrehVideoZeile(eintrag: eintrag) {
+                                tagOffen = false
+                                oeffne(.video(eintrag.video.id))
+                            }
                         }
                     }
                 }
@@ -244,55 +255,81 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
         .frame(maxHeight: fest ? .infinity : nil, alignment: .top)
     }
 
+    /// Auftrag SL: Unter den Videos des Tags stehen immer die offenen Videos ohne Termin (das zuletzt benutzte zuerst), damit man
+    /// sieht, woran man weiterarbeiten kann. Leer (nur Eingang bzw. „Nichts“) ist die Karte nur, wenn es beides nicht gibt.
     @ViewBuilder
     private func tagInhalt(fest: Bool) -> some View {
         let liste = zustand.drehTagesEintraege
+        let ohne = zustand.drehOhneTermin
         let spaeter = zustand.drehBezug >= zustand.heute
         VStack(alignment: .leading, spacing: 0) {
-            if liste.isEmpty {
-                Group {
-                    if spaeter {
-                        Eingang("Video für diesen Tag", kennung: Bedienkennung.drehTab("tag_neu")) {
-                            neuerTermin = zustand.drehBezug
-                            neuesOffen = true
-                        }
-                    } else {
-                        Nebentext(KalenderText.nichts)
-                    }
-                }
-                .padding(.horizontal, Abstand.rand)
-                .padding(.bottom, Abstand.rand)
-                .frame(maxHeight: fest ? .infinity : nil, alignment: .top)
+            if liste.isEmpty && ohne.isEmpty {
+                leererTag(spaeter: spaeter)
+                    .padding(.horizontal, Abstand.rand)
+                    .padding(.bottom, Abstand.rand)
+                    .frame(maxHeight: fest ? .infinity : nil, alignment: .top)
             } else if fest {
                 Color.clear
                     .frame(minHeight: CGFloat(DrehFlaeche.zeilenHoehe), maxHeight: .infinity)
                     .onGeometryChange(for: CGFloat.self, of: { $0.size.height }, action: { frei = $0 })
                     .overlay(alignment: .top) {
-                        tagesZeilen(liste)
+                        let teilung = DrehFlaeche.teilung(
+                            frei: Double(frei), tag: liste.count, ohneTermin: ohne.count,
+                            vorne: liste.isEmpty ? Double(vorneHoehe(spaeter: spaeter)) : 0, kopf: Double(Mass.drehOhneKopf))
+                        zeilen(
+                            tag: Array(liste.prefix(teilung.tag)), tagLeer: liste.isEmpty,
+                            ohne: Array(ohne.prefix(teilung.ohneTermin)), spaeter: spaeter, weitere: teilung.weitere)
                     }
                     .padding(.bottom, Abstand.mittel)
             } else {
-                VStack(spacing: 0) {
-                    ForEach(liste, id: \.video.id) { eintrag in
-                        DrehVideoZeile(eintrag: eintrag, knapp: true) { oeffne(.video(eintrag.video.id)) }
-                    }
-                }
-                .padding(.bottom, Abstand.mittel)
+                zeilen(tag: liste, tagLeer: liste.isEmpty, ohne: ohne, spaeter: spaeter, weitere: 0)
+                    .padding(.bottom, Abstand.mittel)
             }
         }
     }
 
-    /// So viele Zeilen, wie passen (Kern: `DrehFlaeche.tagesZeilen`), dahinter „+ 2 weitere“ (öffnet alle Videos des Tags).
-    private func tagesZeilen(_ liste: [DrehEintrag]) -> some View {
-        let teilung = DrehFlaeche.tagesZeilen(frei: Double(frei), anzahl: liste.count)
-        return VStack(spacing: 0) {
-            ForEach(liste.prefix(teilung.zeigen), id: \.video.id) { eintrag in
+    /// Der leere Tag ohne Videos ohne Termin: heute und später der Eingang „Video für diesen Tag“, früher ein Wort.
+    @ViewBuilder
+    private func leererTag(spaeter: Bool) -> some View {
+        if spaeter {
+            Eingang("Video für diesen Tag", kennung: Bedienkennung.drehTab("tag_neu")) {
+                neuerTermin = zustand.drehBezug
+                neuesOffen = true
+            }
+        } else {
+            Nebentext(KalenderText.nichts)
+        }
+    }
+
+    /// Höhe der Zeile vor den Videos ohne Termin, wenn der Tag leer ist (Eingang bzw. „Nichts“, siehe `zeilen`).
+    private func vorneHoehe(spaeter: Bool) -> CGFloat {
+        spaeter ? Mass.eingangHoehe + Abstand.mittel : Mass.drehOhneKopf
+    }
+
+    /// Die Zeilen: die des Tags (leer: Eingang bzw. „Nichts“ in fester Höhe), dann Kopf „Ohne Termin“ mit seinen Zeilen, zuletzt
+    /// „+ 2 weitere“ (öffnet alle). Wie viele Zeilen je Teil, rechnet der Kern (`DrehFlaeche.teilung`).
+    private func zeilen(tag: [DrehEintrag], tagLeer: Bool, ohne: [DrehEintrag], spaeter: Bool, weitere: Int) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if tagLeer {
+                leererTag(spaeter: spaeter)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: spaeter ? Mass.eingangHoehe : Mass.drehOhneKopf, alignment: .leading)
+                    .padding(.horizontal, Abstand.rand)
+                    .padding(.bottom, spaeter ? Abstand.mittel : 0)
+            }
+            ForEach(tag, id: \.video.id) { eintrag in
                 DrehVideoZeile(eintrag: eintrag, knapp: true) { oeffne(.video(eintrag.video.id)) }
             }
-            if let weitere = DrehFlaeche.weitereText(teilung.weitere) {
+            if !ohne.isEmpty {
+                ohneTerminKopf
+                ForEach(ohne, id: \.video.id) { eintrag in
+                    DrehVideoZeile(eintrag: eintrag, knapp: true) { oeffne(.video(eintrag.video.id)) }
+                }
+            }
+            if let text = DrehFlaeche.weitereText(weitere) {
                 Taste(haptik: .leicht, stil: .zeile, aktion: { tagOffen = true }) {
                     HStack(spacing: Abstand.normal) {
-                        Text(weitere)
+                        Text(text)
                             .font(Schrift.chip.font)
                             .foregroundStyle(Farbe.akzent.wert)
                             .lineLimit(1)
@@ -307,6 +344,16 @@ struct DrehTabSeite: View {   // Name ≠ Kern-Typ DrehSeite (20.12.: Schatten m
                 .accessibilityIdentifier(Bedienkennung.drehTab("tag_weitere"))
             }
         }
+    }
+
+    /// Der Kopf über den Videos ohne Termin (Wort aus dem Kern).
+    private var ohneTerminKopf: some View {
+        Beschriftung(DrehFlaeche.ohneTerminKopf)
+            .frame(maxWidth: .infinity, alignment: .bottomLeading)
+            .frame(height: Mass.drehOhneKopf, alignment: .bottomLeading)
+            .padding(.horizontal, Abstand.rand)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier(Bedienkennung.drehTab("ohne_termin"))
     }
 
     // MARK: - Unten fest
@@ -337,6 +384,8 @@ extension Mass {
     static let drehWochenTag: CGFloat = 96
     /// Höhe eines Tags im Monat im Tab Dreh (D10, feste Fläche).
     static let drehMonatsTag: CGFloat = 56
+    /// Auftrag SL: Höhe des Kopfs „Ohne Termin“ (und der Zeile „Nichts“ an einem leeren vergangenen Tag davor).
+    static let drehOhneKopf: CGFloat = 32
     /// Pause zwischen dem Schließen eines Blatts und dem Öffnen des nächsten (Sekunden; zwei Blätter zugleich gehen nicht).
     static let blattWechselPause: Double = 0.45
 }

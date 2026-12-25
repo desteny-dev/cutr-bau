@@ -396,6 +396,15 @@ public enum DrehUebersicht {
         } else {
             return nil
         }
+        return eintrag(
+            video: video, stand: stand, bildStand: bildStand, formate: formate, videos: videos, tag: tag, heute: heute)
+    }
+
+    /// Der Eintrag an einem ausdrücklich genannten Tag (bei Videos ohne Termin: heute, siehe `ohneTermin`).
+    static func eintrag(
+        video: Video, stand: Stand, bildStand: BildStand?, formate: [Format], videos: [Video], tag: Kalendertag,
+        heute: Kalendertag
+    ) -> DrehEintrag {
         let art = zeichen(stand: stand, termin: video.termin, heute: heute, bildStand: bildStand)
         var verzugTage = 0
         var satz: String?
@@ -440,6 +449,45 @@ public enum DrehUebersicht {
     /// Die Videos eines Tags.
     public static func eintraege(am tag: Kalendertag, in liste: [DrehEintrag]) -> [DrehEintrag] {
         liste.filter { $0.tag == tag }
+    }
+
+    // MARK: Ohne Termin (Auftrag SL)
+
+    /// Wann zuletzt an einem Video gearbeitet wurde: das Späteste aus Anlegen, Übergabe an den Schnitt, Beginn und Ende seiner
+    /// Drehs. Ein Video, das eben mit „Losfilmen“ gedreht wurde, ist damit das jüngste.
+    public static func zuletztBenutzt(video: Video, drehs: [Dreh]) -> Zeitpunkt {
+        var zeiten = [video.angelegtAm]
+        if let uebergeben = video.zumSchnittUebergebenAm { zeiten.append(uebergeben) }
+        for dreh in drehs where dreh.videoId == video.id {
+            zeiten.append(dreh.start)
+            if let ende = dreh.ende { zeiten.append(ende) }
+        }
+        return zeiten.max() ?? video.angelegtAm
+    }
+
+    /// Auftrag SL: Die Videos, an denen man weiterarbeiten kann, die aber an keinem Tag stehen – kein Termin, kein Post, nicht im
+    /// Papierkorb, noch offen (`DrehZeichen.istOffen`). Das zuletzt benutzte zuerst (`zuletztBenutzt`), bei Gleichstand nach Titel,
+    /// dann Kennung. Ihr `tag` ist heute (sie stehen an keinem Tag; die Zeile zeigt keinen Tag).
+    public static func ohneTermin(
+        videos: [Video], staende: [Kennung: Stand], bildStaende: [Kennung: BildStand] = [:], formate: [Format], drehs: [Dreh],
+        heute: Kalendertag
+    ) -> [DrehEintrag] {
+        var liste: [(eintrag: DrehEintrag, zeit: Zeitpunkt)] = []
+        for video in videos.ohnePapierkorb where video.termin == nil && video.posts.isEmpty {
+            let stand = staende[video.id] ?? Stand.von(video: video, plan: nil)
+            let eintrag = eintrag(
+                video: video, stand: stand, bildStand: bildStaende[video.id], formate: formate, videos: videos, tag: heute,
+                heute: heute)
+            guard eintrag.zeichen.istOffen else { continue }
+            liste.append((eintrag, zuletztBenutzt(video: video, drehs: drehs)))
+        }
+        return liste.sorted { links, rechts in
+            if links.zeit != rechts.zeit { return links.zeit > rechts.zeit }
+            if links.eintrag.video.titel != rechts.eintrag.video.titel {
+                return links.eintrag.video.titel < rechts.eintrag.video.titel
+            }
+            return links.eintrag.video.id < rechts.eintrag.video.id
+        }.map(\.eintrag)
     }
 
     // MARK: Punkte je Tag

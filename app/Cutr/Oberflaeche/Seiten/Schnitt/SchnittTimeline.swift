@@ -14,6 +14,13 @@ struct SchnittTimeline: View {
 
     /// Wo der gezogene Griff von „Stelle raus“ beim Anfassen stand; nil = keiner.
     @State private var griffAnfangMs: Int?
+    /// Auftrag SL: Kante am Bildschirmrand – wo der Finger steht (x in der Timeline), wie weit er sich bewegt hat (ms) und der
+    /// Lauf, der den Film unter der Kante weiterschiebt, solange der Finger am Rand bleibt.
+    @State private var fingerX: CGFloat = 0
+    @State private var fingerMs = 0
+    @State private var randLauf: Task<Void, Never>?
+    /// Linker Rand der Timeline auf dem Bildschirm (der Finger wird global gemessen).
+    @State private var links: CGFloat = 0
 
     /// Höhe der Bilder, wenn die Seite nichts anderes sagt.
     static let grundBildHoehe: CGFloat = 56
@@ -29,6 +36,11 @@ struct SchnittTimeline: View {
     static let naht: CGFloat = 26
     /// So weit laufen die Bilder links und rechts weich aus.
     static let weich: CGFloat = 28
+    /// Auftrag SL: so viel Abstand halten die Kanten des gewählten Stücks zum Bildschirmrand (Griff und weicher Rand); im selben
+    /// Streifen läuft der Film beim Ziehen einer Kante weiter.
+    static var randAbstand: CGFloat { griffBreite + weich }
+    /// Takt des Weiterlaufens am Rand (Sekunden).
+    static let randTakt = 1.0 / 30
     static let zeigerBreite: CGFloat = 2
     static var grundHoehe: CGFloat { grundBildHoehe + markenHoehe }
 
@@ -41,6 +53,7 @@ struct SchnittTimeline: View {
             inhalt(breite: geo.size.width)
         }
         .frame(height: hoehe)
+        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minX }, action: { links = $0 })
         // Auftrag FP2: dieselben Gesten wie die Dreh-Timeline (Baukasten `ZeitLeistenGesten`); der Maßstab gilt auf beiden Seiten.
         .zeitLeistenGesten(
             massstab: massstab, zeigerMs: zeigerMs, gesperrt: arbeit.zug != nil || griffAnfangMs != nil,
@@ -74,6 +87,11 @@ struct SchnittTimeline: View {
     private func inhalt(breite: CGFloat) -> some View {
         let bereich = sichtbar(breite)
         return ZStack(alignment: .topLeading) {
+            // Auftrag SL: Ein Tipp ins Leere (nicht auf Stück, Naht, Marke oder Griff) hebt die Wahl auf.
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { tippe(nil, breite: breite) }
+                .accessibilityHidden(true)
             bilder(breite, bereich)
             stuecke(breite, bereich)
             marken(breite, bereich)
@@ -116,16 +134,24 @@ struct SchnittTimeline: View {
             .frame(width: max(w(s.dauerMs), 1), height: bildHoehe)
             .contentShape(Rectangle())
             .offset(x: x(s.filmVonMs, breite))
-            .onTapGesture {
-                Haptik.gib(.auswahl)
-                arbeit.waehle(.stueck(s.teilId))
-            }
+            .onTapGesture { tippe(.stueck(s.teilId), breite: breite) }
             .accessibilityElement()
             .accessibilityLabel(s.name)
             .accessibilityValue(fehlt ? SchneidenInhalt.fehltWort : s.zeile)
             .accessibilityAddTraits(gewaehlt ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { arbeit.waehle(.stueck(s.teilId)) }
+            .accessibilityAction { tippe(.stueck(s.teilId), breite: breite) }
             .accessibilityIdentifier(Bedienkennung.schneiden("stueck_" + String(stelle.offset)))
+        }
+    }
+
+    /// Ein Tipp: wählt (Kern `SchnittAuswahl.nachTipp`; nil = ins Leere). Bei einem Stück rückt die Timeline weich, bis beide
+    /// Kanten mit Griff zu sehen sind (Kern `SchnittAusschnitt.passend`).
+    private func tippe(_ ziel: SchnittAuswahl?, breite: CGFloat) {
+        guard ziel != nil || arbeit.auswahl != .nichts else { return }
+        Haptik.gib(.auswahl)
+        arbeit.waehle(ziel)
+        if let neu = arbeit.passenderAusschnitt(breite: Double(breite), rand: Double(Self.randAbstand)) {
+            Bewegung.mit(.wechsel) { arbeit.zeige(neu) }
         }
     }
 
@@ -286,15 +312,15 @@ struct SchnittTimeline: View {
                     .frame(width: max(rechts - links, Self.griffBreite * 2), height: bildHoehe)
                     .offset(x: links)
                     .allowsHitTesting(false)
-                kantenGriff(teil: teil, seite: .anfang)
+                kantenGriff(teil: teil, seite: .anfang, breite: breite)
                     .offset(x: links + Self.griffBreite / 2 - Mass.tippMin / 2)
-                kantenGriff(teil: teil, seite: .ende)
+                kantenGriff(teil: teil, seite: .ende, breite: breite)
                     .offset(x: rechts - Self.griffBreite / 2 - Mass.tippMin / 2)
             }
         }
     }
 
-    private func kantenGriff(teil: Kennung, seite: RandSeite) -> some View {
+    private func kantenGriff(teil: Kennung, seite: RandSeite, breite: CGFloat) -> some View {
         let anfang = seite == .anfang
         let form = Rundung.ungleich(
             obenLinks: anfang ? Radius.vorschau : 0, untenLinks: anfang ? Radius.vorschau : 0,
@@ -313,10 +339,16 @@ struct SchnittTimeline: View {
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
                     .onChanged { wert in
                         if arbeit.zug == nil { arbeit.kanteBeginnt(teil: teil, seite: seite) }
-                        let bewegung = massstab.ms(punkte: Double(wert.translation.width))
-                        if arbeit.kanteZieht(bewegungMs: bewegung) { Haptik.gib(.auswahl) }
+                        fingerMs = massstab.ms(punkte: Double(wert.translation.width))
+                        fingerX = wert.location.x - links
+                        if arbeit.kanteZieht(bewegungMs: fingerMs) { Haptik.gib(.auswahl) }
+                        randLaufen(breite: breite)
                     }
-                    .onEnded { _ in arbeit.kanteEndet() })
+                    .onEnded { _ in
+                        randLauf?.cancel()
+                        randLauf = nil
+                        arbeit.kanteEndet()
+                    })
             .accessibilityElement()
             .accessibilityLabel(anfang ? SchnittText.griffAnfang : SchnittText.griffEnde)
             .accessibilityAdjustableAction { richtung in
@@ -324,6 +356,25 @@ struct SchnittTimeline: View {
                 arbeit.aendern { a, jetzt in a.kante(teil: teil, seite: seite, umMs: schritt, jetzt: jetzt) }
             }
             .accessibilityIdentifier(Bedienkennung.schneiden(anfang ? "kante_anfang" : "kante_ende"))
+    }
+
+    /// Auftrag SL: Steht der Finger mit der Kante am Bildschirmrand, läuft der Film unter ihr weiter (Tempo aus dem Kern:
+    /// `SchnittAusschnitt.randSchub`), bis der Finger zurückgeht, loslässt oder die Kante an ihrer Grenze ist.
+    private func randLaufen(breite: CGFloat) {
+        guard randLauf == nil else { return }
+        randLauf = Task { @MainActor in
+            while !Task.isCancelled, arbeit.zug != nil {
+                let schub = SchnittAusschnitt.randSchub(
+                    fingerX: Double(fingerX), breite: Double(breite), rand: Double(Self.randAbstand))
+                if schub != 0, arbeit.kanteAmRand(bewegungMs: fingerMs, schrittMs: massstab.ms(punkte: schub * Self.randTakt)) {
+                    Haptik.gib(.auswahl)
+                }
+                try? await Task.sleep(for: .seconds(Self.randTakt))
+            }
+            // Abgebrochen hat ihn das Loslassen (das den Lauf schon freigibt); ein neuer Zug hat dann vielleicht schon einen
+            // eigenen Lauf, den dieser nicht löschen darf.
+            if !Task.isCancelled { randLauf = nil }
+        }
     }
 
     /// Der Zeiger: fest in der Mitte.

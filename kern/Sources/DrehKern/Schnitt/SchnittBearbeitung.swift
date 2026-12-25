@@ -199,6 +199,13 @@ extension SchnittAnsicht {
         return KantenZiel(umMs: wirkt, art: .korrektur(anfangMs: anfang, endeMs: ende))
     }
 
+    /// Auftrag SL: Die Kante folgt einer Verschiebung um `umMs` noch (höchstens um einen Korrektur-Schritt gerundet) – sie steht
+    /// nicht an ihrer Grenze. Läuft der Film unter einer Kante am Bildschirmrand weiter, hört er hier auf.
+    public func kanteFolgt(teil: Kennung, seite: RandSeite, umMs: Int) -> Bool {
+        guard let ziel = kantenZiel(teil: teil, seite: seite, umMs: umMs) else { return false }
+        return abs(ziel.umMs - umMs) <= SchnittDokument.schrittMs / 2
+    }
+
     /// Übergang am Anfang eines Stücks. nil, wenn er schon gilt.
     public func uebergang(teil: Kennung, _ art: UebergangArt, jetzt: Zeitpunkt) -> SchnittWirkung? {
         guard let s = stueck(teil: teil), s.uebergangText != art.wort else { return nil }

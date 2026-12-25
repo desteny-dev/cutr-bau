@@ -510,7 +510,8 @@ struct FS1Tests {
         #expect(zone.take.vorhandene == 2)
         #expect(zone.neu == [InfoNeu(art: .kamera, text: "Kamera B")])
         let texte = zone.details.map { $0.text }
-        #expect(texte == ["Abschnitt b von 3", "Sprechen", DauerText.uhr(ms: knotenB.dauerMs), "Take 3", "Kamera B"])
+        let naechster = InfoTake.naechsterVor + "Take 3"
+        #expect(texte == ["Abschnitt b von 3", "Sprechen", DauerText.uhr(ms: knotenB.dauerMs), naechster, "Kamera B"])
         #expect(texte.contains("Werkbank") == false)
         #expect(zone.kreise.map { $0.buchstabe } == ["a", "b", "c"])
         #expect(zone.kreise.map { $0.gedreht } == [true, false, false])
@@ -614,7 +615,7 @@ struct FS1Tests {
         #expect(zone.nummer == nil)
         #expect(zone.ueber == nil)
         #expect(zone.kreise.isEmpty)
-        #expect(zone.details.map { $0.text } == ["Take 5"])
+        #expect(zone.details.map { $0.text } == [InfoTake.naechsterVor + "Take 5"])
     }
 
     @Test func kapitelOhneSzenen() throws {
@@ -649,7 +650,7 @@ struct FS1Tests {
         #expect(zone.neu.isEmpty)
         #expect(zone.hatNeuPlatz == false)
         #expect(zone.kreise.count == 3)
-        #expect(zone.details.map { $0.text } == ["Abschnitt b von 3", "Take 3"])
+        #expect(zone.details.map { $0.text } == ["Abschnitt b von 3", InfoTake.naechsterVor + "Take 3"])
     }
 
     @Test func mehrAlsSechsKreiseImFenster() throws {

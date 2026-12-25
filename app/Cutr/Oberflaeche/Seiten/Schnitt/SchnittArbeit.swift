@@ -190,16 +190,36 @@ final class SchnittArbeit {
         spieler.springen(zuMs: ms)
     }
 
-    /// Tippt man, was schon gewählt ist, ist danach nichts mehr gewählt.
-    func waehle(_ neu: SchnittAuswahl) {
-        auswahl = auswahl == neu ? .nichts : neu
+    /// Ein Tipp (Kern `SchnittAuswahl.nachTipp`): wählt `ziel`, auch wenn es schon gewählt ist; nil = ins Leere, hebt die Wahl
+    /// auf. Schieben und Zoomen ändern die Wahl nicht.
+    func waehle(_ ziel: SchnittAuswahl?) {
+        auswahl = auswahl.nachTipp(auf: ziel)
+    }
+
+    /// Auftrag SL: der Ausschnitt, in dem das gewählte Stück mit beiden Griffen zu sehen ist (Kern `SchnittAusschnitt.passend`);
+    /// nil = es ist schon ganz zu sehen (oder kein Stück gewählt).
+    func passenderAusschnitt(breite: Double, rand: Double) -> SchnittAusschnitt? {
+        guard case .stueck(let teil) = auswahl, let a = ansicht, let s = a.stueck(teil: teil) else { return nil }
+        let jetzt = SchnittAusschnitt(massstab: massstab, zeigerMs: zeigerMs)
+        let neu = jetzt.passend(vonMs: s.filmVonMs, bisMs: s.filmBisMs, breite: breite, rand: rand, filmMs: a.film.dauerMs)
+        return neu == jetzt ? nil : neu
+    }
+
+    /// Zeigt einen Ausschnitt: Maßstab und Zeiger (die Seite ruft es in einer Bewegung, dann rückt die Timeline weich).
+    func zeige(_ ausschnitt: SchnittAusschnitt) {
+        massstab = ausschnitt.massstab
+        spieler.springen(zuMs: ausschnitt.zeigerMs)
     }
 
     // MARK: Kante ziehen
 
+    /// Wie weit der Film unter der gezogenen Kante am Bildschirmrand schon weitergelaufen ist (ms, `kanteAmRand`).
+    private var geschobenMs = 0
+
     func kanteBeginnt(teil: Kennung, seite: RandSeite) {
         guard let a = ansicht else { return }
         spieler.ziehenBeginnt()
+        geschobenMs = 0
         zug = KantenZug(teil: teil, seite: seite, umMs: 0, rast: 0, punkte: a.rastpunkte(teil: teil, seite: seite))
     }
 
@@ -207,7 +227,7 @@ final class SchnittArbeit {
     /// neuen Rastpunkt einrastet (dann gibt die Seite die Haptik).
     func kanteZieht(bewegungMs: Int) -> Bool {
         guard var z = zug, let a = ansicht else { return false }
-        let frei = SchnittAnsicht.kantenUm(seite: z.seite, bewegungMs: bewegungMs)
+        let frei = SchnittAnsicht.kantenUm(seite: z.seite, bewegungMs: bewegungMs + geschobenMs)
         let gerastet = SchnittAnsicht.einrasten(frei, an: z.punkte, fangMs: massstab.fangMs)
         let wirkt = a.kantenZiel(teil: z.teil, seite: z.seite, umMs: gerastet.umMs)?.umMs ?? 0
         let rast = gerastet.rast == wirkt ? gerastet.rast : nil
@@ -218,10 +238,23 @@ final class SchnittArbeit {
         return neuEingerastet
     }
 
+    /// Auftrag SL: Der Finger mit der Kante steht am Bildschirmrand. Der Film läuft um `schrittMs` unter ihr weiter (der Zeiger
+    /// rückt mit), die Kante mit ihm; `bewegungMs` ist die Bewegung des Fingers wie bei `kanteZieht`. Käme die Kante dabei an ihre
+    /// Grenze (Kern `kanteFolgt`), bleibt der Film stehen. Gibt true zurück, wenn sie an einem neuen Rastpunkt einrastet.
+    func kanteAmRand(bewegungMs: Int, schrittMs: Int) -> Bool {
+        guard let z = zug, let a = ansicht, schrittMs != 0 else { return false }
+        let frei = SchnittAnsicht.kantenUm(seite: z.seite, bewegungMs: bewegungMs + geschobenMs + schrittMs)
+        guard a.kanteFolgt(teil: z.teil, seite: z.seite, umMs: frei) else { return false }
+        geschobenMs += schrittMs
+        spieler.springen(zuMs: zeigerMs + schrittMs)
+        return kanteZieht(bewegungMs: bewegungMs)
+    }
+
     /// Loslassen: erst jetzt ändert sich der Film (eine Änderung, ein Schritt rückgängig).
     func kanteEndet() {
         guard let z = zug else { return }
         zug = nil
+        geschobenMs = 0
         spieler.ziehenEndet()
         guard z.umMs != 0 else { return }
         let teil = z.teil
