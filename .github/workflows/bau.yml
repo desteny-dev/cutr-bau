@@ -89,8 +89,46 @@ jobs:
     if: inputs.rundgang
     runs-on: macos-26
     timeout-minutes: 75
+    outputs:
+      gestartet: ${{ steps.da.outputs.gestartet }}
     env:
       RUNDGANG_GRENZE_MIN: 30
+    steps:
+      - id: da
+        name: Rechner bekommen
+        run: echo "gestartet=ja" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+      - name: Xcode-Projekt erzeugen
+        run: bash app/ci.sh projekt 2>&1 | perl -pe 'BEGIN{$|=1} s/:\x20error:/ FEHLER:/'
+      - name: Bauen (App und Rundgang)
+        run: bash app/ci.sh bauen-tests 2>&1 | perl -pe 'BEGIN{$|=1} s/:\x20error:/ FEHLER:/'
+      - name: Rundgang
+        run: bash app/ci.sh rundgang 2>&1 | perl -pe 'BEGIN{$|=1} s/:\x20error:/ FEHLER:/'
+      - name: Ergebnisse verschluesselt ablegen
+        if: always()
+        env:
+          ERGEBNIS_SCHLUESSEL: ${{ secrets.ERGEBNIS_SCHLUESSEL }}
+        run: |
+          mkdir -p _lauf
+          tar -czf ergebnis.tgz _lauf
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in ergebnis.tgz -out ergebnis.tgz.enc -pass env:ERGEBNIS_SCHLUESSEL
+          rm -f ergebnis.tgz
+      - name: Ergebnis hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ergebnis-rundgang
+          path: ergebnis.tgz.enc
+          retention-days: 3
+
+  rundgang_ersatz:
+    name: Rundgang (Intel, Ersatz)
+    needs: rundgang
+    if: ${{ always() && inputs.rundgang && needs.rundgang.result == 'failure' && needs.rundgang.outputs.gestartet != 'ja' }}
+    runs-on: macos-26-intel
+    timeout-minutes: 110
+    env:
+      RUNDGANG_GRENZE_MIN: 60
     steps:
       - uses: actions/checkout@v4
       - name: Xcode-Projekt erzeugen

@@ -27,10 +27,10 @@ import XCTest
 @MainActor
 final class Rundgang: XCTestCase {
 
-    /// Höchstens so lange (s) läuft der ganze Rundgang: `RUNDGANG_FRIST` aus `app/ci.sh rundgang` (Rest der 30 Minuten), sonst 1800.
+    /// Höchstens so lange (s) läuft der ganze Rundgang: `RUNDGANG_FRIST` aus `app/ci.sh rundgang` (Rest von `RUNDGANG_GRENZE_MIN`), sonst 1800; nie über 1 Stunde.
     private var gesamtFrist: TimeInterval {
         let wert = TimeInterval(ProcessInfo.processInfo.environment["RUNDGANG_FRIST"] ?? "") ?? 1800
-        return min(max(wert, 120), 1800)
+        return min(max(wert, 120), 3600)
     }
 
     private lazy var app = XCUIApplication()
