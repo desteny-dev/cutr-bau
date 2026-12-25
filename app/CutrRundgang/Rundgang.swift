@@ -5,7 +5,7 @@ import XCTest
 /// Zustände, liest Ergebnisse und macht nach jedem Schritt ein Bildschirmfoto. Rot wird er, wenn ein Weg nicht weitergeht, ein
 /// Ergebnis nicht stimmt oder etwas zu lange dauert.
 ///
-/// Die Wege (Reihenfolge: 1, 3a, 6, 2, 5, 3b, 4; jeder Weg holt sich seinen Anfang notfalls selbst, Nachtrag 4):
+/// Die Wege (Reihenfolge: 1, 7, 3a, 6, 2, 5, 3b, 4; jeder Weg holt sich seinen Anfang notfalls selbst, Nachtrag 4):
 /// 1 · Kanal, Format, Video, drei Zeilen Plan von Hand → drehen, bis alles gedreht ist → Schnitt: ein Stück kürzen, anderen Take
 ///     wählen → Film sichern (Fotos des Simulators).
 /// 2 · Losfilmen: drei Aufnahmen, eine davon mit „Nochmal“ → drei Stücke → Schnitt → sichern.
@@ -13,10 +13,13 @@ import XCTest
 /// 4 · Dashboard, Dreh, Archiv, Kanal, Konto: jedes Ziel antippen; Rhythmus-Reihe aufklappen und ein Video darin öffnen.
 /// 5 · Dreh-Seite: Griffe in beide Richtungen und bis zum Anschlag, Kamera vorn/hinten, Kamera-Blatt, „Aa“, ✕ in der Aufnahme.
 /// 6 · Plan mit Claude (nachgebauter Server): Vorschlag ansehen, annehmen, danach von Hand ändern.
+/// 7 · Auftrag AS: Video A drehen, dann Video B, dann in A noch ein Stück; Neustart: beide zeigen alle Bilder, „Film sichern“.
 ///
 /// Zeiten misst die App selbst (Nachtrag 2): Sie schreibt „[zeit] Knopf start wirkt nach N ms“ und „[haupt-faden] stand N ms“ in
 /// ihr Protokoll; der Test gibt ihr beim Start einen festen Pfad mit (`RUNDGANG_PROTOKOLL`, sonst `protokoll.txt` im Ergebnis-Ordner).
-/// Grenzen: Start 2 s, Stopp 3 s, Tipp 0,5 s.
+/// Grenzen: Start 2 s, Stopp 3 s. Auftrag AS: Stillstände des Haupt-Fadens sind nur ein Hinweis (die meisten kommen vom
+/// Test-Rechner und vom Auslesen durch den Test); rot macht nur eigene Arbeit der App über 100 ms (`[arbeit]`) und
+/// „Aufnahme fehlt“ im Schnitt nach einer Aufnahme.
 ///
 /// Ergebnis im Ordner `RUNDGANG_ORDNER` (`app/ci.sh rundgang` setzt `_lauf/rundgang/`): nummerierte Fotos `NNN_wegX_schritt.png`,
 /// bei Fehlern `…_baum.txt` und `rundgang.md` (Wege, Schritte, Zeiten). Ein Weg, der nicht weitergeht, bricht nur sich selbst ab.
@@ -41,6 +44,8 @@ final class Rundgang: XCTestCase {
     private static let grenzeStart = 2000
     private static let grenzeStopp = 3000
     private static let grenzeTipp = 500
+    /// Auftrag AS: eigene Arbeit der App (Kern `Stillstand.arbeitGrenzeMs`; der Test kennt den Kern nicht).
+    private static let grenzeArbeit = 100
 
     private var beginn = Date()
     private var wegNummer = "0"
@@ -63,6 +68,9 @@ final class Rundgang: XCTestCase {
         schreibeBericht()
 
         weg("1", "Mit eigenem Plan bis zum gesicherten Film", mindestens: 300) { try wegMitPlan() }
+        weg("7", "Beispiel A/B/A: Video A, Video B, wieder A; Neustart; alle Bilder da, Film sichern", mindestens: 240) {
+            try wegABA()
+        }
         weg("3a", "Neustart nach dem Schnitt: alles noch da", mindestens: 90) { try wegNeustartNachSchnitt() }
         weg("6", "Plan mit Claude: Vorschlag, annehmen, von Hand ändern", mindestens: 120) { try wegPlanMitClaude() }
         weg("2", "Losfilmen: drei Aufnahmen, eine mit Nochmal, sichern", mindestens: 180) { try wegLosfilmen() }
@@ -146,6 +154,7 @@ final class Rundgang: XCTestCase {
             try aufnahme(sekunden: 4)
         }
         try schritt("Schnitt: ein Stück kürzen") { try stueckKuerzen() }
+        try schritt("Kein „Aufnahme fehlt“ im Schnitt", weich: true) { try pruefeKeineFehlendeAufnahme() }
         try schritt("Schnitt: anderen Take wählen") { try anderenTakeWaehlen() }
         schnittVorNeustart = schnittMerkmale()
         videoVorNeustart = RundgangZiele.videoMitPlan
@@ -153,20 +162,87 @@ final class Rundgang: XCTestCase {
         try schritt("Film-Seite schließen") { try filmSchliessen() }
     }
 
+    // MARK: - Weg 7: Beispiel A/B/A (Auftrag AS)
+
+    /// Video A drehen, dann Video B (losgefilmt), dann in A noch ein Stück; App beenden und öffnen: Beide zeigen im Schnitt alle
+    /// Bilder, „Film sichern“ für A geht. Gleich nach Weg 1, damit ein Fehler in einem späteren Weg „Film sichern“ nicht verhindert;
+    /// die Prüfung der Bilder ist weich, damit auch ein Fehler dort „Film sichern“ nicht verhindert.
+    private func wegABA() throws {
+        let videoA = RundgangZiele.video(RundgangZiele.anfangVideo)
+        try schritt("Video A (vorbereitet): eine Aufnahme") {
+            try oeffneVorbereitet()
+            try tippe(RundgangZiele.videoDrehen, frist: 15)
+            try aufnahme(sekunden: 4)
+            try filmSchliessen()
+        }
+        try schritt("Video B (losgefilmt): eine Aufnahme") {
+            try startBereit()
+            try tabGrundansicht(RundgangZiele.tabDreh)
+            try tippe(RundgangZiele.neuesVideo)
+            try tippe(RundgangZiele.losfilmen, frist: 10)
+            try aufnahme(sekunden: 3)
+            try filmSchliessen()
+        }
+        try schritt("Video A: noch ein Stück") {
+            _ = try? kanalWaehlen(kennung: RundgangZiele.anfangKanalKennung, name: RundgangZiele.anfangKanalName)
+            try oeffneVideo(videoA)
+            try tippe(RundgangZiele.videoDrehen, frist: 15)
+            try aufnahme(sekunden: 3)
+            try filmSchliessen()
+        }
+        try schritt("App beenden und neu öffnen") {
+            starte(anfangGeladen ? [Self.schalter] : [Self.schalter, Self.vorbereitetSchalter])
+            anfangGeladen = true
+            try warteTabsOderAnmelden()
+        }
+        try schritt("Video A: Schnitt öffnen") {
+            _ = try? kanalWaehlen(kennung: RundgangZiele.anfangKanalKennung, name: RundgangZiele.anfangKanalName)
+            try oeffneVideo(videoA)
+            try tippe(RundgangZiele.videoSchneiden, frist: 20)
+            try warteAuf(RundgangZiele.schnittStueck(0), frist: 30)
+        }
+        try schritt("Video A: alle Bilder da", weich: true) {
+            _ = warte(5) { self.aufnahmeFehltText() == nil }
+            vermerk = schnittWerte().joined(separator: "; ")
+            try pruefeKeineFehlendeAufnahme()
+        }
+        try schritt("Video A: Film sichern (Fotos des Simulators)") { try filmSichern() }
+        try schritt("Video B: Schnitt mit allen Bildern") {
+            try zurueckBis(RundgangZiele.tabDashboard)
+            try oeffneVideo(RundgangZiele.videoLosgefilmt)
+            try tippe(RundgangZiele.videoSchneiden, frist: 20)
+            try warteAuf(RundgangZiele.schnittStueck(0), frist: 30)
+            _ = warte(5) { self.aufnahmeFehltText() == nil }
+            vermerk = schnittWerte().joined(separator: "; ")
+            try pruefeKeineFehlendeAufnahme()
+        }
+        try schritt("Zurück zu den Tabs") { try zurueckBis(RundgangZiele.tabDashboard) }
+    }
+
     // MARK: - Weg 3a: Neustart nach dem Schnitt
 
     private func wegNeustartNachSchnitt() throws {
         if schnittVorNeustart.isEmpty {
             // Weg 1 kam nicht bis zum Schnitt: Anfang über den nachgebauten Server (vorbereitetes Video, eine Aufnahme).
+            var fehltDirekt: String?
             try schritt("Anfang ohne Weg 1: vorbereitetes Video, eine Aufnahme, Schnitt merken") {
                 try oeffneVorbereitet()
                 try tippe(RundgangZiele.videoDrehen, frist: 15)
                 try aufnahme(sekunden: 4)
                 try tippe(RundgangZiele.filmModusSchnitt)
                 try warteAuf(RundgangZiele.schnittStueck(0), frist: 20)
+                _ = warte(5) { self.aufnahmeFehltText() == nil }
+                fehltDirekt = aufnahmeFehltText()
                 schnittVorNeustart = schnittMerkmale()
                 videoVorNeustart = RundgangZiele.anfangVideo
                 try filmSchliessen()
+            }
+            // Auftrag AS: „Aufnahme fehlt“ direkt nach einer Aufnahme ist immer ein Fehler.
+            try schritt("Kein „Aufnahme fehlt“ direkt nach der Aufnahme", weich: true) {
+                if let fehltDirekt {
+                    throw RundgangFehler(
+                        gesucht: "jedes Stück mit Bild (kein „\(RundgangZiele.aufnahmeFehlt)“)", stattdessen: fehltDirekt)
+                }
             }
         }
         try schritt("App beenden und neu öffnen") {
@@ -181,9 +257,15 @@ final class Rundgang: XCTestCase {
             }
         }
         try schritt("Video noch da") { try oeffneVideo(RundgangZiele.video(videoVorNeustart)) }
-        try schritt("Schnitt wie vor dem Neustart") {
+        try schritt("Schnitt öffnen") {
             try tippe(RundgangZiele.videoSchneiden, frist: 20)
             try warteAuf(RundgangZiele.schnittStueck(0), frist: 30)
+        }
+        try schritt("Kein „Aufnahme fehlt“ nach dem Neustart", weich: true) {
+            _ = warte(5) { self.aufnahmeFehltText() == nil }
+            try pruefeKeineFehlendeAufnahme()
+        }
+        try schritt("Schnitt wie vor dem Neustart") {
             let erwartet = schnittVorNeustart
             _ = warte(10) { self.schnittMerkmale() == erwartet }
             let jetzt = schnittMerkmale()
@@ -222,12 +304,19 @@ final class Rundgang: XCTestCase {
                 if self.da(RundgangZiele.planAnnehmen) { return true }
                 if self.da(RundgangZiele.planVorschlagEingang) {
                     try? self.tippe(RundgangZiele.planVorschlagEingang, frist: 1)
-                } else if self.da(RundgangZiele.planHaupt), self.finde(RundgangZiele.planHaupt).label.contains("ansehen") {
+                } else if self.da(RundgangZiele.planHaupt), self.finde(RundgangZiele.planHaupt).label.contains("Vorschlag") {
+                    // Auftrag AS (Foto 022): nur zum Vorschlag. „Plan ansehen“ führte früher auf den alten Plan.
                     try? self.tippe(RundgangZiele.planHaupt, frist: 1)
                 }
                 return false
             }
-            guard kam else { throw fehlt(RundgangZiele.planAnnehmen) }
+            guard kam else {
+                // Was „Plan erstellen“ stattdessen zeigt (z. B. „Plan ist da“ ohne Vorschlag) und Claudes Antwort.
+                let stand = finde(RundgangZiele.planStand)
+                let zeile = stand.exists ? stand.label : "kein Stand"
+                throw RundgangFehler(
+                    gesucht: RundgangZiele.planAnnehmen.beschreibung, stattdessen: "Stand: " + zeile + " · " + sichtbar())
+            }
             vermerk = "Vorschlag nach \(Int(Date().timeIntervalSince(start))) s."
             if !da(RundgangZiele.planVorschlag) { throw fehlt(RundgangZiele.planVorschlag) }
         }
@@ -314,6 +403,7 @@ final class Rundgang: XCTestCase {
                 throw RundgangFehler(gesucht: "3 Stücke im Schnitt", stattdessen: "\(werte.count): " + werte.joined(separator: "; "))
             }
         }
+        try schritt("Kein „Aufnahme fehlt“ im Schnitt", weich: true) { try pruefeKeineFehlendeAufnahme() }
         try schritt("Film sichern (Fotos des Simulators)") { try filmSichern() }
     }
 
@@ -1357,11 +1447,12 @@ final class Rundgang: XCTestCase {
         }
     }
 
-    /// Stand der Haupt-Faden während eines Wegs länger als 0,5 s, wartete jeder Tipp in dieser Zeit so lange.
-    private func pruefeHauptFaden(seit vorher: Set<String>) throws {
-        // RG3: Ohne Protokoll ist nichts gemessen; das ist nicht „gut“.
+    /// Stand der Haupt-Faden während eines Wegs länger als 0,5 s, wartete jeder Tipp in dieser Zeit so lange. Auftrag AS: nur ein
+    /// Hinweis im Bericht (die Stillstände kommen meist vom Test-Rechner und vom Auslesen durch den Test), nie rot.
+    private func merkeHauptFaden(seit vorher: Set<String>) {
         guard protokollDa else {
-            throw RundgangFehler(gesucht: "Protokoll der App unter " + protokollPfad, stattdessen: "nicht lesbar: ohne Messung")
+            vermerk = "Protokoll der App nicht lesbar: ohne Messung."
+            return
         }
         let neu = protokollZeilen("haupt-faden").filter { !vorher.contains($0) }
         // Auftrag WG: Zu jedem Stillstand steht im Bericht, auf welcher Seite er war und was zuletzt getippt wurde.
@@ -1371,16 +1462,71 @@ final class Rundgang: XCTestCase {
             lange.append((ms: ms, umstand: Self.hauptFadenUmstand(zeile)))
         }
         for stillstand in lange {
-            zeiten.append(RundgangZeit(weg: wegNummer, was: "Haupt-Faden stand", ms: stillstand.ms, grenzeMs: Self.grenzeTipp))
+            zeiten.append(RundgangZeit(
+                weg: wegNummer, was: "Haupt-Faden stand", ms: stillstand.ms, grenzeMs: Self.grenzeTipp, hinweis: true))
         }
-        vermerk = "\(neu.count) Meldungen über 400 ms, \(lange.count) über \(Self.grenzeTipp) ms."
+        vermerk = "Hinweis: \(neu.count) Meldungen über 400 ms, \(lange.count) über \(Self.grenzeTipp) ms."
         if !lange.isEmpty {
             let liste = lange.map { stillstand in
                 stillstand.umstand.map { "\(stillstand.ms) ms (\($0))" } ?? "\(stillstand.ms) ms"
             }
+            vermerkDazu(liste.joined(separator: "; "))
+        }
+    }
+
+    /// Auftrag AS: Rot wird ein Weg nur durch eigene Arbeit der App über 100 ms („[arbeit] Name N ms“, die App schreibt die Zeile
+    /// erst über `Stillstand.arbeitGrenzeMs`).
+    private func pruefeArbeit(seit vorher: Set<String>) throws {
+        // RG3: Ohne Protokoll ist nichts gemessen; das ist nicht „gut“.
+        guard protokollDa else {
+            throw RundgangFehler(gesucht: "Protokoll der App unter " + protokollPfad, stattdessen: "nicht lesbar: ohne Messung")
+        }
+        var lange: [String] = []
+        for zeile in protokollZeilen("arbeit") where !vorher.contains(zeile) {
+            guard let ms = Self.arbeitMs(zeile), ms > Self.grenzeArbeit else { continue }
+            zeiten.append(RundgangZeit(weg: wegNummer, was: "Arbeit " + Self.arbeitName(zeile), ms: ms, grenzeMs: Self.grenzeArbeit))
+            lange.append(Self.arbeitName(zeile) + " \(ms) ms")
+        }
+        vermerk = "\(lange.count) Arbeiten über \(Self.grenzeArbeit) ms."
+        if !lange.isEmpty {
             throw RundgangFehler(
-                gesucht: "kein Stillstand des Haupt-Fadens über \(Self.grenzeTipp) ms",
-                stattdessen: liste.joined(separator: "; "))
+                gesucht: "keine eigene Arbeit der App über \(Self.grenzeArbeit) ms", stattdessen: lange.joined(separator: "; "))
+        }
+    }
+
+    /// „… [arbeit] Bestand rechnen 230 ms“ → 230.
+    static func arbeitMs(_ zeile: String) -> Int? {
+        guard zeile.hasSuffix(" ms") else { return nil }
+        let ohne = zeile.dropLast(3)
+        let ziffern = ohne.reversed().prefix { $0.isNumber }
+        return ziffern.isEmpty ? nil : Int(String(ziffern.reversed()))
+    }
+
+    /// „… [arbeit] Bestand rechnen 230 ms“ → „Bestand rechnen“.
+    static func arbeitName(_ zeile: String) -> String {
+        guard let bereich = zeile.range(of: "[arbeit] ") else { return zeile }
+        var name = String(zeile[bereich.upperBound...])
+        if name.hasSuffix(" ms") { name = String(name.dropLast(3)) }
+        while let letztes = name.last, letztes.isNumber { name.removeLast() }
+        return name.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Auftrag AS: Steht im Schnitt „Aufnahme fehlt“ (nach einer Aufnahme immer ein Fehler), die Werte der Stücke und der
+    /// Befund der App („[schnitt] Bilder fehlen: …“); nil, wenn jedes Stück ein Bild hat.
+    private func aufnahmeFehltText() -> String? {
+        let werte = schnittWerte()
+        guard werte.contains(where: { $0.contains(RundgangZiele.aufnahmeFehlt) }) else { return nil }
+        var text = werte.joined(separator: "; ")
+        if let befund = protokollZeilen("schnitt").last(where: { $0.contains("Bilder fehlen") }) {
+            text += " · Protokoll: " + befund
+        }
+        return text
+    }
+
+    /// Wirft, wenn im Schnitt „Aufnahme fehlt“ steht.
+    private func pruefeKeineFehlendeAufnahme() throws {
+        if let text = aufnahmeFehltText() {
+            throw RundgangFehler(gesucht: "jedes Stück mit Bild (kein „\(RundgangZiele.aufnahmeFehlt)“)", stattdessen: text)
         }
     }
 
@@ -1539,7 +1685,7 @@ final class Rundgang: XCTestCase {
     private var restzeit: TimeInterval { gesamtFrist - Date().timeIntervalSince(beginn) }
 
     /// Ein Weg: läuft, bis ein Schritt nicht weitergeht (dann ist der Weg „nicht gut“) oder alle Schritte durch sind. Danach
-    /// prüft er, ob der Haupt-Faden während des Wegs länger als 0,5 s stand.
+    /// vermerkt er Stillstände des Haupt-Fadens (nur Hinweis) und prüft die eigene Arbeit der App (rot über 100 ms).
     private func weg(_ nummer: String, _ titel: String, mindestens: TimeInterval, _ ablauf: () throws -> Void) {
         wegNummer = nummer
         guard restzeit >= mindestens else {
@@ -1549,6 +1695,7 @@ final class Rundgang: XCTestCase {
         }
         let vorher = zeilen.count
         let hauptVorher = Set(protokollZeilen("haupt-faden"))
+        let arbeitVorher = Set(protokollZeilen("arbeit"))
         var abbruch: String?
         do {
             try ablauf()
@@ -1557,7 +1704,8 @@ final class Rundgang: XCTestCase {
         } catch {
             abbruch = "bricht ab: \(error)"
         }
-        try? schritt("Kein Tipp wartet länger als 0,5 s", weich: true) { try pruefeHauptFaden(seit: hauptVorher) }
+        try? schritt("Stillstände des Haupt-Fadens (nur Hinweis)", weich: true) { merkeHauptFaden(seit: hauptVorher) }
+        try? schritt("Keine eigene Arbeit der App über 100 ms", weich: true) { try pruefeArbeit(seit: arbeitVorher) }
         let rote = zeilen[vorher...].filter { !$0.gut }.map { $0.schritt }
         let ergebnis = abbruch ?? (rote.isEmpty ? "durch" : "durch, aber nicht gut: " + rote.joined(separator: ", "))
         wege.append(RundgangWeg(nummer: nummer, titel: titel, gut: abbruch == nil && rote.isEmpty, ergebnis: ergebnis))
@@ -1631,7 +1779,7 @@ final class Rundgang: XCTestCase {
         }
         text += "\n## Zeiten (gemessen in der App)\n\n| Weg | Was | ms | Grenze | gut? |\n|---|---|---|---|---|\n"
         for z in zeiten {
-            let gut = z.ms.map { $0 <= z.grenzeMs ? "gut" : "**nicht**" } ?? "ohne Messung"
+            let gut = z.ms.map { $0 <= z.grenzeMs ? "gut" : (z.hinweis ? "Hinweis" : "**nicht**") } ?? "ohne Messung"
             text += "| \(z.weg) | \(z.was) | \(z.ms.map { String($0) } ?? "–") | \(z.grenzeMs) | \(gut) |\n"
         }
         text += "\n## Schritte\n\n| Nr | Weg | Schritt | Dauer | gut? | was fehlte / Vermerk | Foto |\n|---|---|---|---|---|---|---|\n"
@@ -1680,4 +1828,6 @@ struct RundgangZeit {
     let was: String
     let ms: Int?
     let grenzeMs: Int
+    /// Auftrag AS: über der Grenze nur ein Hinweis, nicht rot (Stillstände des Haupt-Fadens).
+    var hinweis = false
 }

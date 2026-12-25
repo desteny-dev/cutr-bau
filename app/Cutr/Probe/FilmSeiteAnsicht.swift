@@ -424,7 +424,9 @@ struct FilmSeitenAnsicht: View {
                     .frame(height: CGFloat(jetzt.bild))
                 griff(.bildText, zonen: jetzt, mitText: mitText)
                 if let text = stand.text {
-                    textZone(text)
+                    let ueberstand = FilmZonen.tippUeberstand(
+                        .textTimeline, mitText: mitText, tipp: Double(Mass.tippMin), luecke: Double(Mass.aufnahmeGriffLuecke))
+                    textZone(text, untenFrei: CGFloat(ueberstand.oben))
                         .frame(height: CGFloat(jetzt.text))
                     griff(.textTimeline, zonen: jetzt, mitText: mitText)
                 }
@@ -709,7 +711,10 @@ struct FilmSeitenAnsicht: View {
 
     /// Der Text dicht unter dem Bild: der Satz, an dem die Stimme ist, groß; nach dem letzten Satz der Spanne die rote gestrichelte
     /// Linie ohne Wort. Unten rechts „Aa“ (Größe, Ablesen/Frei).
-    private func textZone(_ text: FilmText) -> some View {
+    /// - Parameter untenFrei: so weit ragt die Tippfläche des Griffs darunter in die Zone (Kern `FilmZonen.tippUeberstand`);
+    ///   „Aa“ steht darüber. Auftrag AS (Rundgang Build 17, Fotos 037/040): Sonst lag die untere Hälfte von „Aa“ samt Mitte unter
+    ///   dem Griff, und ein Tipp auf „Aa“ traf den Griff statt des Knopfs.
+    private func textZone(_ text: FilmText, untenFrei: CGFloat = 0) -> some View {
         let groesse = Self.schriftGroessen[min(max(schriftStufe, 0), Self.schriftGroessen.count - 1)]
         return ZStack(alignment: .bottomTrailing) {
             ScrollViewReader { leser in
@@ -748,6 +753,7 @@ struct FilmSeitenAnsicht: View {
             }
             .accessibilityLabel("Text einstellen")
             .accessibilityIdentifier(Bedienkennung.film("aa"))
+            .padding(.bottom, untenFrei)
         }
         // Auftrag WG (Rundgang Build 16): ohne `.contain` hieß „Aa“ wie seine Umgebung, „film_text“.
         .accessibilityElement(children: .contain)

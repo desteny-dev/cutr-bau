@@ -36,6 +36,27 @@ public enum SchnittLader {
             vorgabeStilleAn: vorgabeStilleAn, tempo: tempo)
     }
 
+    /// Auftrag AS: Fehlen Stücke im Film, eine Zeile fürs Protokoll, die zeigt, warum: je Dreh das Gerät der Regie und die
+    /// Clip-Einträge (Name, Gerät, Datei da?). nil, wenn nichts fehlt. Kennungen nur mit den ersten 8 Zeichen.
+    public static func befund(_ stand: SchnittStand, film: Film) -> String? {
+        let fehlende = film.fehlende.count
+        guard fehlende > 0 else { return nil }
+        func kurz(_ k: Kennung) -> String { String(k.text.prefix(8)) }
+        var teile: [String] = []
+        for dreh in stand.drehs {
+            let zeit = DrehZeit(dreh: dreh, clips: stand.clips)
+            let eigene = stand.clips.filter { $0.drehId == dreh.dreh.id }
+            let liste = eigene.map { clip in
+                let da = stand.vorhandeneDateien.contains(clip.dateiname) ? "da" : "Datei fehlt"
+                return "\(clip.dateiname) (Gerät \(kurz(clip.geraetId)), \(da))"
+            }
+            let clips = liste.isEmpty ? "keine Clip-Einträge" : liste.joined(separator: ", ")
+            teile.append("Dreh \(kurz(dreh.dreh.id)) Regie \(kurz(zeit.regieId)): \(clips)")
+        }
+        let drehs = teile.isEmpty ? "keine Drehs" : teile.joined(separator: " · ")
+        return "\(fehlende) von \(film.stuecke.count) Stücken ohne Bild · \(stand.vorhandeneDateien.count) Dateien · " + drehs
+    }
+
     /// Der Ordner mit den Filmen der Ablage, aus dem der Spieler liest; nil = nichts abzuspielen.
     public static func filmOrdner(_ ordner: URL?) -> URL? {
         guard let ordner, let ablage = try? AufnahmeAblage(ordner: ordner) else { return nil }

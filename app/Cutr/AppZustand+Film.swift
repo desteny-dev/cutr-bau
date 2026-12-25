@@ -21,9 +21,14 @@ extension AppZustand {
         let tempo = gewaehlterKanal?.tempoWoerterProMinute
         let modus = sprechArtVorgabe
         return await Task.detached(priority: .userInitiated) {
-            SchnittBearbeitung(SchnittLader.stand(
+            let bearbeitung = SchnittBearbeitung(SchnittLader.stand(
                 plan: plan, video: video, drehs: drehs, dokument: dokument, geraete: gemerkt, tempo: tempo,
                 vorgabeModus: modus, ordner: ordner))
+            // Auftrag AS: Fehlen Bilder, steht im Protokoll, welche Clip-Einträge und Dateien die App dabei sah.
+            if ordner != nil, let befund = SchnittLader.befund(bearbeitung.stand, film: bearbeitung.ansicht.film) {
+                Protokoll.schreib("schnitt", "Bilder fehlen: " + befund)
+            }
+            return bearbeitung
         }.value
     }
 

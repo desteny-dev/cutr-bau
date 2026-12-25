@@ -233,24 +233,30 @@ struct RhythmusAbschnitt: View {
     var body: some View {
         let spalten = RhythmusZeitraum.kugelSpalten(zeilen: zeilen)
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(zeilen, id: \.self) { zeile in
+            // Auftrag AS: fest nach dem Format (wie `offen`), nicht nach dem ganzen Wert: Ändert sich eine Zahl der Reihe, während
+            // sie auf- oder zuklappt, bleibt sie dieselbe Reihe.
+            // Jede Reihe ist genau ein Element (Kopf und aufgeklappte Videos in einem VStack), nicht eine wechselnde Zahl von
+            // Geschwistern mit einer inneren Liste darin.
+            ForEach(zeilen, id: \.formatId) { zeile in
                 let istOffen = offen == schluessel(zeile)
-                Taste(haptik: .leicht, stil: .zeile, aktion: {
-                    Bewegung.mit(.wechsel) { offen = istOffen ? nil : schluessel(zeile) }
-                }) {
-                    HStack(spacing: 0) {
-                        TaktReihe(zeile: zeile, farbe: zustand.formatFarbe(zeile.formatId), mitKugeln: true, kugelSpalten: spalten)
-                        Image(systemName: "chevron.down")
-                            .font(Schrift.beschriftung.font)
-                            .foregroundStyle(Farbe.nebentext.wert)
-                            .rotationEffect(.degrees(istOffen ? 180 : 0))
-                            .padding(.trailing, Abstand.rand)
-                            .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
+                    Taste(haptik: .leicht, stil: .zeile, aktion: {
+                        Bewegung.mit(.wechsel) { offen = istOffen ? nil : schluessel(zeile) }
+                    }) {
+                        HStack(spacing: 0) {
+                            TaktReihe(zeile: zeile, farbe: zustand.formatFarbe(zeile.formatId), mitKugeln: true, kugelSpalten: spalten)
+                            Image(systemName: "chevron.down")
+                                .font(Schrift.beschriftung.font)
+                                .foregroundStyle(Farbe.nebentext.wert)
+                                .rotationEffect(.degrees(istOffen ? 180 : 0))
+                                .padding(.trailing, Abstand.rand)
+                                .accessibilityHidden(true)
+                        }
+                        .contentShape(Rectangle())
                     }
-                    .contentShape(Rectangle())
+                    .accessibilityIdentifier(Bedienkennung.rhythmus("reihe_" + schluessel(zeile)))
+                    if istOffen { videos(zeile) }
                 }
-                .accessibilityIdentifier(Bedienkennung.rhythmus("reihe_" + schluessel(zeile)))
-                if istOffen { videos(zeile) }
             }
         }
     }

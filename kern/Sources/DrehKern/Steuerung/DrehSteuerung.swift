@@ -733,7 +733,7 @@ public actor DrehSteuerung {
         let nummer = kopie.ereignisse.filter { $0.art == .aufnahmeStart }.count
         await abbruecheBeobachten()
         do {
-            try await kamera.starten(dateiname: dateiname(nummer: nummer, drehNummer: kopie.dreh.nummer))
+            try await kamera.starten(dateiname: dateiname(nummer: nummer, drehNummer: kopie.dreh.nummer, drehId: kopie.dreh.id))
         } catch {
             if ersterStart { nullUhrMs = nil }
             hinweisText = SteuerungsSaetze.kameraStartetNicht(error)
@@ -1002,10 +1002,11 @@ public actor DrehSteuerung {
         }
     }
 
-    private func dateiname(nummer: Int, drehNummer: Int) -> String {
-        let name = Clipname(videoKuerzel: einstellungen.videoKuerzel, drehNummer: drehNummer,
-                            geraet: einstellungen.geraet, nummer: nummer)
-        return name?.text ?? ("Clip_" + Ziffern.text(nummer, 3) + "." + Clipname.endung)
+    /// Auftrag AS: Name der Aufnahme mit der Marke des Drehs (`Clipname.fuerDreh`): eindeutig über alle Videos und Drehs.
+    /// Ist er trotzdem belegt, nimmt der Aufnahme-Dienst den nächsten freien (`Clipname.naechsterFreier`).
+    private func dateiname(nummer: Int, drehNummer: Int, drehId: Kennung) -> String {
+        Clipname.fuerDreh(videoKuerzel: einstellungen.videoKuerzel, drehNummer: drehNummer, drehId: drehId,
+                          geraet: einstellungen.geraet, nummer: nummer)
     }
 
     /// Der Schalter Ablesen/Frei aus dem letzten Text-Modus-Ereignis; nil, wenn im Dreh nie umgeschaltet wurde.

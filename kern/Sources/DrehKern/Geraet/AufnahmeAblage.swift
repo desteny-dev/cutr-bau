@@ -187,7 +187,7 @@ public final class AufnahmeAblage: @unchecked Sendable {
     /// Sortiert Clipnamen (ohne Endung) nach der Nummer im Namen; Namen ohne Nummer kommen danach, nach dem Alphabet.
     static func inClipFolge(_ namen: [String]) -> [String] {
         func nummer(_ name: String) -> Int? {
-            Clipname(text: name + "." + Clipname.endung)?.nummer
+            Clipname.nummer(dateiname: name + "." + Clipname.endung)
         }
         return namen.sorted { a, b in
             switch (nummer(a), nummer(b)) {

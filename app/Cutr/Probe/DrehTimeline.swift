@@ -269,7 +269,7 @@ struct DrehTimeline: View {
 
     // MARK: Auswahl
 
-    /// Der Rahmen über dem gewählten Bereich, an jedem Ende ein Griff (44 pt Tippfläche) zum Ziehen.
+    /// Der Rahmen über dem gewählten Bereich, an jedem Ende ein Griff zum Ziehen (Tippfläche aus dem Kern, `griffZonen`).
     private func auswahl(von: Int, bis: Int, achse: ZeitAchse, oben: CGFloat, hoehe: CGFloat) -> some View {
         let links = achse.x(von)
         let rechts = achse.x(bis)
@@ -281,20 +281,60 @@ struct DrehTimeline: View {
                 .offset(x: links)
                 .allowsHitTesting(false)
             if !zurueck {
-                griff(.von, ms: von, x: links, hoehe: hoehe)
-                griff(.bis, ms: bis, x: rechts, hoehe: hoehe)
+                let zonen = griffZonen(links: links, rechts: rechts, achse: achse)
+                griff(.von, ms: von, x: links, zone: zonen.anfang, hoehe: hoehe)
+                griff(.bis, ms: bis, x: rechts, zone: zonen.ende, hoehe: hoehe)
             }
         }
         .offset(y: oben)
     }
 
-    private func griff(_ art: SpannenStrich, ms: Int, x: CGFloat, hoehe: CGFloat) -> some View {
-        Capsule()
+    /// Auftrag AS (Rundgang Build 17, Foto 012): wo die Griffe Tipps annehmen, nach derselben Regel wie im Schnitt (Kern
+    /// `SchnittTreffer`). Vorher nahm jeder Griff 44 pt um seine Kante an und lag über einem schmalen Randstück der Spanne: Der Tipp
+    /// darauf traf den Griff, die Spanne wurde nicht kleiner. Der Griff reicht über alle Zeilen unter dem Kapitel; seine Fläche ist
+    /// darum die Schnittmenge der Zonen dieser Zeilen (so deckt er in keiner Zeile ein schmales Stück zu).
+    private func griffZonen(links: CGFloat, rechts: CGFloat, achse: ZeitAchse)
+        -> (anfang: ClosedRange<CGFloat>, ende: ClosedRange<CGFloat>) {
+        let spanne = Double(links)...Double(max(links, rechts))
+        var anfang: ClosedRange<Double>?
+        var ende: ClosedRange<Double>?
+        func schneiden(_ alt: ClosedRange<Double>?, _ zone: SchnittTrefferZone?) -> ClosedRange<Double>? {
+            guard let zone else { return alt }
+            guard let alt else { return zone.von...zone.bis }
+            let von = max(alt.lowerBound, zone.von)
+            return von...max(von, min(alt.upperBound, zone.bis))
+        }
+        for zeile in reihe.zeilen where zeile.first?.ebene != .kapitel {
+            let stuecke = zeile.map { s -> ClosedRange<Double> in
+                let von = Double(achse.x(s.vonMs))
+                return von...max(von, Double(achse.x(s.bisMs)))
+            }
+            let gewaehlt = stuecke.firstIndex {
+                abs($0.lowerBound - spanne.lowerBound) <= 1 && abs($0.upperBound - spanne.upperBound) <= 1
+            }
+            let treffer = SchnittTreffer(
+                stuecke: stuecke, naehte: [], gewaehlt: gewaehlt, spanne: spanne,
+                mindest: Double(Mass.tippMin), griff: Double(Mass.tippMin / 2))
+            anfang = schneiden(anfang, treffer.zone(.griff(.anfang)))
+            ende = schneiden(ende, treffer.zone(.griff(.ende)))
+        }
+        // Ohne Zeile unter dem Kapitel (oder ohne Zone): wie vorher 44 pt um die Kante.
+        let halb = Double(Mass.tippMin / 2)
+        let a = anfang ?? (spanne.lowerBound - halb)...(spanne.lowerBound + halb)
+        let e = ende ?? (spanne.upperBound - halb)...(spanne.upperBound + halb)
+        return (CGFloat(a.lowerBound)...CGFloat(a.upperBound), CGFloat(e.lowerBound)...CGFloat(e.upperBound))
+    }
+
+    /// Ein Griff: der Strich an der Kante `x`, angefasst wird er auf seiner Zone (`griffZonen`).
+    private func griff(_ art: SpannenStrich, ms: Int, x: CGFloat, zone: ClosedRange<CGFloat>, hoehe: CGFloat) -> some View {
+        let flaeche = max(zone.upperBound - zone.lowerBound, 1)
+        return Capsule()
             .fill(Farbe.akzent.wert)
             .frame(width: Mass.filmGriffBreite, height: max(Mass.filmZeileMin / 2, hoehe * 0.6))
-            .frame(width: Mass.tippMin, height: hoehe)
+            .offset(x: x - zone.lowerBound - Mass.filmGriffBreite / 2)
+            .frame(width: flaeche, height: hoehe, alignment: .leading)
             .contentShape(Rectangle())
-            .offset(x: x - Mass.tippMin / 2)
+            .offset(x: zone.lowerBound)
             .highPriorityGesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { wert in

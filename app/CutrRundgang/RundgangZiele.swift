@@ -206,6 +206,8 @@ enum RundgangZiele {
     static func schnittStueck(_ stelle: Int) -> RundgangStelle {
         RundgangStelle(absicht: "Stück \(stelle + 1) (Schnitt)", kennung: Bedienkennung.schneiden("stueck_" + String(stelle)))
     }
+    /// Auftrag AS: Wert eines Stücks ohne Bild (App: `SchneidenInhalt.fehltWort`, hier als Text, weil der Test nur Kennungen kennt).
+    static let aufnahmeFehlt = "Aufnahme fehlt"
     static let kanteEnde = RundgangStelle(absicht: "Griff am Ende des Stücks (Schnitt)", kennung: Bedienkennung.schneiden("kante_ende"))
     static let schnittTakes = RundgangStelle(absicht: "Knopf „Takes“ (Schnitt)", kennung: Bedienkennung.schneiden("takes"))
     static let schnittTake = RundgangStelle(absicht: "Ein Take (Schnitt)", kennung: Bedienkennung.schneiden("take_"), anfang: true)

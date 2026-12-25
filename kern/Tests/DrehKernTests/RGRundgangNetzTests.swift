@@ -154,6 +154,19 @@ struct RGRundgangNetzTests {
         #expect(stand.auftraege.first?.auftrag.vorschlag != nil)
     }
 
+    @Test("AS: Nach einem Neustart (Server ohne vorbereiten) schlägt Claude beim vorbereiteten Video weiter nur vor")
+    func vorschlagNachNeustart() async throws {
+        // Wie Weg 6 nach dem Neustart in Weg 3a/7: neuer Server, kein Anfang, die App hat den vorbereiteten Plan noch.
+        let netz = RundgangNetz(sitzung: TokenImSpeicher(), uhr: H.uhr)
+        try await netz.anmelden(email: RundgangNetz.email, code: RundgangNetz.code)
+        let auftrag = ClaudeAuftrag(videoId: RundgangNetz.anfangVideoId, art: .planErstellen, angaben: "Rundgang", angelegtAm: H.uhr())
+        _ = try await netz.auftragAnlegen(auftrag)
+        let stand = try await netz.standHolen(seit: 0)
+        #expect(stand.dokumente.isEmpty)
+        #expect(stand.auftraege.first?.auftrag.vorschlag != nil)
+        #expect(stand.auftraege.first?.auftrag.status == .erledigt)
+    }
+
     @Test("RG3: Das vorbereitete Video steht heute im Tab Dreh und hinter seiner Reihe im Rhythmus, mit Plan")
     func vorbereitetesVideoSichtbar() async throws {
         let netz = RundgangNetz(sitzung: TokenImSpeicher(), vorbereiten: true, uhr: H.uhr)

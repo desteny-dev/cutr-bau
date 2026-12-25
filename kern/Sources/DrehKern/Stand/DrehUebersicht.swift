@@ -342,7 +342,10 @@ extension TaktZeile {
         }
         let ende = Kalendertag(zeitpunkt: bis, zeitzone: zeitzone)
         let offene = eigene.filter { $0.zeichen.istOffen && $0.tag < ende }
-        return erledigte + offene
+        // Auftrag AS: jedes Video nur einmal (die App führt die Liste mit der Kennung des Videos; doppelte Kennungen in einer
+        // Liste bringen SwiftUI beim Auf- und Zuklappen durcheinander).
+        var gesehen = Set<Kennung>()
+        return (erledigte + offene).filter { gesehen.insert($0.video.id).inserted }
     }
 }
 

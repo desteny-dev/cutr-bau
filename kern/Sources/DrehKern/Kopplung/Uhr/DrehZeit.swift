@@ -57,7 +57,7 @@ public struct DrehZeit: Sendable {
         var eigene: [Clip] = []
         for var clip in clips where clip.drehId == drehId && clip.ziel == .video {
             if clip.geraetId == regie, clip.startDrehMs == nil,
-               let nummer = Clipname(text: clip.dateiname)?.nummer, let start = anfang[nummer] {
+               let nummer = Clipname.nummer(dateiname: clip.dateiname), let start = anfang[nummer] {
                 clip.startDrehMs = start
                 clip.uhrGenauigkeitMs = 0
             }
@@ -97,9 +97,10 @@ public struct DrehZeit: Sendable {
         clips.first { $0.id == id }
     }
 
-    /// Der Clip der Regie mit dieser Nummer im Dreh (Nummer im Dateinamen = Nummer des Clips im Dreh).
+    /// Der Clip der Regie mit dieser Nummer im Dreh (Nummer im Dateinamen = Nummer des Clips im Dreh; Auftrag AS: auch
+    /// `Clip_001.mov` aus älteren Builds, `Clipname.nummer`).
     public func regieClip(nummer: Int) -> Clip? {
-        regieClips.first { Clipname(text: $0.dateiname)?.nummer == nummer }
+        regieClips.first { Clipname.nummer(dateiname: $0.dateiname) == nummer }
     }
 
     // MARK: Stelle im Clip

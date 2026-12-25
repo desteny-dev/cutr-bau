@@ -397,17 +397,23 @@ public struct SchnittAusschnitt: Hashable, Sendable {
     /// Auftrag WG: So breit ist ein gewähltes Stück mindestens (Punkte; zwei Tippflächen), wenn der Platz reicht.
     public static let gutBreite = 2 * SchnittTreffer.mindest
 
-    /// Auftrag WG: der Ausschnitt, mit dem der Schnitt beginnt. Ein kurzer Film nutzt die Breite: Passt er im gemerkten Maßstab ganz
-    /// zwischen die Ränder (`rand` Punkte an jeder Seite), wird herangezoomt, bis er sie füllt (höchstens bis `SchnittMassstab.groesst`),
-    /// und der Zeiger steht in seiner Mitte. Vorher stand ein 6-Sekunden-Film oft nur 70 pt breit da (Rundgang Build 16, Bild 013).
-    /// Ein längerer Film behält Maßstab und Zeiger. Ohne Film bleibt alles.
+    /// Auftrag WG: der Ausschnitt, mit dem der Schnitt beginnt. Vorher stand ein 6-Sekunden-Film oft nur 70 pt breit da (Rundgang
+    /// Build 16, Bild 013).
+    /// Auftrag AS: Der Schnitt öffnet mit dem ganzen Film (Rundgang Build 17, Foto 029: ein 15-Sekunden-Film im gemerkten Maßstab
+    /// zeigte nur sein erstes Stück, die anderen lagen rechts außerhalb). Der Maßstab wird so gewählt, dass der Film genau zwischen die
+    /// Ränder passt (`rand` Punkte an jeder Seite), ob dazu heran- oder herausgezoomt werden muss; der Zeiger steht in seiner Mitte.
+    /// Ist der Film selbst bei `SchnittMassstab.kleinst` zu lang, wird so weit wie möglich herausgezoomt und der Anfang steht am linken
+    /// Rand (der Zeiger bleibt, wenn er schon weiter hinten steht). Ohne Film bleibt alles.
     public static func start(gemerkt: SchnittMassstab, zeigerMs: Int, filmMs: Int, breite: Double, rand: Double) -> SchnittAusschnitt {
         let bleibt = SchnittAusschnitt(massstab: gemerkt, zeigerMs: zeigerMs)
         let platz = breite - 2 * rand
         guard filmMs > 0, platz > 0 else { return bleibt }
-        let fuellt = platz * 1_000 / Double(filmMs)
-        guard fuellt >= gemerkt.punkteJeSekunde else { return bleibt }
-        return SchnittAusschnitt(massstab: SchnittMassstab(punkteJeSekunde: fuellt), zeigerMs: filmMs / 2)
+        let massstab = SchnittMassstab(punkteJeSekunde: platz * 1_000 / Double(filmMs))
+        if massstab.punkte(ms: filmMs) <= platz + 0.5 {
+            return SchnittAusschnitt(massstab: massstab, zeigerMs: filmMs / 2)
+        }
+        let halbMs = Int(((breite / 2 - rand) * 1_000 / massstab.punkteJeSekunde).rounded(.down))
+        return SchnittAusschnitt(massstab: massstab, zeigerMs: min(max(zeigerMs, halbMs), filmMs))
     }
 
     /// Eine Kante wird gezogen und der Finger steht am Bildschirmrand: So schnell läuft der Film unter ihr weiter (Punkte je

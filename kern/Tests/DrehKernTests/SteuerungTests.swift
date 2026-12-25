@@ -272,7 +272,8 @@ struct SteuerungTests {
         let clips = await b.steuerung.abgeschlosseneClips()
         #expect(clips.count == 1)
         #expect(clips.first?.dauerMs == 45000)
-        #expect(clips.first?.datei.lastPathComponent == "D13_L01_D_001.mov")
+        let marke = Clipname.marke(dreh: b.dreh.id)
+        #expect(clips.first?.datei.lastPathComponent == "D13_L01_D_001_\(marke).mov")
         #expect(a3.bilanz.aufgenommenMs == 45000)
         let gesammelt = await b.sammler.lesen()
         let alle = await b.steuerung.ereignisse()
@@ -458,7 +459,9 @@ struct SteuerungTests {
         await b.zeit(20000)
         try await b.steuerung.pause()
         let clips = await b.steuerung.abgeschlosseneClips()
-        #expect(clips.map { $0.datei.lastPathComponent } == ["D13_L01_D_001.mov", "D13_L01_D_002.mov"])
+        let namen = clips.map { $0.datei.lastPathComponent }
+        let marke = Clipname.marke(dreh: b.dreh.id)
+        #expect(namen == ["D13_L01_D_001_\(marke).mov", "D13_L01_D_002_\(marke).mov"])
         #expect(clips.map { $0.dauerMs } == [10000, 7000])
     }
 

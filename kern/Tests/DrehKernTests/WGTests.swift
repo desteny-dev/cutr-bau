@@ -271,14 +271,15 @@ struct WGSchnittTrefferTests {
         zip(t.zonen, t.zonen.dropFirst()).allSatisfy { a, b in a.bis <= b.von && a.von < a.bis }
     }
 
-    @Test("Ein kurzer Film nutzt zu Beginn die Breite, ein langer behält den gemerkten Maßstab")
+    @Test("Ein kurzer Film nutzt zu Beginn die Breite; ein sehr langer zeigt so viel wie möglich, ab dem Anfang (Auftrag AS)")
     func startFuellt() {
         let filmMs = grenzen[grenzen.count - 1]
         let a = SchnittAusschnitt.start(gemerkt: gemerkt, zeigerMs: 0, filmMs: filmMs, breite: breite, rand: rand)
         #expect(abs(a.x(0, breite: breite) - rand) < 0.5)
         #expect(abs(a.x(filmMs, breite: breite) - (breite - rand)) < 0.5)
         let lang = SchnittAusschnitt.start(gemerkt: gemerkt, zeigerMs: 1_234, filmMs: 120_000, breite: breite, rand: rand)
-        #expect(lang == SchnittAusschnitt(massstab: gemerkt, zeigerMs: 1_234))
+        #expect(lang.massstab == SchnittMassstab(punkteJeSekunde: SchnittMassstab.kleinst))
+        #expect(abs(lang.x(0, breite: breite) - rand) < 0.5)
         let leer = SchnittAusschnitt.start(gemerkt: gemerkt, zeigerMs: 0, filmMs: 0, breite: breite, rand: rand)
         #expect(leer == SchnittAusschnitt(massstab: gemerkt, zeigerMs: 0))
     }

@@ -173,7 +173,13 @@ public actor AufnahmeDienst {
         }
     }
 
-    fileprivate func kameraStarten(dateiname: String) async throws {
+    fileprivate func kameraStarten(dateiname gewuenscht: String) async throws {
+        // Auftrag AS: Eine Aufnahme startet immer und überschreibt nie etwas: Liegt unter dem Namen schon eine Datei (alter
+        // Build, anderer Dreh), nimmt sie den nächsten freien Namen. Welcher es wurde, sagt `stoppen` (Name der Datei).
+        let ordner = ablage.filmOrdner
+        let dateiname = Clipname.naechsterFreier(gewuenscht) { name in
+            FileManager.default.fileExists(atPath: ordner.appendingPathComponent(name).path)
+        }
         try await innenKamera.starten(dateiname: dateiname)
         laufend = (Kennung(), dateiname)
         // Eine leere Wort-Datei: So hat nach einem Absturz auch eine Aufnahme ohne Wörter ihren Platz in der Reihenfolge.

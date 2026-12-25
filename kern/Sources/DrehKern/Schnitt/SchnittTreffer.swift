@@ -8,6 +8,11 @@ import Foundation
 // Vorrang, wo Ansprüche sich überschneiden: die Griffe des gewählten Stücks, dann schmale Stücke (unter `mindest` breit, sie bekommen
 // eine Fläche von `mindest` um ihre Mitte), dann die Nähte (so breit wie ihr Kreis), dann die übrigen Stücke. Ein Griff ragt nicht über
 // ein schmales Nachbar-Stück hinaus, er greift dann nur innen. Zwei schmale Stücke teilen sich die Mitte zwischen ihren Mitten.
+//
+// Auftrag AS: Dieselbe Regel gilt im Dreh. Dort trägt eine Spanne über mehrere Stücke die Griffe (Rundgang Build 17, Foto 012: der
+// Griff am Anfang der Spanne lag mit 44 pt über dem schmalen ersten Stück, der Tipp darauf traf den Griff, die Spanne blieb 1 bis 3).
+// Liegt innen am Rand einer solchen Spanne ein schmales Stück, greift der Griff dort nur außen; ein breites Randstück gibt ihm höchstens
+// ein Viertel seiner Breite, damit seine Mitte antippbar bleibt. Wäre ein Griff so ganz ohne Fläche, bekommt er `griff` um die Kante.
 
 /// Was ein Tipp in der Bild-Zeile trifft.
 public enum SchnittTrefferZiel: Hashable, Sendable {
@@ -54,6 +59,18 @@ public struct SchnittTreffer: Hashable, Sendable {
         stuecke: [ClosedRange<Double>], naehte: [Double], gewaehlt: Int?,
         mindest: Double = SchnittTreffer.mindest, griff: Double = SchnittTreffer.griff, naht: Double = SchnittTreffer.naht
     ) {
+        let spanne = gewaehlt.flatMap { stuecke.indices.contains($0) ? stuecke[$0] : nil }
+        self.init(stuecke: stuecke, naehte: naehte, gewaehlt: gewaehlt, spanne: spanne, mindest: mindest, griff: griff, naht: naht)
+    }
+
+    /// Auftrag AS: Die Griffe stehen an den Enden einer Spanne, die mehrere Stücke umfassen kann (Dreh).
+    /// - Parameters:
+    ///   - gewaehlt: das Stück, das genau die Spanne ist (ein Tipp darauf ändert nichts); nil = keins.
+    ///   - spanne: wo die Griffe stehen (Anfang, Ende); nil = keine Griffe.
+    public init(
+        stuecke: [ClosedRange<Double>], naehte: [Double], gewaehlt: Int?, spanne: ClosedRange<Double>?,
+        mindest: Double = SchnittTreffer.mindest, griff: Double = SchnittTreffer.griff, naht: Double = SchnittTreffer.naht
+    ) {
         var ansprueche: [Anspruch] = []
         func schmal(_ stelle: Int) -> Bool {
             stelle != gewaehlt && stuecke[stelle].upperBound - stuecke[stelle].lowerBound < mindest
@@ -69,20 +86,47 @@ public struct SchnittTreffer: Hashable, Sendable {
         for (stelle, x) in naehte.enumerated() {
             ansprueche.append(Anspruch(ziel: .naht(stelle), von: x - naht / 2, bis: x + naht / 2, rang: 1, mitte: x))
         }
-        if let g = gewaehlt, stuecke.indices.contains(g) {
-            let s = stuecke[g]
-            let innen = min(max(mindest - griff, 0), (s.upperBound - s.lowerBound) / 2)
-            // Liegt ein schmales Stück direkt daneben, ragt der Griff nicht darüber (er greift dann nur innen).
-            func schmalDaneben(_ stelle: Int, kante: Double) -> Bool {
-                stuecke.indices.contains(stelle) && schmal(stelle)
-                    && abs((stelle < g ? stuecke[stelle].upperBound : stuecke[stelle].lowerBound) - kante) <= 1
+        if let spanne {
+            let a = spanne.lowerBound
+            let e = spanne.upperBound
+            let halb = min(max(mindest - griff, 0), (e - a) / 2)
+            func breite(_ stelle: Int) -> Double { stuecke[stelle].upperBound - stuecke[stelle].lowerBound }
+            /// Das Stück innen an der Kante (am Anfang: es beginnt dort; am Ende: es endet dort).
+            func drinnen(kante: Double, anfang: Bool) -> Int? {
+                stuecke.indices.first { stelle in
+                    let s = stuecke[stelle]
+                    return anfang ? abs(s.lowerBound - kante) <= 1 && s.upperBound > kante + 1
+                        : abs(s.upperBound - kante) <= 1 && s.lowerBound < kante - 1
+                }
             }
-            let aussenLinks = schmalDaneben(g - 1, kante: s.lowerBound) ? 0 : griff
-            let aussenRechts = schmalDaneben(g + 1, kante: s.upperBound) ? 0 : griff
-            ansprueche.append(Anspruch(
-                ziel: .griff(.anfang), von: s.lowerBound - aussenLinks, bis: s.lowerBound + innen, rang: 3, mitte: s.lowerBound))
-            ansprueche.append(Anspruch(
-                ziel: .griff(.ende), von: s.upperBound - innen, bis: s.upperBound + aussenRechts, rang: 3, mitte: s.upperBound))
+            /// Ein schmales Stück außen an der Kante (nicht das gewählte).
+            func schmalDraussen(kante: Double, anfang: Bool) -> Int? {
+                stuecke.indices.first { stelle in
+                    let s = stuecke[stelle]
+                    let trifft = anfang ? abs(s.upperBound - kante) <= 1 && s.lowerBound < kante + 1
+                        : abs(s.lowerBound - kante) <= 1 && s.upperBound > kante - 1
+                    return trifft && schmal(stelle)
+                }
+            }
+            /// Innen gibt ein schmales Stück nichts her, ein anderes als das gewählte höchstens ein Viertel; außen ragt der Griff nicht
+            /// über ein schmales Nachbar-Stück. Bliebe so nichts, greift er um die Kante, höchstens ein Viertel der Nachbarn breit.
+            func flaeche(kante: Double, anfang: Bool) -> (von: Double, bis: Double) {
+                let drin = drinnen(kante: kante, anfang: anfang)
+                let draussen = schmalDraussen(kante: kante, anfang: anfang)
+                var rein = halb
+                if let drin, drin != gewaehlt { rein = schmal(drin) ? 0 : min(halb, breite(drin) / 4) }
+                let raus = draussen == nil ? griff : 0
+                if rein <= 0 && raus <= 0 {
+                    let nachbarn = [drin, draussen].compactMap { $0 }.map { breite($0) / 4 }
+                    let um = ([griff / 2] + nachbarn).min() ?? griff / 2
+                    return (kante - um, kante + um)
+                }
+                return anfang ? (kante - raus, kante + rein) : (kante - rein, kante + raus)
+            }
+            let links = flaeche(kante: a, anfang: true)
+            let rechts = flaeche(kante: e, anfang: false)
+            ansprueche.append(Anspruch(ziel: .griff(.anfang), von: links.von, bis: links.bis, rang: 3, mitte: a))
+            ansprueche.append(Anspruch(ziel: .griff(.ende), von: rechts.von, bis: rechts.bis, rang: 3, mitte: e))
         }
         zonen = Self.aufteilen(ansprueche)
     }

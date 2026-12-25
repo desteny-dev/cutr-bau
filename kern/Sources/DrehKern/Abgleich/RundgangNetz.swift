@@ -50,8 +50,11 @@ public actor RundgangNetz: Netz {
     private var auftraege: [Kennung: AuftragStand] = [:]
     /// Aufträge „Plan erstellen“, die „Claude“ beim nächsten Stand erledigt.
     private var zuPlanen: [Kennung] = []
-    /// Videos, für die in dieser Sitzung ein Plan mit mindestens einem Stück geschrieben wurde.
-    private var videosMitPlan: Set<Kennung> = []
+    /// Videos, für die in dieser Sitzung ein Plan mit mindestens einem Stück geschrieben wurde. Das vorbereitete Video zählt
+    /// immer dazu (Auftrag AS, Foto 022): Nach einem Neustart der App beginnt dieser Server leer, die App hat den vorbereiteten
+    /// Plan aber noch. Ohne diese Zeile schrieb „Claude“ dann einen neuen Plan statt eines Vorschlags, und der Rundgang fand
+    /// in Weg 6 keinen Vorschlag.
+    private var videosMitPlan: Set<Kennung> = [RundgangNetz.anfangVideoId]
     /// Kommt der vorbereitete Anfang noch (nur einmal je Server, beim ersten Stand)?
     private var anfangOffen: Bool
 

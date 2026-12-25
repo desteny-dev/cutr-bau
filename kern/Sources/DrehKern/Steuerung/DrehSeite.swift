@@ -189,7 +189,7 @@ public enum DrehSeite {
     // MARK: Steuerung
 
     /// Die Einstellungen der Steuerung für ein Video: Sprache der Videos des Kanals (für den Zuhörer), Kürzel für die
-    /// Clip-Namen (`FolgeFarbe.dateiKuerzel`; ohne Kürzel heißen die Clips `Clip_001`), ein iPhone = D.
+    /// Clip-Namen (`FolgeFarbe.dateiKuerzel`; ohne Kürzel `Clipname.ohneKuerzel`, eindeutig durch die Marke des Drehs; Auftrag AS), ein iPhone = D.
     public static func einstellungen(video: Video, kanaele: [Kanal], formate: [Format], videos: [Video]) -> SteuerungsEinstellungen {
         var einstellungen = SteuerungsEinstellungen(geraet: geraetBuchstabe)
         if let kanal = kanaele.first(where: { $0.id == video.kanalId }) {

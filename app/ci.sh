@@ -386,6 +386,9 @@ case "${1:-}" in
     export TEST_RUNNER_RUNDGANG_ORDNER="$RUNDGANG"
     export TEST_RUNNER_RUNDGANG_FRIST="$FRIST"
     echo "Rundgang: Frist $FRIST s, Grenze des Schritts $((GRENZE / 60)) min"
+    # Auftrag AS: Marke für „neuer als der Start“: Absturzberichte dieses Laufs werden danach eingesammelt.
+    ABSTURZ_MARKE="$LAUF/logs/rundgang_start.marke"
+    mkdir -p "$LAUF/logs"; touch "$ABSTURZ_MARKE"
     xcodebuild -project app/Cutr.xcodeproj -scheme Cutr -configuration Debug \
       -destination "id=$UDID" -derivedDataPath "$ABGELEITET" -parallel-testing-enabled NO \
       -test-timeouts-enabled YES -default-test-execution-time-allowance "$((FRIST + 60))" \
@@ -408,6 +411,21 @@ case "${1:-}" in
     TEST_ENDE=0
     wait "$TEST_PID" 2>/dev/null || TEST_ENDE=$?
     zeit "rundgang fertig"
+    # Auftrag AS: Absturzberichte (Apps im Simulator schreiben sie auf dem Mac nach ~/Library/Logs/DiagnosticReports) dieses
+    # Laufs nach _lauf/rundgang/abstuerze/ und lesbar ans Ende von rundgang.md. Kein Bericht ist kein Fehler.
+    ABSTUERZE="$RUNDGANG/abstuerze"
+    mkdir -p "$ABSTUERZE"
+    for ordner in "$HOME/Library/Logs/DiagnosticReports" "$HOME/Library/Logs/DiagnosticReports/Retired"; do
+      [ -d "$ordner" ] || continue
+      find "$ordner" -maxdepth 1 -type f \( -name 'Cutr*.ips' -o -name 'Cutr*.crash' \) -newer "$ABSTURZ_MARKE" \
+        -exec cp {} "$ABSTUERZE/" \; 2>/dev/null || true
+    done
+    ABSTURZ_ZAHL=$(find "$ABSTUERZE" -maxdepth 1 -type f \( -name 'Cutr*.ips' -o -name 'Cutr*.crash' \) | wc -l | tr -d ' ')
+    if [ -s "$RUNDGANG/rundgang.md" ]; then
+      node werkzeug/absturz_lesbar.mjs "$ABSTUERZE" "$RUNDGANG/rundgang.md" > /dev/null 2>&1 \
+        || echo "WARNUNG: Absturzberichte nicht lesbar gemacht (node fehlt?); sie liegen in $ABSTUERZE"
+    fi
+    echo "Absturzberichte dieses Laufs: $ABSTURZ_ZAHL"
     echo "===== Schritte (CUTR_RUNDGANG) ====="; grep -h "CUTR_RUNDGANG" "$LOG" || echo "(keine Zeile CUTR_RUNDGANG)"
     if [ -s "$RUNDGANG/rundgang.md" ]; then
       echo "===== _lauf/rundgang/rundgang.md ====="; cat "$RUNDGANG/rundgang.md"
@@ -418,6 +436,10 @@ case "${1:-}" in
     fi
     echo "Fotos: $(find "$RUNDGANG" -maxdepth 1 -name '*.png' | wc -l | tr -d ' ')"
     if [ -n "$ABGEBROCHEN" ]; then exit 1; fi
+    if [ "$ABSTURZ_ZAHL" -gt 0 ]; then
+      echo "FEHLER: Die App ist abgestürzt ($ABSTURZ_ZAHL Bericht(e), lesbar am Ende von rundgang.md)"
+      exit 1
+    fi
     if [ "$TEST_ENDE" -ne 0 ]; then
       echo "===== Fehler laut xcodebuild ====="; grep -E "error:|failed" "$LOG" | tail -n 30 || true
       echo "FEHLER: Rundgang rot (Ende-Code $TEST_ENDE) – welcher Weg wo stehen blieb, steht oben in rundgang.md"

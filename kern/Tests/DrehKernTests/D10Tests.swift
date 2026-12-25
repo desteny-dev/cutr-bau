@@ -289,6 +289,27 @@ struct D10Tests {
         #expect(zeile.videos(in: eintraege).map(\.video.titel) == ["Überfällig", "Morgen"])
     }
 
+    @Test("Auftrag AS: Ein Video steht hinter seiner Reihe nur einmal, auch wenn es doppelt in der Liste steht")
+    func rhythmusVideosEinmal() {
+        let zone = Takt.standardZeitzone
+        let heute = Kalendertag(jahr: 2026, monat: 12, tag: 24)
+        let jetzt = heute.beginn(in: zone)
+        let format = Kennung()
+        var gepostet = Video(kanalId: Kennung(), titel: "Gepostet", angelegtAm: jetzt)
+        gepostet.formatId = format
+        gepostet.termin = heute
+        gepostet.posts = [Post(plattform: .youtube, zeit: jetzt, link: nil)]
+        var morgen = Video(kanalId: gepostet.kanalId, titel: "Morgen", angelegtAm: jetzt)
+        morgen.formatId = format
+        morgen.termin = heute.plus(tage: 1)
+        let grenzen = Takt.zeitraum(.woche, um: jetzt)
+        let zeile = TaktZeile(formatId: format, name: "60 Days", erledigt: 1, ziel: 3, zeitraum: .woche, von: grenzen.von, bis: grenzen.bis)
+        let eintraege = DrehUebersicht.eintraege(videos: [gepostet, morgen], staende: [:], formate: [], heute: heute)
+        #expect(zeile.videos(in: eintraege).map { $0.video.titel } == ["Gepostet", "Morgen"])
+        let doppelt = eintraege + eintraege
+        #expect(zeile.videos(in: doppelt).map { $0.video.titel } == ["Gepostet", "Morgen"])
+    }
+
     // MARK: Menü „Weitere Optionen“
 
     @Test("Menü: Warnungen nur mit Warnung und oben; Kameras nur mit mehr als einer")
