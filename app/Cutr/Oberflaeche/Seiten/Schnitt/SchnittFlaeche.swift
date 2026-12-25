@@ -102,13 +102,14 @@ struct SchnittFlaeche: View {
             return .raus(textHoehe: SchnittWortMass.hoehe(umbruch))
         case .ton:
             return .ton
-        case .raster:
-            return .raster
-        case .keins:
+        case .raster, .keins:
             break
         }
         if let teil = arbeit.auswahl.stueck {
-            return .stueck(kameras: ansicht.kamerasMitBild(teil: teil).count > 1)
+            // Mit nur noch einem Take gibt es Liste | Raster nicht mehr, dann auch kein Raster.
+            let takes = ansicht.takes(teil: teil).count > 1
+            if takes, arbeit.werkzeug == .raster { return .raster }
+            return .stueck(kameras: ansicht.kamerasMitBild(teil: teil).count > 1, takes: takes)
         }
         if case .schnittstelle(let naht) = arbeit.auswahl {
             return .uebergang(dauer: ansicht.naehte.first { $0.teilId == naht }.map { $0.art != .schnitt } ?? false)
@@ -146,11 +147,13 @@ struct SchnittFlaeche: View {
     @ViewBuilder
     private func griffe(_ platz: SchnittPlatz, _ a: SchnittAufteilung) -> some View {
         let jetzt = platz.eingabe.griffe
-        DrehGriffStrich(
-            griff: .bild, strich: a.dreh.griffBild, tipp: a.griffBildTipp, name: "Grenze unter dem Bild",
-            zieht: { um in ziehen(platz, a) { $0.aufteilung.dreh.gezogen(.bild, um: um, griffe: $0.anfang) } },
-            endet: { losgelassen(platz) },
-            rueckt: { platz.fertig(a.dreh.gezogen(.bild, um: $0, griffe: jetzt)) })
+        if a.bildBeweglich {
+            DrehGriffStrich(
+                griff: .bild, strich: a.dreh.griffBild, tipp: a.griffBildTipp, name: "Grenze unter dem Bild",
+                zieht: { um in ziehen(platz, a) { $0.aufteilung.bildGezogen(um: um, griffe: $0.anfang) } },
+                endet: { losgelassen(platz) },
+                rueckt: { platz.fertig(a.bildGezogen(um: $0, griffe: jetzt)) })
+        }
         DrehGriffStrich(
             griff: .timeline, strich: a.griffStreifen, tipp: a.griffStreifenTipp, name: "Grenze unter dem Film-Streifen",
             zieht: { um in ziehen(platz, a) { $0.aufteilung.gezogen(um: um, griffe: $0.anfang) } },

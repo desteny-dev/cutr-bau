@@ -1548,7 +1548,7 @@ final class Rundgang: XCTestCase {
         element.tap()
     }
 
-    /// Auftrag SN: Liste | Raster steht in der Liste hinter dem letzten Take, im Raster oben; darum nicht über `schalterSchnell`.
+    /// Auftrag SN: Liste | Raster steht in der Zeile über den Takes, im Raster höher als in der Liste; darum nicht über `schalterSchnell`.
     /// Bei nur einem Take gibt es den Schalter nicht, das erste Stück aus Weg 1 hat zwei.
     private func takesUmschalten() throws {
         var tipps = 0

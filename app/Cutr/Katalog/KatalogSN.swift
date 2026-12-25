@@ -19,7 +19,7 @@ enum KatalogSN {
             eintrag("schnitt_soll_1", zustand: "Soll-Bild 1, nichts gewählt: der ganze Film mit sechs Stücken, darunter 6 Stücke · 0:58, der Titel, 4 Pausen 0:06 mit Raus und der mitlaufende Text") {
                 ganzerFilm()
             },
-            eintrag("schnitt_soll_2", zustand: "Soll-Bild 2, Stück 2.1 b gewählt: weißer Rahmen mit zwei Griffen, die Nachbarn dunkel; Trennen, Stelle raus, Ton, Entfernen und direkt darunter die zwei Takes") {
+            eintrag("schnitt_soll_2", zustand: "Soll-Bild 2, Stück 2.1 b gewählt: weißer Rahmen mit zwei Griffen, die Nachbarn dunkel; Trennen, Stelle raus, Ton, Entfernen, darunter die Zeile „Takes“ mit Liste | Raster rechts und die zwei Takes") {
                 gewaehlt()
             },
             eintrag("schnitt_soll_3", zustand: "Soll-Bild 3, die rechte Kante von 2.1 b wird gezogen: der Zeiger steht an der Kante (0:31,2), darunter 0:09,2 und der Text; was hinter der Kante liegt, ist durchgestrichen") {
@@ -128,7 +128,7 @@ enum KatalogSN {
             eintrag("schnitt", zustand: "nichts gewählt: der ganze Film „Der Tisch“, darunter Titel, Pausen und Text") {
                 seite(arbeit(SchnittBeispiel.bauen(), zeigerMs: 4_000))
             },
-            eintrag("schnitt_kamera", zustand: "zwei iPhones: Stück 2 gewählt, die Wahl der Kamera steht zwischen den Werkzeugen und den Takes, B gilt an dieser Stelle") {
+            eintrag("schnitt_kamera", zustand: "zwei iPhones: Stück 2 gewählt, die Wahl der Kamera steht zwischen den Werkzeugen und den Takes (bei mehreren Takes rechts daneben Liste | Raster), B gilt an dieser Stelle") {
                 let b = SchnittBeispiel.bauen()
                 seite(arbeit(b, auswahl: .stueck(b.teile[1]), zeigerMs: anfang(b, 1) + 3_000))
             },

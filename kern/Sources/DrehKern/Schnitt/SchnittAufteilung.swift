@@ -4,15 +4,16 @@ import Foundation
 // derselben Rechnung wie im Dreh (`DrehAufteilung`), darum springt beim Umschalten nichts. Hier wird nur die Karte aufgeteilt: Übersicht,
 // Timeline mit Bildstreifen, zweiter Griff und der Bereich darunter, der allein davon abhängt, was gewählt ist.
 //
-// Wird es eng, weicht immer in dieser Reihenfolge etwas: der größer gezogene Bildstreifen bis 84 → die Abstände im unteren Bereich → die
-// Schrift dort bis zur normalen Größe → der Bildstreifen bis 56. Was dann noch zu lang ist (Text, Takes), rollt in seinem Feld.
+// Wird es eng, weicht immer in dieser Reihenfolge etwas: der größer gezogene Bildstreifen bis 84 → das Bild bis 120 → der Bildstreifen bis
+// 56 → die Abstände im unteren Bereich → die Schrift dort bis zur normalen Größe. Was dann noch zu lang ist (Text, Takes), rollt in seinem
+// Feld. Wie hoch Bild und Streifen sind, hängt nie davon ab, was gewählt ist: Beim Antippen springt nichts (Auftrag SF).
 
 /// Was im unteren Bereich steht.
 public enum SchnittUnten: Hashable, Sendable {
     /// Nichts ist gewählt: der Film. `sichern`: Die Zeile zum Sichern steht statt Pausen und Text da.
     case nichts(pausen: Bool, sichern: Bool)
-    /// Ein Stück mit seinen Werkzeugen und Takes; `kameras`: Es gibt mehrere Kameras zur Wahl.
-    case stueck(kameras: Bool)
+    /// Ein Stück mit seinen Werkzeugen und Takes; `kameras`, `takes`: Es gibt mehrere davon zur Wahl.
+    case stueck(kameras: Bool, takes: Bool)
     /// Eine Kante wird gezogen.
     case kante
     /// Eine Stelle herausnehmen; so hoch sind die Wörter darin.
@@ -26,7 +27,10 @@ public enum SchnittUnten: Hashable, Sendable {
 
 public struct SchnittAufteilung: Hashable, Sendable {
     /// Bild, Zurück, Dreh | Schnitt, Griff, Karte und Leiste: dieselben Plätze wie im Dreh.
+    /// Nur wo es unten eng wird, ist das Bild niedriger und die Karte darum höher.
     public let dreh: DrehAufteilung
+    /// Höher wird das Bild im Schnitt nicht.
+    let bildGrenze: Double
     /// Zeit und Länge unten rechts im Bild.
     public let zeit: BildRechteck
     /// Hier fasst man den Griff unter dem Bild an (über der Karte, damit die Übersicht darunter frei ist).
@@ -54,9 +58,10 @@ public struct SchnittAufteilung: Hashable, Sendable {
     /// Über dem Streifen (Karte bis Bildstreifen) und darunter bis zum Griff.
     static let ueberStreifen = 70.0
     static let unterStreifen = 20.0
-    /// So viel Platz bleibt unten frei, bevor der Streifen größer als 84 sein darf, und so viel immer.
-    static let untenBequem = 250.0
-    static let untenMin = 176.0
+    /// So viel Platz soll unten sein (mehr mit großer Schrift): Dafür geben Bild und Streifen nach.
+    static func untenBequem(_ schrift: Double) -> Double { 250 + 100 * max(0, schrift - 1) }
+    /// Niedriger wird das Bild dafür nicht: oben die Knöpfe, unten die Zeit.
+    static let bildMin = 120.0
     static let innen = 16.0
     static let uebersichtHoehe = 8.0
     static let tipp = 44.0
@@ -65,16 +70,19 @@ public struct SchnittAufteilung: Hashable, Sendable {
     /// Wo in der Timeline der Bildstreifen beginnt.
     public static let streifenAb = 34.0
 
-    static func streifenHoehe(karte: Double, wunsch: Double?) -> Double {
+    static func streifenHoehe(karte: Double, wunsch: Double?, schrift: Double) -> Double {
         let w = min(max(wunsch ?? streifenNormal, streifenMin), streifenMax)
-        let rest = karte - ueberStreifen - unterStreifen
-        return max(streifenMin, min(w, max(streifenNormal, rest - untenBequem), rest - untenMin))
+        return max(streifenMin, min(w, karte - ueberStreifen - unterStreifen - untenBequem(schrift)))
     }
 
     public static func rechnen(_ e: DrehAufteilungEingabe, unten zustand: SchnittUnten) -> SchnittAufteilung {
-        let d = DrehAufteilung.rechnen(e)
+        let schrift = min(max(e.schrift, 0.82), schriftHoechstens)
+        let wieImDreh = DrehAufteilung.rechnen(e)
+        let karteMin = ueberStreifen + streifenNormal + unterStreifen + untenBequem(schrift)
+        let grenze = max(bildMin, wieImDreh.karte.unten - karteMin - DrehAufteilung.luecke - wieImDreh.bild.y)
+        let d = wieImDreh.bild.hoehe <= grenze ? wieImDreh : DrehAufteilung.rechnen(e, bildHoechstens: grenze)
         let k = d.karte
-        let hoch = streifenHoehe(karte: k.hoehe, wunsch: e.griffe.schnitt)
+        let hoch = streifenHoehe(karte: k.hoehe, wunsch: e.griffe.schnitt, schrift: schrift)
         let timeline = BildRechteck(x: k.x, y: k.y + 36, breite: k.breite, hoehe: streifenAb + hoch + unterStreifen)
         let streifen = BildRechteck(x: k.x, y: k.y + ueberStreifen, breite: k.breite, hoehe: hoch)
         let griff = BildRechteck(x: k.mitteX - 16, y: timeline.unten, breite: 32, hoehe: 4)
@@ -82,7 +90,7 @@ public struct SchnittAufteilung: Hashable, Sendable {
         let seite = 84.0
         let platz = BildRechteck(x: k.x, y: timeline.unten, breite: k.breite, hoehe: k.unten - timeline.unten)
         return SchnittAufteilung(
-            dreh: d,
+            dreh: d, bildGrenze: grenze,
             zeit: BildRechteck(x: d.bild.rechts - 12 - zeitBreite, y: d.bild.unten - 14 - zeitHoehe, breite: zeitBreite,
                                hoehe: zeitHoehe),
             griffBildTipp: BildRechteck(x: d.griffBildTipp.x, y: k.y - 2 - tipp, breite: d.griffBildTipp.breite, hoehe: tipp),
@@ -90,10 +98,23 @@ public struct SchnittAufteilung: Hashable, Sendable {
             uebersichtTipp: BildRechteck(x: k.x, y: k.y - 2, breite: k.breite, hoehe: tipp),
             timeline: timeline, streifen: streifen, griffStreifen: griff,
             griffStreifenTipp: BildRechteck(x: k.mitteX - 60, y: timeline.unten - 16, breite: 120, hoehe: tipp),
-            unten: SchnittUntenLage.rechnen(platz, schrift: min(max(e.schrift, 0.82), schriftHoechstens), zustand),
+            unten: SchnittUntenLage.rechnen(platz, schrift: schrift, zustand),
             rueckgaengig: BildRechteck(x: d.leiste.x + 12, y: d.leiste.y + 4, breite: seite, hoehe: d.leiste.hoehe - 8),
             abspielen: d.aufnahme,
             wiederholen: BildRechteck(x: d.leiste.rechts - 12 - seite, y: d.leiste.y + 4, breite: seite, hoehe: d.leiste.hoehe - 8))
+    }
+
+    /// Auf dem kleinsten iPhone ist das Bild im Schnitt schon so niedrig, wie es geht: Dann gibt es den Griff darunter nicht.
+    public var bildBeweglich: Bool { min(bildGrenze, dreh.bildMax) > dreh.bildMin }
+
+    /// Der Griff unter dem Bild ist um `um` Punkte gezogen, ab der Aufteilung beim Anfassen. Ist das Bild nur im Schnitt niedriger,
+    /// bleibt gemerkt, wie groß es im Dreh ist, bis es jemand kleiner zieht.
+    public func bildGezogen(um: Double, griffe: DrehGriffe) -> DrehGriffe {
+        guard um.isFinite, bildBeweglich else { return griffe }
+        let hoehe = dreh.bild.hoehe + um
+        let imDreh = dreh.bildMin + (dreh.bildMax - dreh.bildMin) * griffe.bild
+        if hoehe >= bildGrenze, imDreh >= bildGrenze { return griffe }
+        return dreh.gezogen(.bild, um: min(hoehe, bildGrenze) - dreh.bild.hoehe, griffe: griffe)
     }
 
     /// Der zweite Griff ist um `um` Punkte gezogen, ab der Aufteilung beim Anfassen.
@@ -123,6 +144,9 @@ public struct SchnittUntenLage: Hashable, Sendable {
     public var werkzeuge: [BildRechteck] = []
     public var kreis = 54.0
     public var kameras: BildRechteck?
+    /// Die Zeile über den Takes: links das Wort (ohne Kameras), rechts Liste | Raster. Nur bei mehr als einem Take.
+    public var takeTitel: BildRechteck?
+    public var takeWahl: BildRechteck?
     /// Was rollt, wenn es zu lang ist: der gesprochene Text oder die Takes.
     public var rollt: BildRechteck?
     public var abbrechen: BildRechteck?
@@ -141,12 +165,12 @@ public struct SchnittUntenLage: Hashable, Sendable {
 
     /// Alles, was man antippt oder zieht.
     public var tippflaechen: [BildRechteck] {
-        werkzeuge + kacheln + [pausen, sichern, kameras, abbrechen, bestaetigen, regler, stumm].compactMap { $0 }
+        werkzeuge + kacheln + [pausen, sichern, kameras, takeWahl, abbrechen, bestaetigen, regler, stumm].compactMap { $0 }
     }
 
     /// Alles, was zu sehen ist.
     public var alle: [BildRechteck] {
-        linien + tippflaechen + [info, titel, rollt, dauer].compactMap { $0 }
+        linien + tippflaechen + [info, titel, takeTitel, rollt, dauer].compactMap { $0 }
     }
 
     /// Eine Zeile von oben nach unten: der Abstand davor (gibt nach, bis `eng`), ihre Höhe (`fest` + `schrift` × Faktor).
@@ -156,10 +180,21 @@ public struct SchnittUntenLage: Hashable, Sendable {
         var dehnbar = 0.0
     }
 
+    /// Die großen Wörter (bei Faktor 1): eine Zeile, und was darüber und darunter frei bleibt.
+    public static let woerterZeile = 34.0
+    static let woerterOben = 16.0
+    /// Abbrechen und Raus mit ihrem Rand, so eng es geht.
+    private static let rausKnoepfe = 58.0
+    /// So breit ist Liste | Raster.
+    public static let takeWahlBreite = 96.0
+
     static func rechnen(_ p: BildRechteck, schrift: Double, _ zustand: SchnittUnten) -> SchnittUntenLage {
         let schritte: [Schritt]
-        /// So hoch muss das rollende Feld am Ende mindestens sein.
-        var rollt = 0.0
+        // Was unter den Zeilen steht (Text, Takes, Knöpfe): so hoch muss es bei dieser Schrift sein, bevor sie kleiner wird, und so hoch
+        // soll es sein, bevor die Abstände größer werden. `luft` wächst dort mit den Abständen.
+        var mindest: (Double) -> Double = { _ in 0 }
+        var wunsch: ((Double) -> Double)?
+        var luft = 0.0
         let linie = 1.0
         switch zustand {
         case .nichts(let pausen, let sichern):
@@ -171,21 +206,31 @@ public struct SchnittUntenLage: Hashable, Sendable {
                 if pausen {
                     s += [Schritt(frei: 5, eng: 2, fest: 44, schrift: 0), Schritt(frei: 9, eng: 2, fest: linie, schrift: 0)]
                 }
-                rollt = 52
+                // Eine große Zeile unter der Linie.
+                mindest = { 16 + 36 * $0 }
             }
             schritte = s
-        case .stueck(let kameras):
+        case .stueck(let kameras, let takes):
             var s = [Schritt(frei: 7, eng: 5, fest: 0, schrift: 30), Schritt(frei: 36, eng: 4, fest: 44, schrift: 0, dehnbar: 10),
                      Schritt(frei: 6, eng: 1, fest: 0, schrift: 18), Schritt(frei: 16, eng: 3, fest: linie, schrift: 0)]
-            if kameras { s += [Schritt(frei: 6, eng: 0, fest: 44, schrift: 0), Schritt(frei: 6, eng: 0, fest: linie, schrift: 0)] }
+            if kameras {
+                s += [Schritt(frei: 6, eng: 0, fest: 44, schrift: 0), Schritt(frei: 6, eng: 0, fest: linie, schrift: 0)]
+            } else if takes {
+                s.append(Schritt(frei: 6, eng: 0, fest: 44, schrift: 0))
+            }
             schritte = s
-            rollt = kameras ? 20 : 64
+            mindest = { _ in kameras || takes ? 20 : 64 }
+            wunsch = { _ in 64 }
         case .kante:
             schritte = [Schritt(frei: 7, eng: 5, fest: 0, schrift: 30), Schritt(frei: 24, eng: 4, fest: linie, schrift: 0)]
-            rollt = 60
-        case .raus:
+            mindest = { woerterOben + 2 * woerterZeile * $0 }
+        case .raus(let textHoehe):
             schritte = [Schritt(frei: 7, eng: 5, fest: 0, schrift: 30), Schritt(frei: 24, eng: 4, fest: linie, schrift: 0)]
-            rollt = 128
+            // Zwei Zeilen Wörter bleiben immer, bis zu drei gehen vor den Abständen. Die Schrift darf nicht davon abhängen, wie viele
+            // Wörter es sind (die Seite misst sie erst danach).
+            mindest = { rausKnoepfe + woerterOben + 2 * woerterZeile * $0 }
+            wunsch = { rausKnoepfe + min(max(textHoehe, woerterOben + woerterZeile * $0), woerterOben + 3 * woerterZeile * $0) }
+            luft = 16
         case .uebergang(let dauer):
             schritte = [Schritt(frei: 24, eng: 4, fest: 0, schrift: 28), Schritt(frei: 14, eng: 2, fest: 44, schrift: 0, dehnbar: 40),
                         Schritt(frei: 10, eng: 1, fest: 0, schrift: 20)]
@@ -194,10 +239,10 @@ public struct SchnittUntenLage: Hashable, Sendable {
             schritte = [Schritt(frei: 24, eng: 0, fest: 44, schrift: 0), Schritt(frei: 14, eng: 4, fest: 44, schrift: 0)]
         case .raster:
             schritte = [Schritt(frei: 20, eng: 0, fest: 44, schrift: 0)]
-            rollt = 100
+            mindest = { _ in 100 }
         }
         let unterRand = 6.0
-        let da = p.hoehe - unterRand - rollt
+        let da = p.hoehe - unterRand
         // `weit` 1 = die Abstände vom Soll, 0 = so eng es geht; erst danach wird die Schrift kleiner.
         func hoehe(_ weit: Double, _ f: Double) -> Double {
             var summe = 0.0
@@ -213,8 +258,9 @@ public struct SchnittUntenLage: Hashable, Sendable {
             }
             return unten
         }
-        let weit = groesstes(0, 1) { hoehe($0, schrift) <= da }
-        let f = weit > 0 ? schrift : groesstes(min(schrift, 1), schrift) { hoehe(0, $0) <= da }
+        let f = groesstes(min(schrift, 1), schrift) { hoehe(0, $0) + mindest($0) <= da }
+        let gebraucht = (wunsch ?? mindest)(f)
+        let weit = groesstes(0, 1) { hoehe($0, f) + gebraucht + luft * $0 <= da }
 
         var lage = SchnittUntenLage(platz: p, faktor: f)
         let x = p.x + SchnittAufteilung.innen, breite = p.breite - 2 * SchnittAufteilung.innen
@@ -232,6 +278,12 @@ public struct SchnittUntenLage: Hashable, Sendable {
                 BildRechteck(x: x + Double($0) * (b + luecke), y: oben.y, breite: b, hoehe: unten.unten - oben.y)
             }
         }
+        func geteilt(_ zeile: BildRechteck, schalter: Bool) -> (BildRechteck, BildRechteck?) {
+            guard schalter else { return (zeile, nil) }
+            var links = zeile
+            links.breite -= takeWahlBreite + 8
+            return (links, BildRechteck(x: zeile.rechts - takeWahlBreite, y: zeile.y, breite: takeWahlBreite, hoehe: zeile.hoehe))
+        }
         switch zustand {
         case .nichts(let pausen, let sichern):
             lage.info = zeilen[0]
@@ -246,7 +298,7 @@ public struct SchnittUntenLage: Hashable, Sendable {
                 }
                 lage.rollt = rest
             }
-        case .stueck(let kameras):
+        case .stueck(let kameras, let takes):
             lage.titel = zeilen[0]
             // Mitte der äußeren Kreise 70 vom Rand der Karte, dazwischen gleich weit (Soll).
             let teilung = (p.breite - 139) / 3
@@ -256,9 +308,15 @@ public struct SchnittUntenLage: Hashable, Sendable {
             }
             lage.kreis = zeilen[1].hoehe
             lage.linien = [zeilen[3]]
-            if kameras {
-                lage.kameras = zeilen[4]
-                lage.linien.append(zeilen[5])
+            if kameras || takes {
+                let (links, rechts) = geteilt(zeilen[4], schalter: takes)
+                lage.takeWahl = rechts
+                if kameras {
+                    lage.kameras = links
+                    lage.linien.append(zeilen[5])
+                } else {
+                    lage.takeTitel = links
+                }
             }
             lage.rollt = rest
         case .kante:
@@ -287,7 +345,7 @@ public struct SchnittUntenLage: Hashable, Sendable {
             lage.stumm = BildRechteck(x: x, y: zeilen[1].y, breite: 44, hoehe: 44)
             lage.regler = BildRechteck(x: x + 60, y: zeilen[1].y, breite: breite - 60, hoehe: 44)
         case .raster:
-            lage.titel = zeilen[0]
+            (lage.titel, lage.takeWahl) = geteilt(zeilen[0], schalter: true)
             lage.rollt = rest
         }
         return lage

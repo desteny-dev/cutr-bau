@@ -379,12 +379,12 @@ public struct SchnittAnsicht: Sendable {
     /// Der Teil im Plan zu einem Stück.
     func teilId(_ stueck: Kennung) -> Kennung { self.stueck(teil: stueck)?.teilId ?? stueck }
 
-    /// Die Takes eines Stücks zur Wahl (älteste zuerst), mit Empfehlung und deiner Bewertung getrennt.
+    /// Die Takes eines Stücks zur Wahl (der neueste zuerst, wie im Dreh: `DrehTakes.zeilen`), mit Empfehlung und deiner Bewertung getrennt.
     public func takes(teil stueck: Kennung) -> [SchnittTakeZeile] {
         let teil = teilId(stueck)
         let wahl = SchnittKorrekturen.takes(teil: teil, drehs: stand.drehs, rohschnitt: rohschnitt)
         let liste = teilErgebnisse[teil]?.takes ?? TakeAbleitung.teile(stand.drehs, teilIds: [teil]).first?.takes ?? []
-        return wahl.map { w in
+        return wahl.reversed().map { w in
             let t = liste.first { $0.drehId == w.drehId && $0.nummer == w.nummer }
             let blick = t?.takeId.flatMap { lage.takeBlick($0) }
             let inhalt = t.flatMap { take in take.takeId == nil ? nil : lage.inhaltText(take) }

@@ -243,11 +243,20 @@ public struct WortUmbruch: Hashable, Sendable {
         zeilenHoehe = zeile
     }
 
-    /// Passt nicht alles hin, zählen die Zeilen um dieses Wort (eine davor): die erste, die zu sehen ist.
-    public func ersteZeile(um wort: Int?, platz: Double) -> Int {
-        let passen = zeilenHoehe > 0 ? max(1, Int((platz / zeilenHoehe).rounded(.down))) : 1
+    /// So viele ganze Zeilen passen in diese Höhe.
+    public func passen(platz: Double) -> Int {
+        zeilenHoehe > 0 ? max(1, Int((platz / zeilenHoehe + 0.001).rounded(.down))) : 1
+    }
+
+    /// Passt nicht alles hin, zählen die Zeilen von diesem Wort `bis` zu jenem: die erste, die zu sehen ist. Eine Zeile davor bleibt nur
+    /// stehen, wenn danach noch alle hinpassen.
+    public func ersteZeile(um wort: Int?, bis: Int? = nil, platz: Double) -> Int {
+        let passen = passen(platz: platz)
         guard passen < zeilenZahl, let wort, zeilen.indices.contains(wort) else { return 0 }
-        return min(max(0, zeilen[wort] - 1), zeilenZahl - passen)
+        let erste = zeilen[wort]
+        let letzte = bis.flatMap { zeilen.indices.contains($0) ? zeilen[$0] : nil } ?? erste
+        let davor = letzte - erste + 2 <= passen ? 1 : 0
+        return min(max(0, erste - davor), zeilenZahl - passen)
     }
 
     /// Das Wort unter dem Finger: in seiner Zeile das nächste. Über der ersten Zeile zählt die erste, darunter die letzte.

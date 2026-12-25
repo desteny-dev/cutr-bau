@@ -382,10 +382,13 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(arbeit.ansicht?.stueck(teil: SchnittSollBeispiel.b)?.dauerMs, vorher.dauerMs)
         XCTAssertLessThan(arbeit.zug?.umMs ?? 0, 0)
         huelle.bedienung.griff(.endet, CGPoint(x: von.x - 60, y: y))
-        warte(1)
-        let kante = try messung(lauf, "Kante", zeiten)
-        pruefeRechenzeit(kante)
+        // Der neue Film entsteht nach dem Loslassen; auf einem langsamen Mac dauert das länger.
+        let frist = Date().addingTimeInterval(10)
+        while arbeit.kanteOffen, Date() < frist { warte(0.1) }
         XCTAssertFalse(arbeit.kanteOffen)
+        // So heißt die Messung einer Kante: „Kante ziehen“ (`TimelineLauf.ziehenBeginnt`) auf dem Streifen „Schnitt“.
+        let kante = try messung(lauf, "Kante ziehen Schnitt", zeiten)
+        pruefeRechenzeit(kante)
         let nachher = try XCTUnwrap(arbeit.ansicht?.stueck(teil: SchnittSollBeispiel.b))
         XCTAssertLessThan(nachher.dauerMs, vorher.dauerMs)
         XCTAssertEqual(nachher.filmVonMs, vorher.filmVonMs)

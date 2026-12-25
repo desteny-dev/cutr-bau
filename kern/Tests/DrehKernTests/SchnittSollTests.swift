@@ -27,9 +27,27 @@ import Testing
     func takes() {
         let a = Self.ansicht
         let zeilen = a.takes(teil: Soll.b)
-        #expect(zeilen.map { $0.wahl.gewaehlt } == [false, true])
-        #expect(zeilen.map { a.takeHinweis($0) } == [DrehTakes.nichtZuEnde, nil])
-        #expect(zeilen.map { DauerText.uhr(ms: $0.wahl.dauerMs) } == ["0:11", "0:09"])
+        // Der neueste oben, wie im Dreh.
+        #expect(zeilen.map { $0.wahl.nummer } == [2, 1])
+        #expect(zeilen.map { $0.wahl.gewaehlt } == [true, false])
+        #expect(zeilen.map { a.takeHinweis($0) } == [nil, DrehTakes.nichtZuEnde])
+        #expect(zeilen.map { DauerText.uhr(ms: $0.wahl.dauerMs) } == ["0:09", "0:11"])
+    }
+
+    @Test("Jeder Take hat sein eigenes Bild aus einer Datei, die da ist", arguments: [1, 2])
+    func takeBilder(kameras: Int) throws {
+        let a = SchnittAnsicht(Soll.bauen(kameras: kameras).stand)
+        for teil in Soll.stuecke {
+            let zeilen = a.takes(teil: teil)
+            #expect(!zeilen.isEmpty)
+            var bilder: Set<SchnittBild> = []
+            for z in zeilen {
+                let bild = try #require(a.takeBild(teil: teil, drehId: z.wahl.drehId, nummer: z.wahl.nummer))
+                #expect(a.stand.vorhandeneDateien.contains(bild.dateiname))
+                bilder.insert(bild)
+            }
+            #expect(bilder.count == zeilen.count)
+        }
     }
 
     // MARK: Text
@@ -109,6 +127,8 @@ import Testing
         #expect(u.ersteZeile(um: 6, platz: 70) == 2)
         #expect(u.ersteZeile(um: 0, platz: 70) == 0)
         #expect(u.ersteZeile(um: 6, platz: 500) == 0)
+        // Nur eine Zeile hat Platz: Dann die mit dem Wort, nicht die davor.
+        #expect(u.ersteZeile(um: 3, platz: 40) == u.zeilen[3])
         #expect(WortUmbruch(breiten: [], leer: 5, platz: 100, zeile: 33).treffer(x: 1, y: 1) == nil)
     }
 

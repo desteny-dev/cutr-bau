@@ -141,11 +141,30 @@ struct SchnittUntenAnsicht: View {
                 SchnittKameraWahl(arbeit: arbeit, ansicht: ansicht, teil: teil)
                     .platz(platz, ausrichtung: .leading)
             }
+            if let platz = lage.takeTitel {
+                Text(SchnittText.takes)
+                    .font(Schrift.dreh(17 * lage.faktor, .semibold))
+                    .foregroundStyle(Farbe.nebentext.wert)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .accessibilityAddTraits(.isHeader)
+                    .platz(platz, ausrichtung: .leading)
+            }
+            takeSchalter
             if let platz = lage.rollt {
                 SchnittTakeListe(arbeit: arbeit, ansicht: ansicht, teil: teil, faktor: lage.faktor)
                     .id(teil)
                     .platz(platz, ausrichtung: .top)
             }
+        }
+    }
+
+    /// Liste | Raster, rechts in der Zeile über den Takes (in der Liste wie im Raster).
+    @ViewBuilder
+    private var takeSchalter: some View {
+        if let platz = lage.takeWahl {
+            SchnittTakeSchalter(arbeit: arbeit)
+                .platz(platz, ausrichtung: .trailing)
         }
     }
 
@@ -195,17 +214,15 @@ struct SchnittUntenAnsicht: View {
     private var raster: some View {
         if let teil = arbeit.auswahl.stueck {
             if let platz = lage.titel {
-                HStack(spacing: Abstand.normal) {
-                    Text(SchnittText.takes)
-                        .font(Schrift.dreh(22 * lage.faktor, .bold))
-                        .foregroundStyle(Farbe.text.wert)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    Spacer(minLength: 0)
-                    SchnittTakeSchalter(arbeit: arbeit)
-                }
-                .platz(platz)
+                Text(SchnittText.takes)
+                    .font(Schrift.dreh(22 * lage.faktor, .bold))
+                    .foregroundStyle(Farbe.text.wert)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .accessibilityAddTraits(.isHeader)
+                    .platz(platz, ausrichtung: .leading)
             }
+            takeSchalter
             if let platz = lage.rollt {
                 SchnittTakeRaster(arbeit: arbeit, ansicht: ansicht, teil: teil, faktor: lage.faktor, verhaeltnis: verhaeltnis)
                     .platz(platz, ausrichtung: .top)
@@ -232,7 +249,7 @@ private struct SchnittStueckKopf: View {
                 .minimumScaleFactor(0.5)
                 .padding(.horizontal, Abstand.winzig)
                 .frame(width: 30, height: 30)
-                .background(KapitelFarbe.wert(ansicht.farbe(teil: teil)), in: Circle())
+                .background(KapitelFarbe.fuellung(ansicht.farbe(teil: teil), prozent: 50), in: Circle())
             Text(ansicht.titel(teil: teil))
                 .font(Schrift.dreh(22 * faktor, .bold))
                 .foregroundStyle(Farbe.text.wert)
@@ -390,16 +407,10 @@ private struct SchnittTakeListe: View {
     let faktor: Double
 
     var body: some View {
-        let takes = ansicht.takes(teil: teil)
         ScrollView {
             VStack(spacing: 0) {
-                ForEach(takes, id: \.wahl.nummer) { z in
+                ForEach(ansicht.takes(teil: teil), id: \.wahl.nummer) { z in
                     zeile(z)
-                }
-                if takes.count > 1 {
-                    SchnittTakeSchalter(arbeit: arbeit)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .padding(.vertical, Abstand.normal)
                 }
             }
             .padding(.horizontal, Abstand.rand)

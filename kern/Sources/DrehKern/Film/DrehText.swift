@@ -15,23 +15,31 @@ public enum DrehText {
     static let nachLinie = 14.0
     public static let zwischenStichworten = 9.0
 
-    /// Über dem Satz, der dran ist, bleibt der davor stehen, wenn drei große Zeilen Platz haben.
-    public static func davorPasst(hoehe: Double, faktor: Double) -> Bool {
-        hoehe >= 5 * DrehAufteilung.textAufnahme * faktor
+    /// Über dem Satz, der dran ist, bleibt der davor stehen, wenn drei große Zeilen Platz haben. `gross`: wie groß er höchstens wird
+    /// (im Schnitt nimmt nichts auf, dort bleibt er bei `textJetzt`).
+    public static func davorPasst(hoehe: Double, faktor: Double, gross: Double = DrehAufteilung.textAufnahme) -> Bool {
+        hoehe >= 5 * gross * faktor
     }
 
     /// Die Zeile, die in Ruhe oben steht.
-    public static func oben(_ text: FilmText, davorPasst: Bool) -> Int {
-        guard let aktiv = text.aktiv else { return 0 }
+    public static func oben(_ text: FilmText, davorPasst: Bool) -> Int { oben(aktiv: text.aktiv, davorPasst: davorPasst) }
+
+    /// Dasselbe für Sätze ohne `FilmText` (der mitlaufende Text im Schnitt).
+    public static func oben(aktiv: Int?, davorPasst: Bool) -> Int {
+        guard let aktiv else { return 0 }
         return max(0, davorPasst ? aktiv - 1 : aktiv)
     }
 
     /// Der Abstand über einer Zeile, er gehört zu ihr.
     public static func abstandDavor(_ stelle: Int, in text: FilmText, oben: Int, faktor: Double) -> Double {
-        if stelle == 0 || stelle == oben { return text.stichworte ? ruheStichwort : ruhe }
-        if text.stichworte { return zwischenStichworten * faktor }
-        if let linie = text.linieNach, stelle == linie + 1 { return nachLinie }
-        return zwischen
+        if text.stichworte { return abstandStichwort(stelle, oben: oben, faktor: faktor) }
+        if let linie = text.linieNach, stelle == linie + 1, stelle != oben { return nachLinie }
+        return abstandDavor(stelle, oben: oben)
+    }
+
+    /// Der Abstand über einem Satz, ohne rote Linie und Stichworte.
+    public static func abstandDavor(_ stelle: Int, oben: Int) -> Double {
+        stelle == 0 || stelle == oben ? ruhe : zwischen
     }
 
     /// Der freie Platz unter der letzten Zeile: so viel, dass auch sie allein ganz nach oben rollen kann. Mit weniger bliebe das

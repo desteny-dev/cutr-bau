@@ -146,8 +146,10 @@ public struct SchnittSollBeispiel: Sendable {
         var transkripte: [Transkript] = []
         var pegel: [String: Pegel] = [:]
         for (i, g) in geraete.enumerated() {
-            let clip = Clip(id: k(90 + i), drehId: drehId, geraetId: g.id, dateiname: "SOLL_L01_" + g.buchstabe.rawValue + "_001.mov",
-                            start: Zeitpunkt(millisekunden: 0), dauerMs: ende, startDrehMs: 0)
+            // Ein Name wie von der App: Nur an ihm findet ein Take seine Datei und damit sein Bild (`Clipname.nummer`).
+            let datei = Clipname.fuerDreh(videoKuerzel: "D13", drehNummer: 1, drehId: drehId, geraet: g.buchstabe, nummer: 1)
+            let clip = Clip(id: k(90 + i), drehId: drehId, geraetId: g.id, dateiname: datei, start: Zeitpunkt(millisekunden: 0),
+                            dauerMs: ende, startDrehMs: 0)
             clips.append(clip)
             transkripte.append(Transkript(clipId: clip.id, sprache: "de", woerter: woerter))
             pegel[clip.dateiname] = ton(woerter, dauerMs: ende)

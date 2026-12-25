@@ -366,7 +366,7 @@ struct SchnittUebersichtLeiste: View {
             ForEach(Array(abschnitte.enumerated()), id: \.offset) { stelle in
                 let r = u.kapitel(stelle.element)
                 Capsule()
-                    .fill(KapitelFarbe.wert(stelle.element.farbe))
+                    .fill(KapitelFarbe.wert(stelle.element.farbe).opacity(Mass.timelineAnteil(.kapitel)))
                     .frame(width: CGFloat(r.breite), height: CGFloat(r.hoehe))
                     .offset(x: CGFloat(balken.x - tipp.x + r.x), y: CGFloat(balken.y - tipp.y))
             }

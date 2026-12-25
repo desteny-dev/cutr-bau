@@ -16,7 +16,7 @@ enum SchnittWortMass {
     static func umbruch(_ woerter: [SchnittWort], breite: Double, faktor: Double) -> WortUmbruch {
         let g = groesse(faktor)
         return WortUmbruch(breiten: woerter.map { TimelineSchrift.breite($0.text, g, .bold) }, leer: TimelineSchrift.breite(" ", g, .bold),
-                           platz: max(1, breite - 2 * rand), zeile: 34 * faktor)
+                           platz: max(1, breite - 2 * rand), zeile: SchnittUntenLage.woerterZeile * faktor)
     }
 
     /// So hoch ist der Platz für alle Zeilen.
@@ -50,7 +50,7 @@ private struct SchnittWortfeld: View {
     let faktor: Double
 
     var body: some View {
-        let passen = max(1, Int(((platz.hoehe - SchnittWortMass.oben) / umbruch.zeilenHoehe).rounded(.down)))
+        let passen = umbruch.passen(platz: platz.hoehe - SchnittWortMass.oben)
         ZStack(alignment: .topLeading) {
             ForEach(woerter.indices, id: \.self) { i in
                 if umbruch.plaetze.indices.contains(i), arten.indices.contains(i),
@@ -137,7 +137,8 @@ struct SchnittRausWoerter: View {
                 let mitte = (w.filmVonMs + w.filmBisMs) / 2
                 return mitte >= r.vonMs && mitte < r.bisMs ? .raus : .bleibt
             }
-            let erste = feste ?? umbruch.ersteZeile(um: arten.firstIndex(of: .raus), platz: platz.hoehe - SchnittWortMass.oben)
+            let erste = feste ?? umbruch.ersteZeile(um: arten.firstIndex(of: .raus), bis: arten.lastIndex(of: .raus),
+                                                    platz: platz.hoehe - SchnittWortMass.oben)
             SchnittWortfeld(woerter: woerter, arten: arten, umbruch: umbruch, ersteZeile: erste, platz: platz, faktor: faktor)
                 .gesture(
                     DragGesture(minimumDistance: 0)
@@ -184,6 +185,7 @@ struct SchnittRausWoerter: View {
 }
 
 /// Der gesprochene Text des ganzen Films: Der Satz am Zeiger ist groß und weiß und rollt mit; ein Tipp auf einen Satz springt dorthin.
+/// Was oben steht und wie weit unter der Linie, sagt `DrehText`, wie beim Text im Dreh.
 struct SchnittMitlaufText: View {
     let arbeit: SchnittArbeit
     let faktor: Double
@@ -193,38 +195,46 @@ struct SchnittMitlaufText: View {
     /// Der Finger rollt gerade selbst.
     @State private var vonHand = false
 
-    /// Hier im Feld steht der Satz am Zeiger.
-    private static let anker = UnitPoint(x: 0.5, y: 0.25)
+    /// Ändert sich davon etwas, stehen die Zeilen anders, und der Text rollt neu an seinen Platz.
+    private struct Stelle: Equatable {
+        let satz: Int?
+        let oben: Int
+        let faktor: Double
+        let rede: SchnittRede
+    }
 
     var body: some View {
+        let passt = DrehText.davorPasst(hoehe: hoehe, faktor: faktor, gross: DrehAufteilung.textJetzt)
+        let oben = DrehText.oben(aktiv: jetzt, davorPasst: passt)
         ScrollViewReader { leser in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                // Der Abstand gehört zur Zeile (`DrehText`): Rollt sie nach oben, steht sie frei unter der Linie. Nicht `Lazy`: Geschätzte
+                // Höhen darüber ließen das Rollen daneben enden, und die Linie schnitte wieder durch eine Zeile.
+                VStack(alignment: .leading, spacing: 0) {
                     ForEach(arbeit.rede.saetze) { satz in
-                        zeile(satz, gross: satz.id == jetzt)
+                        zeile(satz, gross: satz.id == jetzt, abstand: DrehText.abstandDavor(satz.id, oben: oben))
                             .id(satz.id)
                     }
                 }
-                .padding(.top, Abstand.klein)
-                .padding(.bottom, CGFloat(hoehe / 2))
+                // So kommt auch der letzte Satz bis nach oben.
+                .padding(.bottom, CGFloat(DrehText.untenFrei(hoehe: hoehe)))
                 .padding(.horizontal, Abstand.rand)
             }
             .scrollIndicators(.hidden)
+            .weicheKanten(.vertical, breite: CGFloat(DrehText.kante))
             .onScrollPhaseChange { _, neu in
                 vonHand = neu == .interacting || neu == .decelerating
                 if neu == .interacting { BildZaehler.beginnt("Schnitt-Text") } else if neu == .idle { BildZaehler.endet() }
             }
             .background {
-                SchnittSatzFolger(arbeit: arbeit) { neu in
-                    guard neu != jetzt else { return }
-                    let erstes = jetzt == nil
-                    jetzt = neu
-                    guard let neu, !vonHand else { return }
-                    if erstes {
-                        leser.scrollTo(neu, anchor: Self.anker)
-                    } else {
-                        Bewegung.mit(.wechsel) { leser.scrollTo(neu, anchor: Self.anker) }
-                    }
+                SchnittSatzFolger(arbeit: arbeit) { jetzt = $0 }
+            }
+            .onChange(of: Stelle(satz: jetzt, oben: oben, faktor: faktor, rede: arbeit.rede)) { alt, neu in
+                guard neu.satz != nil, !vonHand else { return }
+                if alt.satz == nil {
+                    leser.scrollTo(neu.oben, anchor: .top)
+                } else {
+                    Bewegung.mit(.wechsel) { leser.scrollTo(neu.oben, anchor: .top) }
                 }
             }
         }
@@ -232,15 +242,15 @@ struct SchnittMitlaufText: View {
         .accessibilityIdentifier(Bedienkennung.schneiden("text"))
     }
 
-    private func zeile(_ satz: SchnittSatz, gross: Bool) -> some View {
+    private func zeile(_ satz: SchnittSatz, gross: Bool, abstand: Double) -> some View {
         Taste(haptik: .leicht, stil: .zeile, aktion: { arbeit.springen(zuMs: satz.filmVonMs) }) {
             Text(satz.text)
-                .font(Schrift.dreh((gross ? 25 : 17) * faktor, gross ? .bold : .regular))
+                .font(Schrift.dreh((gross ? DrehAufteilung.textJetzt : DrehAufteilung.textRuhig) * faktor, gross ? .bold : .regular))
                 .foregroundStyle(gross ? Farbe.text.wert : Farbe.nebentext.wert)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, Abstand.klein)
-                .frame(maxWidth: .infinity, minHeight: Mass.tippMin, alignment: .leading)
+                .padding(.top, CGFloat(abstand))
+                .frame(maxWidth: .infinity, minHeight: Mass.tippMin, alignment: .topLeading)
                 .contentShape(Rectangle())
         }
         .accessibilityAddTraits(gross ? .isSelected : [])

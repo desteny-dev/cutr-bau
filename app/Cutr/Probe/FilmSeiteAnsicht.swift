@@ -232,9 +232,9 @@ struct FilmSeitenAnsicht: View {
             DrehKopf(modus: stand.modus, schalterFrei: stand.schalterFrei, plaetze: a.imBild, schliessen: aktionen.schliessen,
                      aktionen: aktionen)
                 .transition(.opacity)
-            if stand.modus == .schnitt, let sicherer, let platz = a.imBild.hilfen.first {
+            if stand.modus == .schnitt, let sicherer {
                 FilmSichernKnopf(sicherer: sicherer)
-                    .platz(platz)
+                    .platz(a.imBild.sichern)
                     .transition(.opacity)
             }
         }

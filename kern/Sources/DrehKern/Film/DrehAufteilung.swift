@@ -107,6 +107,8 @@ public struct DrehBildPlaetze: Hashable, Sendable {
     public var zeit: BildRechteck
     /// Oben rechts untereinander: Gitter, Waage, Zebra, Schärfe (auf niedrigen Bildern zwei Spalten).
     public var hilfen: [BildRechteck]
+    /// Oben rechts im Schnitt: „Film sichern“, spiegelgleich zu Zurück. Dort stehen im Dreh die Bildhilfen, darum nicht in `alle`.
+    public var sichern: BildRechteck
     /// Unten links: vorn oder hinten.
     public var wenden: BildRechteck
     /// Mehr als eine Kamera: ihre Buchstaben, statt Wenden; nil bei einer.
@@ -241,7 +243,10 @@ public struct DrehAufteilung: Hashable, Sendable {
 
     private static let zweiZeilen = (textAufnahme + textRuhig) * zeileJeGroesse
 
-    public static func rechnen(_ e: DrehAufteilungEingabe) -> DrehAufteilung {
+    public static func rechnen(_ e: DrehAufteilungEingabe) -> DrehAufteilung { rechnen(e, bildHoechstens: .infinity) }
+
+    /// `bildHoechstens`: Der Schnitt braucht auf einem kleinen iPhone mehr Platz unter dem Bild (`SchnittAufteilung`); im Dreh ohne Wirkung.
+    static func rechnen(_ e: DrehAufteilungEingabe, bildHoechstens: Double) -> DrehAufteilung {
         let schrift = e.schrift.isFinite && e.schrift > 0 ? e.schrift : 1
         let verhaeltnis = e.verhaeltnis.isFinite && e.verhaeltnis > 0.1 ? e.verhaeltnis : 16.0 / 9.0
         let innenBreite = max(0, e.breite - 2 * rand)
@@ -272,6 +277,7 @@ public struct DrehAufteilung: Hashable, Sendable {
         if fehlt() > 0 { wahl.kapitel = false }
         if fehlt() > 0 { wahl.bild = max(bildMin, wahl.bild - fehlt()) }
         if fehlt() > 0, wahl.textFaktor > 1 { wahl.textFaktor = max(1, wahl.textFaktor - fehlt() / zweiZeilen) }
+        wahl.bild = min(wahl.bild, bildHoechstens)
 
         return bauen(e, wahl: wahl, verhaeltnis: verhaeltnis, oben: oben, leiste: leiste, karteUnten: karteUnten,
                      leisteFaktor: min(schrift, leisteHoechstens), bildMin: bildMin, bildMax: bildMax)
@@ -358,6 +364,7 @@ public struct DrehAufteilung: Hashable, Sendable {
             schalter: BildRechteck(x: b.mitteX - schalterBreite / 2, y: oben, breite: schalterBreite, hoehe: tipp),
             zeit: BildRechteck(x: b.mitteX - zeitBreite / 2, y: oben, breite: zeitBreite, hoehe: tipp),
             hilfen: hilfen,
+            sichern: BildRechteck(x: rechtsAussen - tipp, y: oben, breite: tipp, hoehe: tipp),
             wenden: BildRechteck(x: b.x + bildInnen, y: untenZeile, breite: tipp, hoehe: tipp),
             kameras: wahl,
             zoom: BildRechteck(x: b.x + zoomLinks(breite: b.breite), y: untenZeile, breite: zoomBreite, hoehe: tipp),
