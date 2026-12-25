@@ -50,6 +50,41 @@ struct FilmLaufSeite: View {
         }
     }
 
+    private var aktionen: FilmSeitenAktionen {
+        var a = FilmSeitenAktionen()
+        a.schliessen = { lauf.beenden() }
+        a.modus = { lauf.modusWechseln($0) }
+        a.knopf = { lauf.filmKnopf($0) }
+        a.mitte = { lauf.mitte($0) }
+        a.antippen = { lauf.antippen($0) }
+        a.strich = { strich, ms in lauf.strichZiehen(strich, zuMs: ms) }
+        a.zeiger = { lauf.zeigerZiehen(zuMs: $0) }
+        a.neu = { lauf.neuesStueck() }
+        if lauf.kameraWechselMoeglich {
+            a.wenden = { lauf.kameraWechseln(lauf.kameraSeite == .vorn ? .hinten : .vorn) }
+        }
+        a.griffe = { lauf.griffeSetzen($0) }
+        a.textFaktor = { lauf.textFaktorSetzen($0) }
+        a.bildHilfen = { lauf.bildHilfenSetzen($0) }
+        a.kameraWaehlen = { lauf.kameraWaehlen($0) }
+        a.stichworte = { lauf.stichworteSetzen($0) }
+        a.loesung = { loesung in
+            if loesung == .einstellungen, let adresse = URL(string: UIApplication.openSettingsURLString) {
+                oeffneAdresse(adresse)
+            }
+            lauf.loesung(loesung)
+        }
+        a.take = { lauf.takeAnsehen($0) }
+        a.takeWaehlen = { lauf.takeWaehlen($0) }
+        a.takeLoeschen = { lauf.takeLoeschen($0) }
+        a.zurKamera = { lauf.zurKamera() }
+        a.fahne = { lauf.fahne() }
+        a.videoName = { lauf.videoNameSetzen($0) }
+        a.massstab = { lauf.massstabSetzen($0) }
+        a.verschieben = { teil, ms in lauf.stueckZiehen(teil, umMs: ms) }
+        return a
+    }
+
     /// Auftrag KE: das Kamera-Blatt, sobald die Kamera ihre Werte kennt.
     private var kameraBlatt: KameraBlattDaten? {
         // Auftrag KB: `bereit` statt `ansicht`, sonst zeichnet jeder Schritt eines Reglers die ganze Seite neu.
