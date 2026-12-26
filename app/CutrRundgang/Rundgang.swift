@@ -41,6 +41,8 @@ final class Rundgang: XCTestCase {
     private static let schalter = "-rundgang"
     private static let frischSchalter = "-rundgang-frisch"
     private static let vorbereitetSchalter = "-rundgang-vorbereitet"
+    /// Auftrag UE: erfundene Kanal-Zahlen, nur für die Seite Verlauf am Ende von Weg 4 (`schalterImVerlauf`).
+    private static let zahlenSchalter = "-rundgang-zahlen"
 
     /// Grenzen in ms (Auftrag RG2).
     /// Der Ersatz-Mac (Intel, ohne Grafik-Hilfe) ist rund fünfmal langsamer. Dort gelten die Zeiten mal `RUNDGANG_FAKTOR`,
@@ -435,6 +437,7 @@ final class Rundgang: XCTestCase {
         try schritt("Zweites Stück am Zeiger trennen") { try stueckTrennen(1) }
         try schritt("Hintere Hälfte entfernen") { try stueckEntfernen(2) }
         try schritt("Blende von 0,5 s zwischen den letzten beiden") { try blendeSetzen(naht: 1) }
+        try schritt("Vorschau der Blende läuft einmal und hält an", weich: true) { try vorschauHaelt() }
         try schritt("Film sichern (Fotos des Simulators)") { try filmSichern() }
     }
 
@@ -600,15 +603,20 @@ final class Rundgang: XCTestCase {
                 throw RundgangFehler(gesucht: "die Konto-Seite nach dem Schließen", stattdessen: sichtbar())
             }
         }
+        // Auftrag UE: Die Seiten mit wenigen Zielen zuerst; was sie übrig lassen, bekommt der Tab Dreh (gut 20 Ziele). Vorher lief es
+        // umgekehrt: Dort fehlte die Zeit für 11 Ziele, und am Ende blieben 134 s liegen.
         let seiten = [
-            RundgangSeite(name: "Dashboard") { try self.tabGrundansicht(RundgangZiele.tabDashboard) },
-            RundgangSeite(name: "Dreh") { try self.tabGrundansicht(RundgangZiele.tabDreh) },
-            RundgangSeite(name: "Archiv") { try self.tabGrundansicht(RundgangZiele.tabArchiv) },
-            RundgangSeite(name: "Kanal") { try self.tabGrundansicht(RundgangZiele.tabKanal) },
             RundgangSeite(name: "Konto") {
                 try self.tabGrundansicht(RundgangZiele.tabDashboard)
                 try self.tippe(RundgangZiele.konto)
             },
+            RundgangSeite(name: "Kanal") { try self.tabGrundansicht(RundgangZiele.tabKanal) },
+            RundgangSeite(name: "Archiv") { try self.tabGrundansicht(RundgangZiele.tabArchiv) },
+            RundgangSeite(name: "Dashboard") {
+                try self.tabGrundansicht(RundgangZiele.tabDashboard)
+                try self.offeneReiheZuklappen()
+            },
+            RundgangSeite(name: "Dreh") { try self.tabGrundansicht(RundgangZiele.tabDreh) },
         ]
         for (index, seite) in seiten.enumerated() {
             // Die Zeit, die bleibt, teilt sich auf die Seiten, die noch kommen.
@@ -624,6 +632,7 @@ final class Rundgang: XCTestCase {
         }
         // Nach den Seiten: Was Weg 4 schon vorher prüfte, behält seine Zeit (Build 16 wurde Weg 4 nicht fertig).
         try schritt("Schalter auf den Tabs je 10-mal schnell", weich: true) { try schalterAufTabs() }
+        try schritt("Schalter im Verlauf je 10-mal schnell", weich: true) { try schalterImVerlauf() }
         try schritt("Schalter, die der Rundgang nicht umgeschaltet hat", weich: true) {
             let fehlen = RundgangZiele.alleSchalter.map { $0.absicht }.filter { !self.schalterGeprueft.contains($0) }
             vermerk = "Umgeschaltet: \(schalterGeprueft.count) von \(RundgangZiele.alleSchalter.count). Ohne Weg im Rundgang: "
@@ -696,6 +705,7 @@ final class Rundgang: XCTestCase {
         let reihen = abfrage(RundgangZiele.rhythmusReihe, in: app.buttons).allElementsBoundByIndex
         for reihe in reihen.prefix(3) {
             guard reihe.exists, reihe.isHittable else { continue }
+            let dieseReihe = RundgangStelle(absicht: "die offene Rhythmus-Reihe", kennung: reihe.identifier)
             let unten = reihe.frame.maxY
             reihe.tap()
             guard warte(5, { self.da(RundgangZiele.rhythmusNeu) }) else {
@@ -707,8 +717,10 @@ final class Rundgang: XCTestCase {
             vermerk = "Video „\(String(video.label.prefix(40)))“."
             video.tap()
             try warteAuf(RundgangZiele.videoDrehen, frist: 15)
-            try zurueckBis(RundgangZiele.tabDashboard)
-            try rhythmusZuklappen(reihe)
+            // Auftrag UE: zurück, bis die Reihe selbst wieder antippbar ist. Die Tab-Leiste taugt nicht als Zeichen: Sie bleibt auf der
+            // Video-Seite stehen, darum tippte der Test nie auf „Zurück“ (Foto 081).
+            try zurueckBis(dieseReihe)
+            try offeneReiheZuklappen()
             return
         }
         throw RundgangFehler(gesucht: RundgangZiele.irgendeinVideo.beschreibung + " in einer aufgeklappten Rhythmus-Reihe", stattdessen: sichtbar())
@@ -716,12 +728,13 @@ final class Rundgang: XCTestCase {
 
     /// Klappt eine offene Reihe wieder zu: Danach darf nichts mehr aus ihr da sein, auch nicht für die Bedienungshilfe. Blieb sie
     /// offen, sammelte `alleZiele` ihre Videos als Ziele des Dashboards und fand sie nach dem nächsten Zuklappen nicht mehr.
-    private func rhythmusZuklappen(_ reihe: XCUIElement) throws {
-        guard warte(5, { reihe.exists && reihe.isHittable }) else {
-            throw RundgangFehler(gesucht: "die offene Rhythmus-Reihe nach dem Rückweg", stattdessen: sichtbar())
-        }
-        // Nach dem Rückweg kann sie schon zu sein (neu geöffnete Seite).
-        if da(RundgangZiele.rhythmusNeu) { reihe.tap() }
+    /// Auftrag UE: Welche Reihe offen ist, sagt die Kennung ihres „Neues Video“ (gleiches Ende wie die der Reihe). Ist keine offen, tut
+    /// es nichts; darum ruft es auch jedes Öffnen des Dashboards in Weg 4.
+    private func offeneReiheZuklappen() throws {
+        let neu = finde(RundgangZiele.rhythmusNeu)
+        guard neu.exists else { return }
+        let ende = String(neu.identifier.dropFirst(RundgangZiele.rhythmusNeu.kennung.count))
+        try tippe(RundgangStelle(absicht: "die offene Rhythmus-Reihe", kennung: RundgangZiele.rhythmusReihe.kennung + ende), frist: 3)
         guard warte(3, { !self.da(RundgangZiele.rhythmusNeu) }) else {
             throw RundgangFehler(gesucht: "zugeklappte Reihe ohne ihre Videos", stattdessen: "noch da: " + RundgangZiele.rhythmusNeu.beschreibung)
         }
@@ -737,13 +750,14 @@ final class Rundgang: XCTestCase {
     /// (Foto 044: die Reihen „nicht erreichbar“); darum wird er zurückgeschaltet: ein Klappschalter durch einen zweiten Tipp, eine
     /// Auswahl durch den Tipp auf das, was am Anfang gewählt war.
     private func alleZiele(auf seite: RundgangSeite, budget: TimeInterval) throws {
-        let ende = Date().addingTimeInterval(budget)
+        let beginnSeite = Date()
+        let ende = beginnSeite.addingTimeInterval(budget)
         var ohneWirkung: [String] = []
         var ohneZurueck: [String] = []
         var schonGewaehlt: [String] = []
         var nichtErreicht: [String] = []
         var angetippt = 0
-        var nichtGeschafft = 0
+        var nichtGeschafft: [String] = []
         try schritt("Seite \(seite.name) öffnen", weich: true) {
             try seite.oeffnen()
             Thread.sleep(forTimeInterval: 0.8)
@@ -756,13 +770,13 @@ final class Rundgang: XCTestCase {
             try? zurueckBis(RundgangZiele.tabDashboard)
             do { try seite.oeffnen() } catch { return false }
             Thread.sleep(forTimeInterval: 0.6)
-            umschalterZurueck(gewaehltAmAnfang)
+            umschalterZurueck(gewaehltAmAnfang, jetzt: signatur())
             return true
         }
         var neuOeffnen = false
         for (index, kennung) in ziele.enumerated() {
             if Date() > ende {
-                nichtGeschafft = ziele.count - index
+                nichtGeschafft = Array(ziele[index...])
                 break
             }
             if neuOeffnen {
@@ -788,9 +802,14 @@ final class Rundgang: XCTestCase {
             angetippt += 1
             Thread.sleep(forTimeInterval: 0.8)
             erlaubeSystemFragen()
-            if !warGewaehlt {
+            var jetzt = signatur()
+            if !warGewaehlt, jetzt == basis {
                 // Auftrag DN: Apples Fenster (Teilen) kommen erst nach Sekunden; „ohne Wirkung“ heißt es erst danach.
-                _ = warte(8) { self.app.state != .runningForeground || self.signatur() != basis }
+                _ = warte(8) {
+                    guard self.app.state == .runningForeground else { return true }
+                    jetzt = self.signatur()
+                    return jetzt != basis
+                }
             }
             if app.state != .runningForeground {
                 // Ein Link nach außen hat die App verlassen: Das war eine Wirkung; zurück in die App.
@@ -799,20 +818,27 @@ final class Rundgang: XCTestCase {
                 neuOeffnen = true
                 continue
             }
-            if signatur() == basis {
+            if jetzt == basis {
                 if warGewaehlt { schonGewaehlt.append(kennung) } else { ohneWirkung.append(kennung) }
                 continue
             }
-            switch zurueckZu(basis) {
+            switch zurueckZu(basis, jetzt: jetzt) {
             case .zurueck:
                 break
             case .anOrt:
-                // Nur die Seite selbst hat sich geändert: Ein Klappschalter geht mit einem zweiten Tipp zurück.
-                if element.exists, element.isHittable {
+                // Nur die Seite selbst hat sich geändert. Auftrag UE: Bei einer Auswahl (Tag, Woche | Monat) hilft kein zweiter Tipp,
+                // nur der auf das, was vorher gewählt war; das spart das Neuöffnen der Seite (6 s je Ziel).
+                if jetzt.contains("*" + kennung) {
+                    umschalterZurueck(gewaehltAmAnfang, jetzt: jetzt)
+                    jetzt = signatur()
+                }
+                // Ein Klappschalter geht mit einem zweiten Tipp zurück.
+                if jetzt != basis, element.exists, element.isHittable {
                     element.tap()
                     Thread.sleep(forTimeInterval: 0.8)
+                    jetzt = signatur()
                 }
-                neuOeffnen = signatur() != basis
+                neuOeffnen = jetzt != basis
             case .feststeckend:
                 ohneZurueck.append(kennung)
                 neuOeffnen = true
@@ -823,14 +849,17 @@ final class Rundgang: XCTestCase {
             }
         }
         try schritt("Seite \(seite.name): jedes Ziel tut etwas", weich: true) {
-            var teile = ["\(angetippt) von \(ziele.count) Zielen angetippt"]
+            let dauer = Int(Date().timeIntervalSince(beginnSeite))
+            var teile = ["\(angetippt) von \(ziele.count) Zielen angetippt in \(dauer) s (Frist \(Int(budget)) s)"]
             if !schonGewaehlt.isEmpty { teile.append("schon gewählt (kein Fehler): " + schonGewaehlt.joined(separator: ", ")) }
-            if nichtGeschafft > 0 { teile.append("\(nichtGeschafft) aus Zeitgründen nicht") }
             vermerk = teile.joined(separator: "; ") + "."
             var fehler: [String] = []
             if !ohneWirkung.isEmpty { fehler.append("keine Wirkung nach " + ohneWirkung.joined(separator: ", ")) }
             if !nichtErreicht.isEmpty { fehler.append("nicht erreichbar: " + nichtErreicht.joined(separator: ", ")) }
-            if nichtGeschafft > 0 { fehler.append("\(nichtGeschafft) Ziele aus Zeitgründen nicht angetippt") }
+            if !nichtGeschafft.isEmpty {
+                fehler.append("\(nichtGeschafft.count) Ziele aus Zeitgründen nicht angetippt (\(dauer) s, Frist \(Int(budget)) s): "
+                    + nichtGeschafft.joined(separator: ", "))
+            }
             if !fehler.isEmpty {
                 throw RundgangFehler(gesucht: "eine Wirkung nach dem Tipp auf jedes Ziel", stattdessen: fehler.joined(separator: "; "))
             }
@@ -889,8 +918,9 @@ final class Rundgang: XCTestCase {
     }
 
     /// Auftrag WG: Schaltet zurück, was am Anfang gewählt war und es jetzt nicht mehr ist (z. B. Rhythmus „Heute“ statt „Kalender“).
-    private func umschalterZurueck(_ kennungen: [String]) {
-        for kennung in kennungen {
+    /// `jetzt` ist der Bildschirm von eben (`signatur`): Was darin noch gewählt ist, wird gar nicht erst gesucht.
+    private func umschalterZurueck(_ kennungen: [String], jetzt: Set<String>) {
+        for kennung in kennungen where !jetzt.contains("*" + kennung) {
             let treffer = app.descendants(matching: .any).matching(identifier: kennung).allElementsBoundByIndex
             guard let element = treffer.first(where: { $0.exists && $0.isHittable }), !element.isSelected else { continue }
             element.tap()
@@ -900,14 +930,27 @@ final class Rundgang: XCTestCase {
 
     private enum RundgangRueckweg { case zurueck, anOrt, feststeckend }
 
-    /// Versucht höchstens viermal, mit einem sichtbaren Weg zurück die Seite mit der `basis` zu erreichen.
-    private func zurueckZu(_ basis: Set<String>) -> RundgangRueckweg {
+    /// Der sichtbare Weg zurück (✕, Abbrechen, Stopp …) in einem Bildschirm (`signatur`). Auftrag UE: Vorher fragte der Test jede
+    /// Stelle einzeln ab, bis zu 24 Abfragen und gut 6 s nach jedem Tipp (Log des Mac-Laufs); ein Bild des Baums enthält alle.
+    private func wegZurueck(in bildschirm: Set<String>) -> RundgangStelle? {
+        RundgangZiele.zurueck.first { bildschirm.contains($0.kennung) }
+    }
+
+    /// Apples Teilen-Fenster in einem Bildschirm (`signatur`); gleiche Zeichen wie `teilenFensterOffen`.
+    private func teilenFensterOffen(in bildschirm: Set<String>) -> Bool {
+        bildschirm.contains(RundgangZiele.kontoTeilenFenster.kennung) || bildschirm.contains("ActivityListView")
+    }
+
+    /// Versucht höchstens viermal, mit einem sichtbaren Weg zurück die Seite mit der `basis` zu erreichen. `anfang` ist der
+    /// Bildschirm von eben (`signatur`).
+    private func zurueckZu(_ basis: Set<String>, jetzt anfang: Set<String>) -> RundgangRueckweg {
         var versucht = false
+        var jetzt = anfang
         for _ in 0..<4 {
-            if signatur() == basis { return .zurueck }
-            if teilenFensterOffen() {
+            if jetzt == basis { return .zurueck }
+            if teilenFensterOffen(in: jetzt) {
                 teilenFensterSchliessen(bis: { !self.teilenFensterOffen() })
-            } else if let stelle = RundgangZiele.zurueck.first(where: { da($0) }) {
+            } else if let stelle = wegZurueck(in: jetzt) {
                 // Auch die Film-Seite: Zurück; bei laufender Aufnahme erst Stopp (beide in `zurueck`).
                 try? tippe(stelle, frist: 1)
             } else if let knopf = zurueckKnopf() {
@@ -918,8 +961,9 @@ final class Rundgang: XCTestCase {
             }
             versucht = true
             Thread.sleep(forTimeInterval: 0.8)
+            jetzt = signatur()
         }
-        return signatur() == basis ? .zurueck : .feststeckend
+        return jetzt == basis ? .zurueck : .feststeckend
     }
 
     /// Der Zurück-Knopf oben links in der Navigationsleiste, wenn es einen gibt.
@@ -1092,9 +1136,10 @@ final class Rundgang: XCTestCase {
     private func zurueckBis(_ ziel: RundgangStelle) throws {
         for _ in 0..<5 {
             if warte(1.5, { self.da(ziel) && self.finde(ziel).isHittable }) { return }
-            if teilenFensterOffen() {
+            let jetzt = signatur()
+            if teilenFensterOffen(in: jetzt) {
                 teilenFensterSchliessen(bis: { !self.teilenFensterOffen() })
-            } else if let stelle = RundgangZiele.zurueck.first(where: { da($0) }) {
+            } else if let stelle = wegZurueck(in: jetzt) {
                 try tippe(stelle, frist: 1)
             } else if let knopf = zurueckKnopf() {
                 knopf.tap()
@@ -1411,12 +1456,29 @@ final class Rundgang: XCTestCase {
     /// Die Werte der Schnitt-Stücke („Take 2 · 0:05 · …“) in ihrer Reihenfolge.
     private func schnittWerte() -> [String] {
         var werte: [String] = []
+        schnittLuecke = nil
         for stelle in 0..<20 {
             let element = finde(RundgangZiele.schnittStueck(stelle))
-            guard element.exists else { break }
+            guard element.exists else {
+                // Auftrag UE: Fehlt eines, obwohl das nächste da ist, liest die App ein Stück nicht vor. Die Liste endet trotzdem hier
+                // (die Stellen dahinter wären sonst verschoben), aber der Bericht sagt, woran es liegt.
+                if finde(RundgangZiele.schnittStueck(stelle + 1)).exists { schnittLuecke = stelle }
+                break
+            }
             werte.append(element.value as? String ?? "")
         }
         return werte
+    }
+
+    /// Das Stück, das beim letzten Lesen fehlte, obwohl das dahinter da war; nil = keine Lücke.
+    private var schnittLuecke: Int?
+
+    /// Was über die Stücke im Bericht steht; eine Lücke wird genannt.
+    private func schnittText() -> String {
+        let werte = schnittWerte()
+        let liste = werte.isEmpty ? "keine Stücke gelesen" : werte.joined(separator: "; ")
+        guard let luecke = schnittLuecke else { return liste }
+        return liste + "; Stück \(luecke + 1) wird nicht vorgelesen, das dahinter schon (Fehler der App)"
     }
 
     /// Was nach einem Neustart gleich sein muss: je Stück „Take N · m:ss“, dazu die Zeit des Films.
@@ -1582,7 +1644,7 @@ final class Rundgang: XCTestCase {
         }
         try tippe(RundgangZiele.trennen)
         let getrennt = warte(5) { self.schnittWerte().count == vorher.count + 1 }
-        vermerk = schnittWerte().joined(separator: "; ")
+        vermerk = schnittText()
         if !getrennt || gesamtSekunden() != filmVorher {
             throw RundgangFehler(
                 gesucht: "\(vorher.count + 1) Stücke und der Film so lang wie vorher (\(filmVorher ?? -1) s)",
@@ -1597,7 +1659,7 @@ final class Rundgang: XCTestCase {
         try tippe(RundgangZiele.schnittStueck(stelle))
         try tippe(RundgangZiele.entfernen, frist: 5)
         let weg = warte(5) { self.schnittWerte().count == vorher.count - 1 && (self.gesamtSekunden() ?? Int.max) < filmVorher }
-        vermerk = "Film \(filmVorher) s → \(gesamtSekunden() ?? -1) s; " + schnittWerte().joined(separator: "; ")
+        vermerk = "Film \(filmVorher) s → \(gesamtSekunden() ?? -1) s; " + schnittText()
         if !weg {
             throw RundgangFehler(gesucht: "\(vorher.count - 1) Stücke und einen kürzeren Film", stattdessen: vermerk)
         }
@@ -1615,6 +1677,18 @@ final class Rundgang: XCTestCase {
         if !gesetzt || gesamtSekunden() != filmVorher {
             throw RundgangFehler(
                 gesucht: "eine Blende von 0,5 s und der Film so lang wie vorher (\(filmVorher ?? -1) s)", stattdessen: vermerk)
+        }
+    }
+
+    /// Auftrag UE: Nach der Wahl spielt die Stelle einmal; danach steht der Film, und der Knopf heißt wieder „Abspielen“.
+    /// (Wie weit sie lief, steht im Protokoll: „Vorschau fertig bei …“ oder „Abspielen hängt …“.)
+    private func vorschauHaelt() throws {
+        let knopf = try warteAuf(RundgangZiele.schnittAbspielen, frist: 5)
+        let start = Date()
+        let steht = warte(30) { knopf.label == "Abspielen" }
+        vermerk = "Knopf „\(knopf.label)“ nach \(Int(Date().timeIntervalSince(start))) s, Film \(wert(RundgangZiele.schnittFilm))."
+        if !steht {
+            throw RundgangFehler(gesucht: "die Vorschau zu Ende, der Knopf heißt „Abspielen“", stattdessen: vermerk)
         }
     }
 
@@ -1703,8 +1777,9 @@ final class Rundgang: XCTestCase {
 
     /// So oft schaltet der Rundgang jeden Schalter um (je Runde einmal auf jeden Platz).
     static let schalterRunden = 10
-    /// So viel Zeit (s) hält Weg 4 für die Schalter auf den Tabs frei (gut 6 Schalter, je 20 bis 30 Tipps).
-    static let schalterReserve: TimeInterval = 90
+    /// So viel Zeit (s) hält Weg 4 für die Schalter frei. Auftrag UE, aus dem Log des Mac-Laufs: ein Tipp gut 0,8 s; auf den Tabs 90
+    /// Tipps, im Verlauf 60, dazu ein Neustart und die Wege.
+    static let schalterReserve: TimeInterval = 170
 
     /// Build 18 stürzte im Schalter ab (Inhalt des `ForEach` auf dem Faden AsyncRenderer). Darum: jeden der Schalter, der gerade zu
     /// sehen ist, `schalterRunden`-mal schnell durch alle Plätze schalten, ohne Pause dazwischen. Danach muss die App noch vorne
@@ -1765,7 +1840,8 @@ final class Rundgang: XCTestCase {
         }
         var fehler: [String] = []
         var gesehen: [String] = []
-        for tab in [RundgangZiele.tabDashboard, RundgangZiele.tabDreh, RundgangZiele.tabArchiv, RundgangZiele.tabKanal] {
+        // Archiv und Kanal haben keinen Schalter, den es zu sehen gibt (`RundgangZiele.schalterOhneWeg`).
+        for tab in [RundgangZiele.tabDashboard, RundgangZiele.tabDreh] {
             try tabGrundansicht(tab)
             do { try schalterSchnell(RundgangZiele.schalterTabs) } catch { fehler.append((error as? RundgangFehler)?.text ?? String(describing: error)) }
             gesehen.append(vermerk)
@@ -1783,6 +1859,29 @@ final class Rundgang: XCTestCase {
         if !fehler.isEmpty {
             throw RundgangFehler(gesucht: "jeden Schalter auf den Tabs umgeschaltet", stattdessen: fehler.joined(separator: "; "))
         }
+    }
+
+    /// Auftrag UE: Aufrufe | Follower und der Zeitraum stehen auf der Seite Verlauf. Deren Knopf gibt es im Dashboard erst, wenn die App
+    /// Zahlen hat; die echte App holt noch keine. Darum startet sie hier neu mit erfundenen Zahlen. Kommt als Letztes, damit alle anderen
+    /// Wege die App so sehen, wie sie ist.
+    private func schalterImVerlauf() throws {
+        if restzeit < 60 {
+            throw RundgangFehler(gesucht: "Zeit für die Schalter im Verlauf", stattdessen: "Rundgang-Frist fast vorbei")
+        }
+        starte([Self.schalter, Self.zahlenSchalter])
+        try warteTabsOderAnmelden()
+        try tabGrundansicht(RundgangZiele.tabDashboard)
+        try tippe(RundgangZiele.verlaufKnopf, frist: 15)
+        try warteAuf(RundgangZiele.schalterVerlaufWert)
+        try schalterSchnell([RundgangZiele.schalterVerlaufWert])
+        var umgeschaltet = vermerk
+        // Erst danach schieben: Der Zeitraum steht unter dem Diagramm und kann hinter der Tab-Leiste liegen.
+        let zeitraum = try warteAuf(RundgangZiele.schalterDiagrammZeitraum)
+        insBild(zeitraum, rand: 120)
+        try schalterSchnell([RundgangZiele.schalterDiagrammZeitraum])
+        umgeschaltet += " " + vermerk
+        try zurueckBis(RundgangZiele.verlaufKnopf)
+        vermerk = umgeschaltet
     }
 
     // MARK: - Zeiten aus dem Protokoll der App (Nachtrag 2)

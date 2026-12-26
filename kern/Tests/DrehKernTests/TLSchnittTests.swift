@@ -82,6 +82,33 @@ struct TLSchnittTests {
         #expect(finger(a, zeigerMs: s.filmVonMs, gewaehlt: s.teilId).kante(x: 202, y: y) == .anfang)
     }
 
+    @Test("UE: Ein kurzes gewähltes Stück decken seine Griffe ganz zu; vorgelesen wird es trotzdem, wie alle Stücke im Bild")
+    func kurzesStueckVorgelesen() throws {
+        let a = SchnittAnsicht(SchnittBeispiel.bauen().stand)
+        let stelle = try #require(a.stuecke.indices.min { a.stuecke[$0].dauerMs < a.stuecke[$1].dauerMs })
+        let s = a.stuecke[stelle]
+        // So klein, dass das Stück schmaler ist als seine zwei Griffe innen zusammen.
+        let punkte = 20_000 / Double(s.dauerMs)
+        let mitte = (s.filmVonMs + s.filmBisMs) / 2
+        let f = finger(a, zeigerMs: mitte, punkte: punkte, gewaehlt: s.id)
+        #expect(f.flaeche(.stueck(stelle)) == nil)
+        let r = try #require(f.vorleseFlaeche(stueck: stelle))
+        #expect(abs(r.breite - 20) < 0.5)
+        #expect(r.x < 200 && r.x + r.breite > 200)
+        // Am Tippen ändert sich nichts: Dort liegen die Griffe.
+        #expect(f.tipp(x: 200, y: oben + bildHoehe / 2) == .griff)
+        for i in a.stuecke.indices {
+            let von = f.ausschnitt.x(ms: Double(a.stuecke[i].filmVonMs))
+            let bis = f.ausschnitt.x(ms: Double(a.stuecke[i].filmBisMs))
+            let imBild = min(bis, breite) - max(von, 0) >= 1
+            if imBild { #expect(f.vorleseFlaeche(stueck: i) != nil) }
+        }
+        #expect(f.vorleseFlaeche(stueck: a.stuecke.count) == nil)
+        // Nicht im Bild: weit weg vom Zeiger.
+        let weit = finger(a, zeigerMs: a.film.dauerMs, punkte: 400, gewaehlt: s.id)
+        if stelle < a.stuecke.count - 1 { #expect(weit.vorleseFlaeche(stueck: 0) == nil) }
+    }
+
     @Test("Stelle raus: Der nähere der zwei Griffe zählt; weiter als 22 Punkte weg schiebt der Finger")
     func rausGriffe() {
         let a = SchnittAnsicht(SchnittBeispiel.bauen().stand)

@@ -203,6 +203,7 @@ enum RundgangZiele {
     // MARK: Schnitt und Film sichern
 
     static let schnittZeit = RundgangStelle(absicht: "Zeit über der Timeline (Schnitt)", kennung: Bedienkennung.schneiden("zeit"))
+    static let schnittAbspielen = RundgangStelle(absicht: "„Abspielen“ (Schnitt)", kennung: Bedienkennung.schneiden("abspielen"))
     static let schnittFilm = RundgangStelle(absicht: "Der Film (Schnitt)", kennung: Bedienkennung.schneiden("film"))
     /// Ein Stück der Schnitt-Timeline (Kennung mit der Stelle; Wert „Take 2 · 0:05 · …“).
     static let schnittStueck = RundgangStelle(
@@ -245,25 +246,28 @@ enum RundgangZiele {
     /// Kalender. Sie stehen nie zugleich da; Weg 4 schaltet erst den einen, dann nach „Kalender“ den anderen.
     static let schalterRhythmusZeitraum = schalter("Zeitraum (Rhythmus, Heute und Kalender)", Bedienkennung.rhythmusZeitraum(""))
     static let schalterDrehAnsicht = schalter("Woche | Monat (Tab Dreh)", Bedienkennung.drehTab("ansicht_"))
-    static let schalterBibliothek = schalter("Archiv-Ansicht (Tab Archiv)", Bedienkennung.bibliothek(""))
     static let schalterDiagrammZeitraum = schalter("Zeitraum (Diagramm)", Bedienkennung.zeitraum(""))
     static let schalterVerlaufWert = schalter("Aufrufe | Follower (Diagramm)", Bedienkennung.verlaufWert(""))
     /// Was auf den Tabs zu sehen sein kann (Weg 4 schaltet dort alle, die gerade da sind).
     static let schalterTabs = [
-        schalterRhythmusAnsicht, schalterRhythmusZeitraum, schalterDrehAnsicht, schalterBibliothek, schalterDiagrammZeitraum,
-        schalterVerlaufWert,
+        schalterRhythmusAnsicht, schalterRhythmusZeitraum, schalterDrehAnsicht,
     ]
+    /// Die Schalter auf der Seite Verlauf (Auftrag UE: `schalterImVerlauf`).
+    static let schalterVerlauf = [schalterVerlaufWert, schalterDiagrammZeitraum]
     /// Alle Schalter, die der Rundgang erreichen soll (der Bericht nennt, welche er nicht erreicht hat).
     static let alleSchalter = [schalterFilmModus, schalterKameraAufloesung, schalterSchnittTakes]
-        + schalterTabs
+        + schalterTabs + schalterVerlauf
     /// Schalter, zu denen der Rundgang keinen Weg geht (Blätter zum Ändern, Plan-Editor, Plan-Seiten, Zeilen im Kamera-Blatt);
     /// sie stehen im Bericht als offen.
     static let schalterOhneWeg = [
         "Ändern-Blätter (4)", "Plan-Editor (2)", "Plan-Seiten", "Kamera-Blatt: vorn/hinten und die übrigen Zeilen",
+        // `AppZustand.archivArten`: Die App kennt noch keine Clips und Sounds, und mit nur einer Art zeigt das Archiv keinen Schalter.
+        "Archiv: Videos | Clips | Sounds (kommt erst, wenn es Clips oder Sounds gibt)",
     ]
 
     // MARK: Dashboard: Rhythmus
 
+    static let verlaufKnopf = RundgangStelle(absicht: "„Verlauf“ (Zahlen im Dashboard)", kennung: Bedienkennung.verlaufKnopf)
     static let rhythmusReihe = RundgangStelle(
         absicht: "Eine Reihe im Rhythmus (Dashboard)", kennung: Bedienkennung.rhythmus("reihe_"), anfang: true)
     static let rhythmusNeu = RundgangStelle(

@@ -463,7 +463,7 @@ private struct SchnittVorlesen: View {
 
     private func stuecke(_ f: SchnittFinger) -> some View {
         ForEach(Array(inhalt.stuecke.enumerated()), id: \.element.id) { stelle in
-            if let r = f.flaeche(.stueck(stelle.offset)) {
+            if let r = f.vorleseFlaeche(stueck: stelle.offset) {
                 let s = stelle.element
                 SchnittElement(flaeche: r)
                     .accessibilityLabel(inhalt.ansicht.titel(teil: s.id))

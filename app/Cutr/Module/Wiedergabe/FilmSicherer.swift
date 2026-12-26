@@ -35,6 +35,9 @@ final class FilmSicherer {
     /// Der Film, den „Film sichern“ sichert: derselbe, den der Schnitt zeigt (`SchnittArbeit` setzt ihn bei jeder Änderung).
     private(set) var quelle: FilmQuelle = .leer
     private var arbeit: Task<Void, Never>?
+    /// Auftrag UE: läuft, bevor gebaut wird: Der Schnitt hält seinen Film an (`SchnittArbeit`). Sonst liest der Spieler dieselben
+    /// Dateien, während der Bau sie braucht.
+    @ObservationIgnored var vorSichern: (@MainActor () -> Void)?
     /// Nur Katalog: Der Knopf sieht aktiv aus, obwohl es keine Dateien gibt.
     private let stillAktiv: Bool
 
@@ -70,6 +73,7 @@ final class FilmSicherer {
     func sichern() {
         guard stand != .baut, let ordner = quelle.ordner, !quelle.film.istLeer else { return }
         let film = quelle.film
+        vorSichern?()
         stand = .baut
         fortschritt = 0
         gesichertMs = nil
@@ -89,6 +93,11 @@ final class FilmSicherer {
     }
 
     private func bauen(film: Film, ordner: URL) async {
+        // Gleich wieder abgebrochen: Dann fragt Cutr auch nicht mehr nach Fotos.
+        guard !Task.isCancelled else {
+            stand = .bereit
+            return
+        }
         let erlaubnis = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard erlaubnis == .authorized || erlaubnis == .limited else {
             stand = .fehler(FilmSichernText.fotosNichtErlaubt)

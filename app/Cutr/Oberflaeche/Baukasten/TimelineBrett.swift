@@ -194,7 +194,18 @@ final class TimelineBrettAnsicht: UIView {
 
     /// So oft bekam das Brett einen neuen Ausschnitt (für den App-Test).
     private(set) var gezeigt = 0
+    /// So oft wurden die Stücke dabei neu gelegt (für den App-Test).
+    private(set) var gelegt = 0
 
+    /// Woran die Lage der Stücke hängt. Der Zeiger gehört nicht dazu.
+    private struct Gelegt: Equatable {
+        let lage: TimelineLage
+        let ausschnitt: TimelineAusschnitt
+        let spanne: TimelineSpanne?
+        let zeilen: [[FilmReiheStueck]]
+    }
+
+    private var zuletztGelegt: Gelegt?
     private let reihen = CALayer()
     /// Drei Flächen: links der Spanne, die Spanne, rechts davon.
     private let schleier = CALayer()
@@ -230,7 +241,13 @@ final class TimelineBrettAnsicht: UIView {
                 verwirf()
             }
             runde += 1
-            zeigeReihen(b, neuerLook)
+            // Auftrag UE: Bei der Aufnahme wandert meist nur der Zeiger, in jedem Bild ein Stück. Die Stücke bleiben dann liegen.
+            let neu = Gelegt(lage: b.lage, ausschnitt: b.ausschnitt, spanne: b.spanne, zeilen: b.zeilen)
+            if neu != zuletztGelegt {
+                zuletztGelegt = neu
+                gelegt += 1
+                zeigeReihen(b, neuerLook)
+            }
             zeigeLineal(b, neuerLook)
         }
     }
@@ -241,6 +258,7 @@ final class TimelineBrettAnsicht: UIView {
         for z in zeiten.values { entferne(z) }
         stuecke = [:]
         zeiten = [:]
+        zuletztGelegt = nil
     }
 
     private func entferne(_ z: ZeitEbene) {

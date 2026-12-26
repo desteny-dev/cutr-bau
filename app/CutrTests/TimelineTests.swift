@@ -325,6 +325,24 @@ final class TimelineTests: XCTestCase {
             pegel: soll.pegel)
     }
 
+    /// Auftrag UE: Bei der Aufnahme wandert der Zeiger in jedem Bild ein Stück. Die Stücke bleiben dabei liegen; erst wenn sich der
+    /// Ausschnitt bewegt, werden sie neu gelegt.
+    func testNurDerZeigerWandertDieStueckeBleibenLiegen() throws {
+        let (_, lauf) = try zeige(SeitenAnsicht(seite: Seite()))
+        let brett = try XCTUnwrap(fenster.flatMap { Self.suche(TimelineBrettAnsicht.self, in: $0) }, "Kein Brett im Fenster")
+        let ausschnitt = lauf.ausschnitt
+        let gezeigt = brett.gezeigt
+        let gelegt = brett.gelegt
+        XCTAssertGreaterThan(gelegt, 0)
+        lauf.zeiger(Int(lauf.zeigerMs) + 2000, gleitet: true, folgt: false)
+        warte(0.8)
+        XCTAssertEqual(lauf.ausschnitt, ausschnitt)
+        XCTAssertGreaterThan(brett.gezeigt, gezeigt)
+        XCTAssertEqual(brett.gelegt, gelegt)
+        wische(lauf, um: 60)
+        XCTAssertGreaterThan(brett.gelegt, gelegt)
+    }
+
     /// Schieben und Vergrößern im Schnitt sind so ruhig wie im Dreh, mit Bildern und Tonkurve; der Zeiger bleibt am Film.
     func testSchnittSchiebenUndVergroessern() throws {
         let arbeit = sollArbeit()

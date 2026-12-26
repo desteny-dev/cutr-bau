@@ -131,6 +131,8 @@ final class SchnittArbeit {
             rede = a.rede
             kurven = Self.kurven(a, pegel)
         }
+        // Auftrag UE: Bevor „Film sichern“ baut, hält der Film an.
+        self.sicherer.vorSichern = { [weak spieler] in spieler?.anhalten() }
     }
 
     var ansicht: SchnittAnsicht? { bearbeitung?.ansicht }
@@ -380,13 +382,10 @@ final class SchnittArbeit {
                 mitFilm: { arbeit in arbeit.zeigeNaht(naht) })
     }
 
-    /// So viel vor und nach dem Übergang ist zu sehen.
-    private static let nahtLuftMs = 1_200
-
+    /// Von kurz vor bis kurz nach dem Übergang (Kern `nahtVorschau`), dann hält der Film an.
     private func zeigeNaht(_ teil: Kennung) {
-        guard auswahl == .schnittstelle(teil), let n = ansicht?.naehte.first(where: { $0.teilId == teil }) else { return }
-        let halb = (ansicht?.stueck(teil: teil)?.uebergangMs ?? 0) / 2
-        spieler.abspielen(vonMs: max(0, n.filmMs - halb - Self.nahtLuftMs), bisMs: n.filmMs + halb + Self.nahtLuftMs, danachMs: n.filmMs)
+        guard auswahl == .schnittstelle(teil), let spanne = ansicht?.nahtVorschau(teil: teil) else { return }
+        spieler.abspielen(spanne)
     }
 
     /// Alle Pausen auf einmal raus oder wieder rein.

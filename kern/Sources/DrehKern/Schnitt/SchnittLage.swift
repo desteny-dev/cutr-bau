@@ -51,6 +51,8 @@ public struct SchnittFinger: Sendable {
     public let ausschnitt: TimelineAusschnitt
     /// Die Zonen der Bild-Zeile (Auftrag WG).
     public let zonen: SchnittTreffer
+    /// Wo die Stücke auf dem Bildschirm stehen, in der Reihenfolge des Films.
+    private let lagen: [ClosedRange<Double>]
 
     /// `gewaehlt`: Dieses Stück trägt die Griffe.
     public init(ansicht: SchnittAnsicht, lage: TimelineLage, ausschnitt: TimelineAusschnitt, gewaehlt: Kennung?) {
@@ -61,6 +63,7 @@ public struct SchnittFinger: Sendable {
             let von = ausschnitt.x(ms: Double(s.filmVonMs))
             return von...max(von, ausschnitt.x(ms: Double(s.filmBisMs)))
         }
+        lagen = stuecke
         zonen = SchnittTreffer(
             stuecke: stuecke, naehte: ansicht.naehte.map { ausschnitt.x(ms: Double($0.filmMs)) },
             gewaehlt: gewaehlt.flatMap { teil in ansicht.stuecke.firstIndex { $0.id == teil } })
@@ -71,10 +74,23 @@ public struct SchnittFinger: Sendable {
     /// Die Fläche einer Zone, soweit sie zu sehen ist; nil = nicht im Bild.
     public func flaeche(_ ziel: SchnittTrefferZiel) -> BildRechteck? {
         guard let z = zonen.zone(ziel) else { return nil }
-        let von = max(z.von, 0)
-        let bis = min(z.bis, lage.breite)
-        guard bis - von >= 1 else { return nil }
-        return BildRechteck(x: von, y: bilder.y, breite: bis - von, hoehe: bilder.hoehe)
+        return sichtbar(von: z.von, bis: z.bis)
+    }
+
+    /// Auftrag UE: Wo ein Stück vorgelesen wird; nil nur, wenn es nicht im Bild ist. Ein kurzes gewähltes Stück decken seine zwei
+    /// Griffe ganz zu, es hat dann keine eigene Zone zum Tippen. Vorgelesen wird es trotzdem, dort, wo es zu sehen ist: Sonst
+    /// verschwände für VoiceOver genau das Stück, das gewählt ist.
+    public func vorleseFlaeche(stueck stelle: Int) -> BildRechteck? {
+        if let r = flaeche(.stueck(stelle)) { return r }
+        guard lagen.indices.contains(stelle) else { return nil }
+        return sichtbar(von: lagen[stelle].lowerBound, bis: lagen[stelle].upperBound)
+    }
+
+    private func sichtbar(von: Double, bis: Double) -> BildRechteck? {
+        let links = max(von, 0)
+        let rechts = min(bis, lage.breite)
+        guard rechts - links >= 1 else { return nil }
+        return BildRechteck(x: links, y: bilder.y, breite: rechts - links, hoehe: bilder.hoehe)
     }
 
     /// Welche Kante des gewählten Stücks ein Finger hier anfasst; nil = keine, dann schiebt er.

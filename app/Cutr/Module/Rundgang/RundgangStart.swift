@@ -6,6 +6,8 @@
 //   -rundgang         örtliches Test-Konto am nachgebauten Server (`RundgangNetz` im Kern), sonst alles echter Code
 //   -rundgang-frisch  vorher den Speicher der App leeren (Dateien, Einstellungen, Schlüsselbund) – wie neu installiert
 //   -rundgang-vorbereitet  der erste Stand bringt einen fertigen Anfang (Kanal, Format, Video mit Plan; Auftrag RG2)
+//   -rundgang-zahlen  erfundene Kanal-Zahlen (`BeispielDaten`), damit die Seite Verlauf erreichbar ist: Echte Zahlen holt die App
+//                     noch nicht, ohne Zahlen fehlt der Knopf „Verlauf“ (Auftrag UE)
 //
 // Die Rechte (Fotos) erteilt `app/ci.sh rundgang` mit `xcrun simctl privacy`; Kamera und Mikrofon nimmt der Simulator
 // ohnehin nicht (SimulatorKamera, TestZuhoerer in `AufnahmeAusruestung`).
@@ -18,6 +20,7 @@ enum RundgangStart {
     static let schalter = "-rundgang"
     static let frischSchalter = "-rundgang-frisch"
     static let vorbereitetSchalter = "-rundgang-vorbereitet"
+    static let zahlenSchalter = "-rundgang-zahlen"
     /// Adresse, die nie ins Netz geht: Der nachgebaute Server antwortet im Arbeitsspeicher.
     static let adresse = URL(string: "https://rundgang.beispiel.test")!
     /// Eigener Eintrag im Schlüsselbund, damit ein echtes Token nie berührt wird.
@@ -35,7 +38,11 @@ enum RundgangStart {
             speicherLeeren()
         }
         NSLog("%@", "CUTR_RUNDGANG an")
-        return AppZustand.geraet(umgebung: .rundgang)
+        let app = AppZustand.geraet(umgebung: .rundgang)
+        if ProcessInfo.processInfo.arguments.contains(zahlenSchalter) {
+            app.uebernehmen(uebersicht: BeispielDaten.uebersicht(heute: app.heute))
+        }
+        return app
     }
 
     /// Wie neu installiert: Application Support, Documents, Caches, die Einstellungen der App und ihr Schlüsselbund.

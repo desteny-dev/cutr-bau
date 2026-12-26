@@ -36,6 +36,10 @@ struct FilmLaufSeite: View {
         // Auftrag WG: Das Protokoll weiß, dass die Film-Seite offen ist und in welchem Modus (für Zeilen zu einem Stillstand).
         .onChange(of: lauf.sitzung.modus, initial: true) { _, neu in Protokoll.film(neu.rawValue) }
         .onDisappear { Protokoll.film(nil) }
+        // Auftrag UE: „Film sichern“ oben rechts geht auch, während ein Take läuft; dann hält er an.
+        .onChange(of: zustand.filmSicherer(fuer: lauf.videoId).stand) { _, neu in
+            if neu == .baut { lauf.sichernBeginnt() }
+        }
         // Auftrag WG: App-Wechsel, Sperren, Anruf: Das bis dahin Gedrehte wird gesichert (mit der Frist, die iOS dafür gibt).
         .onChange(of: szene) { _, neu in
             guard neu == .background else { return }

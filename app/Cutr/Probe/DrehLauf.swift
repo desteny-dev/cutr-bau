@@ -80,7 +80,16 @@ final class DrehLauf {
     /// Auftrag KE: das Kamera-Blatt der Kamera dieser Seite (wird in `kameraAufbauen` verbunden).
     let kameraBlatt = KameraBlattStand()
     /// Der Stand der Steuerung; nil = noch kein Dreh auf dieser Seite.
-    private(set) var stand: DrehSeitenStand?
+    /// Auftrag UE: Darin stehen auch Uhrzeit und Countdown, er ändert sich also dauernd. Die Seite sieht ihn darum nicht, sondern nur
+    /// `standPhase` und `standTeil`; vorher rechnete sie sich während der Aufnahme jede Sekunde ganz neu.
+    @ObservationIgnored private var stand: DrehSeitenStand? {
+        didSet {
+            if stand?.phase != standPhase { standPhase = stand?.phase }
+            if stand?.teilId != standTeil { standTeil = stand?.teilId }
+        }
+    }
+    private var standPhase: SteuerungsPhase?
+    private var standTeil: Kennung?
     private(set) var dreh: Dreh?
     /// Die Ereignisse des laufenden Drehs (neuer als die gespeicherten Drehs der App).
     private(set) var ereignisse: [Ereignis] = []
@@ -95,9 +104,11 @@ final class DrehLauf {
     private var zeigerBereich: Kennung?
     /// Auftrag DN: Wo die Stimme ist (Satz im Text der Szene); nil, solange keine Wörter erkannt sind.
     private var stimme: StimmenStelle?
-    private var drehZeitMs = 0
+    @ObservationIgnored private var drehZeitMs = 0
     /// Die Dreh-Zeit, als die laufende Aufnahme begann (für die Zeit in der Info-Zone).
-    private var aufnahmeBeginnMs = 0
+    @ObservationIgnored private var aufnahmeBeginnMs = 0
+    /// Auftrag UE: Die ganzen Sekunden der laufenden Aufnahme. Mehr zeigt die Zeit nicht, also ändert sich auch nur das.
+    private var laufSekunden = 0
     /// Auftrag TL: Zählt jedes „Nochmal“ während der Aufnahme; der Zeiger der Timeline beginnt dann wieder vorn im Satz.
     private var anlauf = 0
 
@@ -166,7 +177,8 @@ final class DrehLauf {
     /// Auftrag OP: das zuletzt gelöschte Stück (für „Rückgängig“).
     private(set) var geloeschtesStueck: StueckGeloescht?
     /// Auftrag OP: das Stück der Aufnahme, die gerade beginnt. Gespeichert wird es erst, wenn wirklich aufgenommen wird.
-    @ObservationIgnored private var offenesStueck: NeuesStueck?
+    /// Beobachtet, weil die Stichworte der Seite daran hängen (`freiStichworte`).
+    private var offenesStueck: NeuesStueck?
 
     init(videoId: Kennung, plan: Plan, tempo: Int?, format: Format?, abgleich: AbgleichDienst,
          einstellungen: SteuerungsEinstellungen, textModus: DrehTextModus, umgebung: DrehUmgebung,
@@ -225,7 +237,11 @@ final class DrehLauf {
     // MARK: Werte für die Seite (aus dem Kern)
 
     /// Die Phase der Steuerung; nil = noch kein Dreh.
-    var phase: SteuerungsPhase? { steuerung == nil ? nil : stand?.phase }
+    var phase: SteuerungsPhase? {
+        // Immer zuerst lesen: Nur so erfährt auch eine Seite ohne Steuerung vom ersten Dreh.
+        let phase = standPhase
+        return steuerung == nil ? nil : phase
+    }
 
     /// Mit Plan: Info-Zone, Text, Timeline. Beim Losfilmen: das große Bild und die Reihe der Stücke.
     var mitPlan: Bool { !losfilmen }
@@ -246,8 +262,14 @@ final class DrehLauf {
     /// Die Lage der Takes aus den allerneuesten Ereignissen (für Tipps auf Takes).
     private var takeLage: TakeLage { TakeLage(plan: plan, tempo: tempo, drehs: eigeneDrehs) }
 
-    /// So lange läuft die Aufnahme schon (ms). Nur die kleine Zeit-Ansicht liest das: So zeichnet der Takt nicht die ganze Seite neu.
-    var laufMs: Int { max(0, drehZeitMs - aufnahmeBeginnMs) }
+    /// So lange läuft die Aufnahme schon (ms, auf ganze Sekunden). Nur die kleine Zeit-Ansicht liest das: So zeichnet der Takt nicht
+    /// die ganze Seite neu.
+    var laufMs: Int { laufSekunden * 1000 }
+
+    private func laufzeitNachziehen() {
+        let neu = max(0, drehZeitMs - aufnahmeBeginnMs) / 1000
+        if neu != laufSekunden { laufSekunden = neu }
+    }
 
     /// Breite durch Höhe des Videos: So sieht die Bild-Box immer aus.
     var verhaeltnis: Double { BildformatForm.verhaeltnis(umgebung.video()?.art.bildformat ?? .quer) }
@@ -304,7 +326,7 @@ final class DrehLauf {
         var live: FilmLive?
         if laeuft {
             // Die laufende Zeit zeichnet ihre eigene Ansicht (`laufMs`); hier stünde sie nur im Weg (die Seite änderte sich dauernd).
-            live = FilmLive(bereichId: stimme?.bereichId ?? zeigerBereich ?? stand?.teilId, satz: stimme?.satz, gelaufenMs: 0,
+            live = FilmLive(bereichId: stimme?.bereichId ?? zeigerBereich ?? standTeil, satz: stimme?.satz, gelaufenMs: 0,
                             anlauf: anlauf)
         }
         return FilmSeitenEingabe(
@@ -718,6 +740,7 @@ final class DrehLauf {
         zeigerBereich = nil
         stimme = nil
         drehZeitMs = 0
+        laufzeitNachziehen()
     }
 
     /// Das Ende des Drehs im Dreh selbst (`Dreh.ende`): So geht er nach einem Neustart nicht wieder auf.
@@ -906,6 +929,11 @@ final class DrehLauf {
         spielTask = nil
         spieler.anhalten()
         sitzung.abspielenEndet(beiMs: sitzung.zeigerMs)
+    }
+
+    /// Auftrag UE: „Film sichern“ beginnt: Läuft hier gerade ein Take, hält er an.
+    func sichernBeginnt() {
+        if spieler.laeuft { anhalten() }
     }
 
     /// Ein Tipp, der etwas anderes will: Der Film hält an (das Bild folgt dann der Sitzung).
@@ -1149,6 +1177,8 @@ final class DrehLauf {
         var gehoert: StimmenStelle?
         if let kopplung {
             let ansicht = await kopplung.ansicht()
+            // Auftrag UE: fehlte hier; im Dreh mit Kameras blieb die rote Zeit auf 0:00.
+            drehZeitMs = ansicht.drehen.zeitMs
             neu = DrehSeitenStand(ansicht)
             gehoert = Self.stimme(ansicht.drehen)
             let punkte = ansicht.geraete.map { AufnahmeGeraet($0) }
@@ -1184,6 +1214,7 @@ final class DrehLauf {
         }
         gezeigterHinweis = neu.hinweis
         if neu.phase == .aufnahme, vorher != .aufnahme, vorher != .nachlauf { aufnahmeBeginnMs = drehZeitMs }
+        laufzeitNachziehen()
         // Auftrag FP: nach dem Stopp rückt die Spanne weiter (die Ereignisse sind schon die neuesten).
         if vorher == .aufnahme || vorher == .nachlauf, !FilmLeiste.laeuft(neu.phase) {
             sitzung.nachStopp(stand: takeStand)

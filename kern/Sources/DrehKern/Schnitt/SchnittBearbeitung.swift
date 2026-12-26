@@ -276,6 +276,18 @@ extension SchnittAnsicht {
         return min(max(s.uebergangMs ?? s.uebergang.vorgabeMs, spanne.lowerBound), spanne.upperBound)
     }
 
+    /// So viel vor und nach dem Übergang läuft in seiner Vorschau.
+    public static let nahtLuftMs = 1_200
+
+    /// Auftrag UE: Was läuft, wenn man den Übergang vor diesem Stück gewählt hat: von kurz davor bis kurz danach, danach steht der
+    /// Zeiger an der Stelle. nil, wenn vor dem Stück keine Stelle ist.
+    public func nahtVorschau(teil: Kennung) -> SpielSpanne? {
+        guard let naht = naehte.first(where: { $0.teilId == teil }) else { return nil }
+        let halb = naht.art == .schnitt ? 0 : uebergangDauerMs(teil: teil) / 2
+        return SpielSpanne(vonMs: max(0, naht.filmMs - halb - Self.nahtLuftMs),
+                           bisMs: min(dauerMs, naht.filmMs + halb + Self.nahtLuftMs), danachMs: naht.filmMs)
+    }
+
     /// Der Regler geht in Zehntelsekunden.
     public static let uebergangSchrittMs = 100
 
